@@ -1,0 +1,133 @@
+/* ============ Console sign-in (scoped under .zfl) ============ */
+/* Every brand colour is a variable. The defaults below are the ZeniaFleets look
+   (orange #F94F10 on the Sign In button only, ink #191922, canvas #FBF9F6).
+   A company's own colours come from /branding login_theme and are set inline on
+   .zfl by Login.jsx (Pulpit: teal #21A5A0, coral #E05A49, exactly as before). */
+.zfl {
+  --zl-primary: #191922; --zl-accent: #191922; --zl-deep: #191922; --zl-link: #191922;
+  --zl-ink: #191922; --zl-muted: #6e6d76; --zl-body: #45444d; --zl-line: #e4e1dc;
+  --zl-tint: #f4f1ec; --zl-tint-mid: #fbf9f6; --zl-soft: #f4f1ec; --zl-soft-hover: #e4e1dc; --zl-hub-sub: #cfcdd3;
+  --zl-canvas: #fbf9f6;
+  --zl-btn: #f94f10; --zl-btn-shadow: rgba(249, 79, 16, .26); --zl-btn-shadow-hover: rgba(249, 79, 16, .34);
+  --zl-ring: rgba(25, 25, 34, .10); --zl-ring-soft: rgba(25, 25, 34, .08); --zl-mark-shadow: rgba(25, 25, 34, .18);
+  --zl-panel-shadow: 0 24px 60px rgba(25, 25, 34, .08), 0 2px 8px rgba(25, 25, 34, .04);
+  display: flex; min-height: 100vh; background: var(--zl-canvas); animation: zl-fade 420ms ease both; }
+@keyframes zl-fade { from { opacity: 0; } to { opacity: 1; } }
+
+/* waiting for the brand of this address: a plain page, no logo, no colours */
+.zfl--wait { background: #ffffff; animation: none; }
+.zfl--wait .zfl__panel--wait { min-height: 520px; background: #fafafa; border-color: #f0f0f0; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+
+/* ---------------- left: the panel ---------------- */
+.zfl__left { width: 40%; min-width: 400px; display: flex; flex-direction: column; padding: 34px 48px 26px; }
+.zfl__brand { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.zfl__logo { height: 42px; width: auto; display: block; }
+.zfl__mark { width: 44px; height: 44px; border-radius: 14px; background: linear-gradient(135deg, var(--zl-primary), var(--zl-ink)); color: #fff; display: grid; place-items: center; font: 800 20px var(--sans, sans-serif); box-shadow: 0 8px 20px var(--zl-mark-shadow); }
+.zfl__mark-img { height: 42px; width: auto; display: block; }
+.zfl__brandrow { display: flex; align-items: center; gap: 10px; }
+.zfl__brandname { font: 800 17px/1.1 var(--sans, sans-serif); letter-spacing: .04em; color: var(--zl-ink); }
+.zfl__brandaccent { color: var(--zl-accent); }
+.zfl__brandtag { font: 600 11px var(--sans, sans-serif); color: var(--zl-muted); margin-top: 2px; letter-spacing: .02em; }
+
+.zfl__panel { margin: auto 0; max-width: 420px; width: 100%; align-self: center;
+  background: rgba(255, 255, 255, .74); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, .9); border-radius: 20px; padding: 28px 28px 22px;
+  box-shadow: var(--zl-panel-shadow); }
+.zfl__h1 { font: 800 26px/1.15 var(--sans, sans-serif); color: var(--zl-ink); }
+.zfl__sub { font: 500 12.5px/1.5 var(--sans, sans-serif); color: var(--zl-muted); margin: 6px 0 18px; }
+
+.zfl__field { margin-bottom: 12px; }
+.zfl__label { display: block; font: 700 11.5px var(--sans, sans-serif); color: var(--zl-body); margin-bottom: 5px; }
+.zfl__inwrap { position: relative; }
+.zfl__inwrap .zicon { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; color: #94a3b8; pointer-events: none; }
+.zfl__input { width: 100%; height: 44px; border: 1.5px solid var(--zl-line); border-radius: 12px; padding: 0 40px 0 38px; font: 600 14px var(--sans, sans-serif); color: var(--zl-ink); background: #fff; transition: border-color 200ms, box-shadow 200ms; }
+.zfl__input::placeholder { color: #a3b0c2; font-weight: 500; }
+.zfl__input:focus { outline: none; border-color: var(--zl-primary); box-shadow: 0 0 0 4px var(--zl-ring); }
+.zfl__eye { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); border: none; background: none; cursor: pointer; color: #94a3b8; padding: 6px; border-radius: 8px; }
+.zfl__eye:hover { color: var(--zl-body); background: var(--zl-soft); }
+.zfl__caps { font: 700 10.5px var(--sans, sans-serif); color: #b45309; margin-top: 4px; }
+
+/* captcha card */
+.zfl__captcha { border: 1.5px solid var(--zl-line); border-radius: 14px; background: #fff; padding: 10px 12px; margin-bottom: 12px; }
+.zfl__captcha-row { display: flex; align-items: center; gap: 8px; }
+.zfl__captcha-img { flex: 0 0 132px; height: 44px; border-radius: 10px; background: var(--zl-tint); display: grid; place-items: center; user-select: none; overflow: hidden; }
+.zfl__captcha-img svg { display: block; }
+.zfl__cap-btn { border: none; background: var(--zl-soft); border-radius: 9px; width: 34px; height: 34px; display: grid; place-items: center; cursor: pointer; color: var(--zl-body); transition: transform 250ms; }
+.zfl__cap-btn:hover { background: var(--zl-soft-hover); }
+.zfl__cap-btn.spin svg { animation: zl-spin 450ms ease; }
+@keyframes zl-spin { from { transform: rotate(0); } to { transform: rotate(360deg); } }
+.zfl__captcha input { flex: 1; min-width: 0; height: 38px; border: 1.5px solid var(--zl-line); border-radius: 10px; padding: 0 12px; font: 700 13px var(--mono, monospace); letter-spacing: .1em; text-transform: uppercase; transition: border-color 150ms, box-shadow 150ms; }
+.zfl__captcha input::placeholder { letter-spacing: .06em; font-size: 12px; }
+.zfl__captcha input:focus { outline: none; border-color: var(--zl-primary); box-shadow: 0 0 0 3px var(--zl-ring-soft); }
+.zfl__captcha input.ok { border-color: #16a34a; box-shadow: 0 0 0 3px rgba(22, 163, 74, .12); }
+.zfl__captcha input.bad { border-color: #dc2626; box-shadow: 0 0 0 3px rgba(220, 38, 38, .10); }
+
+.zfl__primary { width: 100%; height: 46px; border: none; border-radius: 13px; cursor: pointer;
+  background: var(--zl-btn);
+  color: #fff; font: 800 15px var(--sans, sans-serif); letter-spacing: .02em;
+  box-shadow: 0 10px 24px var(--zl-btn-shadow); transition: transform 200ms, box-shadow 200ms, filter 200ms; }
+.zfl__primary:hover:not(:disabled) { transform: translateY(-1.5px); box-shadow: 0 14px 30px var(--zl-btn-shadow-hover); filter: brightness(1.05); }
+.zfl__primary:disabled { opacity: .55; cursor: not-allowed; }
+.zfl__spinner { display: inline-block; width: 15px; height: 15px; border: 2.5px solid rgba(255, 255, 255, .4); border-top-color: #fff; border-radius: 50%; animation: zl-rot 700ms linear infinite; vertical-align: -3px; margin-right: 8px; }
+@keyframes zl-rot { to { transform: rotate(360deg); } }
+
+.zfl__links { display: flex; justify-content: space-between; margin: 10px 2px 0; }
+.zfl__links a { font: 700 12px var(--sans, sans-serif); color: var(--zl-link); text-decoration: none; }
+.zfl__links a:hover { text-decoration: underline; }
+.zfl__help { font: 600 12px/1.5 var(--sans, sans-serif); color: var(--zl-muted); }
+
+.zfl__divider { display: flex; align-items: center; gap: 12px; color: #94a3b8; font: 700 10.5px var(--sans, sans-serif); letter-spacing: .18em; margin: 16px 0 12px; }
+.zfl__divider::before, .zfl__divider::after { content: ""; flex: 1; height: 1px; background: var(--zl-line); }
+
+.zfl__otp { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.zfl__otp button { height: 42px; border: 1.5px solid var(--zl-line); background: #fff; border-radius: 12px; font: 700 12.5px var(--sans, sans-serif); color: var(--zl-body); cursor: pointer; transition: transform 200ms, border-color 200ms, background 200ms; }
+.zfl__otp button:hover { transform: translateY(-1px); border-color: var(--zl-primary); background: var(--zl-tint); }
+.zfl__note { margin-top: 10px; font: 600 11.5px/1.5 var(--sans, sans-serif); color: #92400e; background: #fffbeb; border: 1px solid #fde68a; border-radius: 10px; padding: 8px 12px; }
+
+.zfl__remember { display: flex; align-items: center; gap: 8px; margin-top: 14px; font: 600 12.5px var(--sans, sans-serif); color: var(--zl-body); cursor: pointer; }
+.zfl__remember input { accent-color: var(--zl-primary); width: 15px; height: 15px; }
+
+.zfl__secfoot { margin-top: auto; padding-top: 22px; }
+.zfl__chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.zfl__chip { font: 700 10.5px var(--sans, sans-serif); color: var(--zl-body); background: rgba(255, 255, 255, .8); border: 1px solid var(--zl-line); border-radius: 999px; padding: 5px 11px; }
+.zfl__legal { font: 600 11px var(--sans, sans-serif); color: #94a3b8; margin-top: 10px; }
+.zfl__legal a { color: var(--zl-muted); text-decoration: none; margin: 0 4px; }
+.zfl__legal a:hover { text-decoration: underline; }
+
+/* ---------------- right: the hero ---------------- */
+.zfl__right { flex: 1; display: flex; flex-direction: column; justify-content: center; padding: 48px 56px; position: relative; overflow: hidden; }
+.zfl__hero-h { font: 800 34px/1.15 var(--sans, sans-serif); color: var(--zl-ink); max-width: 560px; }
+.zfl__hero-h .accent { color: var(--zl-accent); }
+.zfl__hero-sub { font: 500 14px/1.65 var(--sans, sans-serif); color: var(--zl-body); max-width: 540px; margin: 12px 0 8px; }
+.zfl__scene { width: 100%; max-width: 720px; margin: 8px auto 0; animation: zl-float 7s ease-in-out infinite; }
+@keyframes zl-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+.zl-dash { stroke-dasharray: 5 7; animation: zl-dashmove 26s linear infinite; }
+@keyframes zl-dashmove { to { stroke-dashoffset: -600; } }
+.zl-pulse { animation: zl-pulse 2.6s ease-in-out infinite; transform-origin: center; transform-box: fill-box; }
+@keyframes zl-pulse { 0%, 100% { opacity: .55; transform: scale(1); } 50% { opacity: 1; transform: scale(1.18); } }
+.zl-bob { animation: zl-bob 5s ease-in-out infinite; }
+.zl-bob2 { animation: zl-bob 6.4s ease-in-out .8s infinite; }
+@keyframes zl-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-7px); } }
+.zl-drive { animation: zl-drive 14s linear infinite; }
+@keyframes zl-drive { from { transform: translateX(-40px); } to { transform: translateX(760px); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .zfl, .zfl__scene, .zl-dash, .zl-pulse, .zl-bob, .zl-bob2, .zl-drive, .zfl__spinner { animation: none !important; }
+}
+
+/* ---------------- responsive ---------------- */
+@media (max-width: 1080px) {
+  .zfl { flex-direction: column-reverse; }
+  .zfl__left { width: 100%; min-width: 0; }
+  .zfl__right { padding: 34px 28px 6px; }
+  .zfl__hero-h { font-size: 26px; }
+  .zfl__scene { max-width: 560px; }
+}
+@media (max-width: 640px) {
+  .zfl__right { padding: 22px 18px 0; }
+  .zfl__hero-sub, .zfl__scene { display: none; } /* compact banner only */
+  .zfl__hero-h { font-size: 20px; }
+  .zfl__left { padding: 18px 18px 16px; }
+  .zfl__panel { padding: 20px 18px 16px; }
+  .zfl__otp { grid-template-columns: 1fr; }
+}

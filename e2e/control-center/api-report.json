@@ -1,0 +1,482 @@
+{
+  "tool": "e2e/control-center/api-smoke.mjs",
+  "api": "http://localhost:5055",
+  "staff": "platform@zenia.local",
+  "run": "e2e-1791871592440",
+  "finished_at": "2026-10-13T06:06:33.150Z",
+  "totals": {
+    "checks": 75,
+    "pass": 75,
+    "fail": 0,
+    "missing": 0,
+    "skip": 0
+  },
+  "created": {
+    "tenant_id": 999985,
+    "slug": "e2e-1791871592440",
+    "admin_email": "e2e+1791871592440@example.test",
+    "lead_id": 71,
+    "lead_deleted": false,
+    "tenant_deleted": false,
+    "site_key_id": 40,
+    "site_key_deleted": true,
+    "enquiries": [
+      {
+        "id": 936,
+        "stored_in": "visitors"
+      }
+    ]
+  },
+  "results": [
+    {
+      "name": "API is up (GET /health)",
+      "status": "PASS",
+      "detail": "doc storage local",
+      "ms": 20
+    },
+    {
+      "name": "platform sign-in (POST /admin/v1/auth/platform_login)",
+      "status": "PASS",
+      "detail": "signed in as platform@zenia.local",
+      "ms": 63
+    },
+    {
+      "name": "no token is refused on /platform/home (401)",
+      "status": "PASS",
+      "detail": "",
+      "ms": 3
+    },
+    {
+      "name": "GET /platform/home",
+      "status": "PASS",
+      "detail": "mrr 4999, paying 2, trials 1, pipeline 2934",
+      "ms": 14
+    },
+    {
+      "name": "GET /platform/pricing/book",
+      "status": "PASS",
+      "detail": "7 workspaces, 4 bundles, GST 18%",
+      "ms": 3
+    },
+    {
+      "name": "PUT /platform/pricing/book refuses a bad book (400)",
+      "status": "PASS",
+      "detail": "Workspace Fleet Ops slab 2: upto (20) must be more than 50",
+      "ms": 3
+    },
+    {
+      "name": "PUT /platform/pricing/book round trip (same book saved back)",
+      "status": "PASS",
+      "detail": "updated_by platform@zenia.local",
+      "ms": 8
+    },
+    {
+      "name": "POST /platform/pricing/quote: Fleet Ops, 25 cabs, monthly = 2934",
+      "status": "PASS",
+      "detail": "monthly 2934, gst 528, first invoice 3462, yearly 29340",
+      "ms": 5
+    },
+    {
+      "name": "POST /platform/pricing/quote: Employee Transport, 300 employees",
+      "status": "PASS",
+      "detail": "monthly 11700 (book says 11700)",
+      "ms": 3
+    },
+    {
+      "name": "POST /platform/pricing/quote: yearly with assisted setup",
+      "status": "PASS",
+      "detail": "yearly 29340, setup 0, first invoice 34621",
+      "ms": 3
+    },
+    {
+      "name": "POST /platform/pricing/quote: Operator bundle, 25 cabs",
+      "status": "PASS",
+      "detail": "operator: monthly 3934",
+      "ms": 3
+    },
+    {
+      "name": "POST /platform/pricing/quote refuses an unknown workspace (400)",
+      "status": "PASS",
+      "detail": "",
+      "ms": 3
+    },
+    {
+      "name": "POST /platform/sales/leads without a company is refused (400)",
+      "status": "PASS",
+      "detail": "",
+      "ms": 2
+    },
+    {
+      "name": "POST /platform/sales/leads (create the E2E lead)",
+      "status": "PASS",
+      "detail": "lead #71",
+      "ms": 8
+    },
+    {
+      "name": "GET /platform/sales/leads?q= finds the lead",
+      "status": "PASS",
+      "detail": "1 match(es)",
+      "ms": 3
+    },
+    {
+      "name": "GET /platform/sales/leads?stage=new&segment=taxi filters",
+      "status": "PASS",
+      "detail": "",
+      "ms": 12
+    },
+    {
+      "name": "GET /platform/sales/leads/:id",
+      "status": "PASS",
+      "detail": "1 activity row(s)",
+      "ms": 3
+    },
+    {
+      "name": "PATCH /platform/sales/leads/:id (edit fields)",
+      "status": "PASS",
+      "detail": "",
+      "ms": 6
+    },
+    {
+      "name": "PATCH /platform/sales/leads/:id refuses a bad segment (400)",
+      "status": "PASS",
+      "detail": "",
+      "ms": 2
+    },
+    {
+      "name": "POST /platform/sales/leads/:id/activities (log a call)",
+      "status": "PASS",
+      "detail": "",
+      "ms": 6
+    },
+    {
+      "name": "POST /platform/sales/leads/:id/activities refuses an unknown kind (400)",
+      "status": "PASS",
+      "detail": "",
+      "ms": 2
+    },
+    {
+      "name": "PATCH /platform/sales/leads/:id stage -> contacted",
+      "status": "PASS",
+      "detail": "",
+      "ms": 5
+    },
+    {
+      "name": "PATCH /platform/sales/leads/:id stage -> demo",
+      "status": "PASS",
+      "detail": "",
+      "ms": 5
+    },
+    {
+      "name": "PATCH stage -> lost without lost_reason is refused (400)",
+      "status": "PASS",
+      "detail": "",
+      "ms": 2
+    },
+    {
+      "name": "stage moves are logged as kind:\"stage\" activities",
+      "status": "PASS",
+      "detail": "3 stage row(s)",
+      "ms": 2
+    },
+    {
+      "name": "POST /platform/sales/leads/:id/quote saves a quote on the lead",
+      "status": "PASS",
+      "detail": "value_monthly 2934",
+      "ms": 7
+    },
+    {
+      "name": "GET /platform/sales/board",
+      "status": "PASS",
+      "detail": "new 0, contacted 0, demo 1, trial 1, proposal 0, won 0, lost 1",
+      "ms": 2
+    },
+    {
+      "name": "a lead with no tenant can be deleted (spare lead)",
+      "status": "PASS",
+      "detail": "",
+      "ms": 14
+    },
+    {
+      "name": "POST /platform/sales/leads/:id/start-trial",
+      "status": "PASS",
+      "detail": "tenant #999985 slug e2e-1791871592440, admin e2e+1791871592440@example.test",
+      "ms": 112
+    },
+    {
+      "name": "start-trial twice on the same lead is refused (409)",
+      "status": "PASS",
+      "detail": "",
+      "ms": 2
+    },
+    {
+      "name": "GET /platform/sales/leads/:id shows the linked tenant",
+      "status": "PASS",
+      "detail": "",
+      "ms": 3
+    },
+    {
+      "name": "GET /platform/tenants rows carry the Control Center fields",
+      "status": "PASS",
+      "detail": "trial, 14 days left, onboarding 0%",
+      "ms": 6
+    },
+    {
+      "name": "GET /platform/tenants/:id still works for the new tenant",
+      "status": "PASS",
+      "detail": "",
+      "ms": 15
+    },
+    {
+      "name": "GET /platform/tenants/:id/onboarding",
+      "status": "PASS",
+      "detail": "progress 0%",
+      "ms": 4
+    },
+    {
+      "name": "PATCH /platform/tenants/:id/onboarding (owner, target, notes)",
+      "status": "PASS",
+      "detail": "",
+      "ms": 7
+    },
+    {
+      "name": "GET /platform/tenants/:id/integrations",
+      "status": "PASS",
+      "detail": "whatsapp:warn sms:off email:warn maps:ok gps:off website:off payments:off accounting:off storage:warn",
+      "ms": 3
+    },
+    {
+      "name": "GET /platform/tenants/:id/site-keys (none yet)",
+      "status": "PASS",
+      "detail": "",
+      "ms": 3
+    },
+    {
+      "name": "POST site-keys refuses an address with a path (400)",
+      "status": "PASS",
+      "detail": "",
+      "ms": 3
+    },
+    {
+      "name": "POST /platform/tenants/:id/site-keys (allowed_origins e2e.example.test)",
+      "status": "PASS",
+      "detail": "key #40 zf_pk_f8ff21c293b587152bc96b47",
+      "ms": 5
+    },
+    {
+      "name": "GET site-keys lists the key with an embed snippet",
+      "status": "PASS",
+      "detail": "",
+      "ms": 3
+    },
+    {
+      "name": "PATCH /platform/site-keys/:keyId (rename)",
+      "status": "PASS",
+      "detail": "",
+      "ms": 6
+    },
+    {
+      "name": "GET /platform/tenants/:id/demo",
+      "status": "PASS",
+      "detail": "1 batch(es)",
+      "ms": 3
+    },
+    {
+      "name": "POST /platform/tenants/:id/demo on a trial adds a batch",
+      "status": "PASS",
+      "detail": "batch #63",
+      "ms": 31
+    },
+    {
+      "name": "POST /platform/tenants/:id/trial/extend refuses 0 days (400)",
+      "status": "PASS",
+      "detail": "",
+      "ms": 2
+    },
+    {
+      "name": "POST /platform/tenants/:id/trial/extend 7 days",
+      "status": "PASS",
+      "detail": "14 -> 21 days left",
+      "ms": 5
+    },
+    {
+      "name": "PATCH /platform/tenants/:id/account (trial end date)",
+      "status": "PASS",
+      "detail": "",
+      "ms": 4
+    },
+    {
+      "name": "PATCH account refuses an unknown account_type (400)",
+      "status": "PASS",
+      "detail": "",
+      "ms": 2
+    },
+    {
+      "name": "trial admin signs in through the tenant door (POST /admin/v1/auth/login)",
+      "status": "PASS",
+      "detail": "signed in as e2e+1791871592440@example.test",
+      "ms": 58
+    },
+    {
+      "name": "tenant token is valid on its own console (GET /admin/v1/me 200)",
+      "status": "PASS",
+      "detail": "",
+      "ms": 5
+    },
+    {
+      "name": "tenant token is refused on /admin/v1/platform/home (403)",
+      "status": "PASS",
+      "detail": "PLATFORM_REALM_REQUIRED",
+      "ms": 2
+    },
+    {
+      "name": "tenant token is refused on /admin/v1/platform/sales/leads (403)",
+      "status": "PASS",
+      "detail": "PLATFORM_REALM_REQUIRED",
+      "ms": 1
+    },
+    {
+      "name": "tenant token is refused on /admin/v1/platform/tenants (403)",
+      "status": "PASS",
+      "detail": "PLATFORM_REALM_REQUIRED",
+      "ms": 2
+    },
+    {
+      "name": "tenant token is refused on /admin/v1/platform/pricing/book (403)",
+      "status": "PASS",
+      "detail": "PLATFORM_REALM_REQUIRED",
+      "ms": 1
+    },
+    {
+      "name": "onboarding marks admin_signed_in after that sign-in",
+      "status": "PASS",
+      "detail": "",
+      "ms": 5
+    },
+    {
+      "name": "OPTIONS /intake/v1/inquiry preflight from the allowed origin (204 + CORS)",
+      "status": "PASS",
+      "detail": "",
+      "ms": 2
+    },
+    {
+      "name": "OPTIONS preflight from another origin is refused (403)",
+      "status": "PASS",
+      "detail": "",
+      "ms": 2
+    },
+    {
+      "name": "POST /intake/v1/inquiry with X-Site-Key from https://e2e.example.test is accepted",
+      "status": "PASS",
+      "detail": "stored in visitors #936",
+      "ms": 9
+    },
+    {
+      "name": "POST /intake/v1/inquiry from https://evil.example.test is refused (403)",
+      "status": "PASS",
+      "detail": "",
+      "ms": 2
+    },
+    {
+      "name": "POST /intake/v1/inquiry with the key but no Origin is refused (403)",
+      "status": "PASS",
+      "detail": "",
+      "ms": 2
+    },
+    {
+      "name": "site key counts the use; integrations show the website as ok",
+      "status": "PASS",
+      "detail": "uses 1",
+      "ms": 6
+    },
+    {
+      "name": "GET /widget/v1/enquiry.js?key=... returns JavaScript",
+      "status": "PASS",
+      "detail": "4906 bytes",
+      "ms": 3
+    },
+    {
+      "name": "GET /widget/v1/enquiry.js with an unknown key is not served (404 JavaScript)",
+      "status": "PASS",
+      "detail": "",
+      "ms": 2
+    },
+    {
+      "name": "a switched-off key is refused by intake and the widget",
+      "status": "PASS",
+      "detail": "",
+      "ms": 11
+    },
+    {
+      "name": "convert is refused while demo data is still there (409)",
+      "status": "PASS",
+      "detail": "",
+      "ms": 3
+    },
+    {
+      "name": "DELETE /platform/tenants/:id/demo before converting",
+      "status": "PASS",
+      "detail": "",
+      "ms": 37
+    },
+    {
+      "name": "POST /platform/tenants/:id/trial/convert with a quote",
+      "status": "PASS",
+      "detail": "paying, base 2934, included cabs 25, per cab 129",
+      "ms": 20
+    },
+    {
+      "name": "POST demo on a paying customer without force is refused (409)",
+      "status": "PASS",
+      "detail": "",
+      "ms": 3
+    },
+    {
+      "name": "PATCH /platform/tenants/:id/account status suspended",
+      "status": "PASS",
+      "detail": "",
+      "ms": 5
+    },
+    {
+      "name": "a suspended tenant's admin cannot sign in (403)",
+      "status": "PASS",
+      "detail": "TENANT_SUSPENDED",
+      "ms": 60
+    },
+    {
+      "name": "GET /platform/home still answers after all of the above",
+      "status": "PASS",
+      "detail": "",
+      "ms": 6
+    },
+    {
+      "name": "cleanup: DELETE /platform/tenants/:id/demo",
+      "status": "PASS",
+      "detail": "removed 0 batch(es)",
+      "ms": 6
+    },
+    {
+      "name": "cleanup: DELETE /platform/site-keys/:keyId",
+      "status": "PASS",
+      "detail": "",
+      "ms": 4
+    },
+    {
+      "name": "cleanup: DELETE the E2E lead (refused with 409 once a tenant is linked)",
+      "status": "PASS",
+      "detail": "409 as the contract says: the lead has a tenant",
+      "ms": 2
+    },
+    {
+      "name": "cleanup: park the E2E lead in Lost so it leaves the pipeline",
+      "status": "PASS",
+      "detail": "",
+      "ms": 8
+    },
+    {
+      "name": "cleanup: delete the E2E tenant if the API offers it",
+      "status": "PASS",
+      "detail": "no tenant delete endpoint: see the SQL hint below",
+      "ms": 11
+    }
+  ]
+}

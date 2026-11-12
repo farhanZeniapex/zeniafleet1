@@ -1,0 +1,73 @@
+/* Platform module of the Control Center. Scoped: every class starts with zc-pf-.
+   Same rules as control.css: one accent (primary buttons and active nav only),
+   status as dot plus words, thin borders, soft shadows. The map uses
+   currentColor for neutral strokes and the zc status variables for results. */
+
+.zc-pf-run { display: inline-flex; align-items: center; gap: 8px; color: var(--zc-text-3); font-size: 12.5px; white-space: nowrap; }
+.zc-pf-run .zc-spinner { width: 14px; height: 14px; }
+
+/* AWS access panel */
+.zc-pf-aws ol { margin: 10px 0 0; padding-left: 20px; display: grid; gap: 6px; }
+.zc-pf-aws code { font-family: var(--zc-mono); font-size: 12px; background: var(--zc-band); padding: 1px 6px; border-radius: 5px; }
+
+/* map */
+.zc-pf-mapwrap { overflow-x: auto; padding: 8px 4px 4px; }
+.zc-pf-map { display: block; min-width: 940px; width: 100%; height: auto; color: var(--zc-text); font-family: var(--zc-font); }
+.zc-pf-map text { fill: currentColor; }
+.zc-pf-map .zc-pf-col { font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; opacity: .55; }
+.zc-pf-map .zc-pf-name { font-size: 12.5px; font-weight: 500; }
+.zc-pf-map .zc-pf-sub { font-size: 10.5px; opacity: .7; }
+.zc-pf-map .zc-pf-box { fill: var(--zc-surface); stroke: currentColor; stroke-opacity: .18; }
+.zc-pf-map .zc-pf-pill { fill: var(--zc-surface); stroke: currentColor; stroke-opacity: .18; }
+.zc-pf-map .zc-pf-line { fill: none; stroke-width: 1.6; }
+.zc-pf-map .zc-pf-line--neutral { stroke: currentColor; stroke-opacity: .22; }
+.zc-pf-map .zc-pf-line--ok { stroke: var(--zc-ok); }
+.zc-pf-map .zc-pf-line--warn { stroke: var(--zc-warn); }
+.zc-pf-map .zc-pf-line--bad { stroke: var(--zc-bad); }
+.zc-pf-map .zc-pf-line--dashed { stroke-dasharray: 4 4; }
+.zc-pf-map .zc-pf-dot--neutral { fill: currentColor; fill-opacity: .3; }
+.zc-pf-map .zc-pf-dot--ok { fill: var(--zc-ok); }
+.zc-pf-map .zc-pf-dot--warn { fill: var(--zc-warn); }
+.zc-pf-map .zc-pf-dot--bad { fill: var(--zc-bad); }
+.zc-pf-map .zc-pf-text--bad { fill: var(--zc-bad); }
+.zc-pf-map .zc-pf-text--warn { fill: var(--zc-warn); }
+.zc-pf-mapnote { padding: 10px 16px 14px; color: var(--zc-text-3); font-size: 12.5px; display: flex; gap: 14px; flex-wrap: wrap; }
+
+/* tables */
+.zc-pf-addr { font-weight: 500; }
+.zc-pf-addr small { display: block; color: var(--zc-text-3); font-size: 11.5px; font-weight: 400; }
+.zc-pf-mono { font-family: var(--zc-mono); font-size: 12px; }
+.zc-pf-lock { display: inline-flex; align-items: center; gap: 6px; color: var(--zc-text-3); font-size: 12px; white-space: normal; max-width: 260px; line-height: 1.35; }
+.zc-pf-lock svg { flex: none; }
+.zc-pf-cell-status { display: flex; flex-direction: column; gap: 3px; align-items: flex-start; }
+.zc-pf-cell-status small { color: var(--zc-text-3); font-size: 11.5px; white-space: normal; max-width: 260px; }
+.zc-pf-actions { display: flex; gap: 6px; justify-content: flex-end; }
+
+/* servers */
+.zc-pf-servers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.zc-pf-server .zc-card__head h3 { display: flex; align-items: center; gap: 8px; }
+.zc-pf-server .zc-dl { grid-template-columns: 110px minmax(0, 1fr); }
+.zc-pf-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.zc-pf-health { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 12.5px; }
+.zc-pf-health li { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+/* preflight */
+.zc-pf-pre { border: 1px solid var(--zc-border); border-radius: var(--zc-r); padding: 12px 14px; display: grid; gap: 8px; background: var(--zc-canvas); }
+.zc-pf-pre p { font-size: 13px; }
+.zc-pf-pre .zc-pf-mono { color: var(--zc-text-2); }
+
+/* databases */
+.zc-pf-dbgrid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.zc-pf-counts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
+.zc-pf-count { border: 1px solid var(--zc-line); border-radius: var(--zc-r); padding: 10px 12px; }
+.zc-pf-count b { display: block; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.zc-pf-count small { color: var(--zc-text-3); font-size: 11.5px; }
+
+@media (max-width: 1100px) {
+  .zc-pf-servers, .zc-pf-dbgrid { grid-template-columns: 1fr; }
+}
+@media (max-width: 600px) {
+  .zc-pf-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .zc-pf-actions { justify-content: flex-start; }
+  .zc-pf-run { white-space: normal; }
+}

@@ -1,0 +1,20 @@
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: pulpit_fleet_mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: fleetops_root
+      MYSQL_DATABASE: pulpit_fleet_ops
+      MYSQL_USER: fleetops
+      MYSQL_PASSWORD: fleetops_local
+    ports:
+      - "3307:3306"
+    volumes:
+      - fleet_mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-pfleetops_root"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+volumes:
+  fleet_mysql_data:

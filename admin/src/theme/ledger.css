@@ -1,0 +1,232 @@
+/* ============================================================================
+   ZENIAFLEETS DESIGN SYSTEM · "Ledger Light" component rules
+   Loaded LAST (main.jsx). Implements the reference lock in
+   docs/design/ledger-light.md on top of the shared components:
+     · paper white + Soft Gray bands, no shadows on cards or buttons
+     · the tenant accent only on the primary action, the active-nav bar, focus
+       rings and checked controls; everything else neutral
+     · status = 6px dot + short word on a neutral tint
+     · inputs underlined with 0 radius; radii only 0 / 6 / 8 / 12
+   When a page still looks off-system, the fix belongs here or in its own
+   hard-coded styles, never in a new colour.
+   ========================================================================== */
+
+/* ---- base ------------------------------------------------------------------ */
+body { color: var(--text-2); background: var(--bg); }
+a { color: var(--text-1); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 2px; }
+a:hover { text-decoration-color: var(--text-1); }
+::selection { background: var(--brand-100); color: var(--text-1); }
+h1, h2, h3, h4 { font-weight: 600; }
+h1 { letter-spacing: -0.02em; } h2 { letter-spacing: -0.01em; } h3, h4 { letter-spacing: 0; }
+strong, b { font-weight: 600; }
+.t-brand { color: var(--text-1); }
+.eyebrow, .core__crumb, .gcrumb { color: var(--text-4); font-weight: 600; }
+@keyframes ds-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(18, 183, 106, .45); } 70% { box-shadow: 0 0 0 7px rgba(18, 183, 106, 0); } }
+
+/* ---- shell: sidebar is a Soft Gray band; the active item sits on paper ------ */
+.side, .side__bottom { background: var(--side-bg); }
+.side { border-right: 1px solid var(--side-line); }
+.side .navgroup__head, .side .side__label, .side .nav-soon { color: var(--side-muted); }
+.brand__logo { background: var(--brand); color: var(--on-brand); box-shadow: none; border-radius: 8px; }
+.ws-current { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+.ws-current__icon { background: var(--brand); color: var(--on-brand); box-shadow: none; border-radius: 8px; }
+.side__link { border-radius: 8px; font-weight: 500; color: var(--side-fg); height: 36px; }
+.side__link-icon { color: var(--side-muted); }
+.side__link:hover { background: var(--side-hover); color: var(--side-fg-active); }
+.side__link:hover .side__link-icon { color: var(--side-fg-active); transform: none; }
+.side__link.active { background: var(--side-active-bg); color: var(--side-fg-active); font-weight: 600; box-shadow: 0 0 0 1px var(--side-line); }
+.side__link.active .side__link-icon { color: var(--brand); }
+.side__link.active .side__dot { background: var(--brand); }
+.side__link.active::before { background: var(--brand); width: 3px; top: 8px; bottom: 8px; } /* accent job 2: active nav */
+.nav-badge { background: var(--brand-100); color: var(--brand-700); border-radius: 6px; font-weight: 600; }
+.side__link.active .nav-badge { background: var(--brand); color: var(--on-brand); }
+:root[data-sidebar="dark"] .nav-badge { background: rgba(255, 255, 255, .12); color: #fff; }
+:root[data-sidebar="dark"] .side__link.active .nav-badge { background: var(--brand); color: var(--on-brand); }
+.ws:hover { background: var(--side-hover); }
+.ws__icon { background: var(--surface); border: 1px solid var(--line); }
+.plan-card { background: var(--surface); border-radius: 12px; }
+.plan-card__manage { color: var(--text-1); text-decoration: underline; text-underline-offset: 2px; }
+.plan-bar__fill { background: var(--brand); }
+.topbar { background: var(--surface); backdrop-filter: none; -webkit-backdrop-filter: none; }
+.topbar-progress { background: var(--brand); background-size: 40% 100%; background-repeat: no-repeat; }
+.gsearch__in { background: var(--surface-3); border-color: transparent; border-radius: 6px; box-shadow: none; }
+.gsearch__in:focus { background: var(--surface); border-color: var(--line-strong); box-shadow: var(--focus); }
+.gsearch__opt .ic, .pf-admin__ic, .settings__group-ic { background: var(--surface-3); color: var(--text-3); }
+.tb-btn { box-shadow: none; }
+.tb-btn.on { background: var(--surface-3); color: var(--text-1); border-color: var(--line-strong); }
+.tb-btn__dot.calm { background: var(--ok); }
+.pf-photo__img { border-color: var(--line); }
+.pf-photo__ph { background: var(--brand-100); color: var(--brand-700); }
+.pf-admin__btn:hover { border-color: var(--line-strong); background: var(--surface-2); transform: none; }
+
+/* ---- cards: white, bordered, flat; no lifts ------------------------------ */
+.card, .ccard, .gcard, .ops-panel, .kpi, .stat, .ckpi, .gkpi, .cb-kpi, .sc {
+  box-shadow: none; border-color: var(--line); border-radius: 12px;
+}
+.card--lift:hover, .card[href]:hover, .sc--click:hover, .kpi--link:hover, .kpi--btn:hover, .stat--link:hover, .gkpi--go:hover {
+  transform: none; box-shadow: none; border-color: var(--line-strong);
+}
+.card--tone-brand, .card--tone-ok, .card--tone-warn, .card--tone-bad, .stat.accent, .notent__plan { border-top: 1px solid var(--line); }
+.card--glass { background: var(--surface); backdrop-filter: none; -webkit-backdrop-filter: none; border-color: var(--line); }
+.card__foot { background: var(--surface-3); }
+.sc { --sc-accent: var(--text-1); --sc-soft: var(--surface-3); }
+.kpi__icon, .kpi__icon--warn { background: var(--surface-3); color: var(--text-3); border-radius: 8px; }
+.kpi--danger, .kpi--good, .kpi--warn { border-color: var(--line); }
+.kpi__value, .stat .v, .ckpi__v, .gkpi__val { font-weight: 600; }
+.stat.mini-stat.on { border-color: var(--brand); box-shadow: 0 0 0 1px var(--brand); }
+.stat__scope { color: var(--text-3); font-weight: 600; }
+.hero { background: var(--surface-3); border: 0; border-radius: 12px; }
+.hero::after { display: none; }
+.hero--ink { background: var(--ink); }
+
+/* ---- buttons: one orange button per view; everything else is neutral ----- */
+.btn { border-radius: 6px; box-shadow: none; font-weight: 500; --btn-fg: var(--text-1); --btn-bd: var(--line-strong); }
+.btn:hover:not(:disabled) { border-color: var(--text-4); }
+.btn:active:not(:disabled) { transform: none; }
+.btn.primary { box-shadow: none; --btn-fg: var(--on-brand); } /* accent job 1: the primary action */
+.btn.primary:hover:not(:disabled) { box-shadow: none; transform: none; background: var(--brand-600); }
+.btn.ink:hover:not(:disabled) { background: var(--ink); border-color: var(--ink); filter: brightness(1.15); }
+.btn.ghost { --btn-bg: transparent; --btn-fg: var(--text-1); --btn-bd: var(--line-strong); --btn-bg-h: var(--surface-3); }
+.btn.ghost:hover:not(:disabled) { color: var(--text-1); border-color: var(--text-4); }
+.btn.soft { --btn-bg: var(--surface-3); --btn-fg: var(--text-1); --btn-bd: transparent; --btn-bg-h: var(--line); }
+.btn.soft:hover:not(:disabled) { color: var(--text-1); }
+.btn.link { --btn-fg: var(--text-1); --btn-bg-h: var(--surface-3); text-decoration: underline; text-underline-offset: 2px; text-decoration-color: var(--line-strong); }
+.btn.small { border-radius: 6px; } .btn.tiny { border-radius: 6px; } .btn.lg { border-radius: 6px; }
+.linkish, .glink, .linkbtn, .orderlink { color: var(--text-1); font-weight: 500; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 2px; }
+
+/* ---- form fields: underlined, 0 radius (Brex "Text Input (Underlined)") -- */
+.input, select.input,
+.field > input:not([type="checkbox"]):not([type="radio"]), .field > select,
+.gform label > input:not([type="checkbox"]), .gform label > select,
+label.block > input:not([type="checkbox"]), label.block > select,
+.pfield input, .pfield select, .form-row > label > input, .form-row > input, .filters select, .filters input,
+.onb__row input, .onb__row select, .docstage__row input, .pform__reason, .bif__in, .lg-in, .viewas__select {
+  border: 0; border-bottom: 1px solid var(--line-strong); border-radius: 0; background-color: transparent;
+  box-shadow: none; height: 36px; padding-left: 2px; padding-right: 2px; font-weight: 400; color: var(--text-1);
+}
+select.input, .field > select, .gform label > select, label.block > select, .pfield select, .filters select, .onb__row select, .viewas__select { padding-right: 26px; background-position: right 2px center; }
+.search > .input, .search > input { padding-left: 28px; }
+.search > svg { left: 4px; }
+.input:hover, .field > input:hover, .field > select:hover { border-color: var(--text-4); }
+.input:focus, .field > input:focus, .field > select:focus, .gform label > input:focus, .gform label > select:focus,
+label.block > input:focus, label.block > select:focus, .pfield input:focus, .pfield select:focus,
+.form-row input:focus, .filters select:focus, .filters input:focus, .onb__row input:focus, .onb__row select:focus, .pform__reason:focus, .bif__in:focus, .viewas__select:focus {
+  border-color: var(--brand); box-shadow: 0 1px 0 0 var(--brand); /* accent job 3: focus */
+}
+textarea.input, .field > textarea, .gform label > textarea, label.block > textarea {
+  border: 1px solid var(--line-strong); border-radius: 0; box-shadow: none; background: var(--surface);
+}
+textarea.input:focus, .field > textarea:focus, .gform label > textarea:focus, label.block > textarea:focus { border-color: var(--brand); box-shadow: var(--focus); }
+.input:disabled, .field > input:disabled, .field > select:disabled, .bif__in:disabled { background: var(--surface-3); }
+label.field, .gform label, label.block, .pfield__label, .form-row > label { font-weight: 500; color: var(--text-3); }
+.field.field--check, label.field.check { border-radius: 8px; background: var(--surface); }
+.switch span { background: var(--line-strong); }
+.switch span::before { box-shadow: none; }
+.switch-row { border-radius: 8px; }
+
+/* ---- status: 6px dot + word on a neutral tint --------------------------- */
+.pill, .cpill, .gpill, .ch-badge, .docpill, .comm__pill { border-radius: 6px; font-weight: 500; color: var(--text-1); background: var(--surface-3); }
+.pill.muted, .pill.mut { color: var(--text-3); }
+.pill.info, .pill.ok, .pill.bad, .pill.warn, .pill.violet, .pill.accent, .pill.brand, .pill.on { background: var(--surface-3); color: var(--text-1); }
+.pill.info::before, .pill.ok::before, .pill.bad::before, .pill.warn::before, .pill.violet::before {
+  content: ""; width: 6px; height: 6px; border-radius: 50%; flex: 0 0 auto;
+}
+.pill.info::before { background: var(--info); }
+.pill.ok::before { background: var(--ok); }
+.pill.bad::before { background: var(--bad); }
+.pill.warn::before { background: var(--warn); }
+.pill.violet::before { background: var(--violet); }
+.pill.on, .pill.accent, .pill.brand { font-weight: 600; }
+.pill.ink { background: var(--brand-50); color: var(--brand-700); }
+.count-badge { background: var(--brand); color: var(--on-brand); border-radius: 6px; }
+.tag-expired { background: var(--surface-3); color: var(--bad-700); border-radius: 6px; }
+
+/* ---- tables: Soft Gray header band, 36px rows (Linear borrow) ------------ */
+.table-wrap, .gtable-wrap { box-shadow: none; border-color: var(--line); border-radius: 12px; }
+th { background: var(--surface-3); color: var(--text-3); font-weight: 600; font-size: 11px; letter-spacing: .06em; padding-top: 9px; padding-bottom: 9px; border-bottom: 1px solid var(--line); }
+td { padding-top: 8px; padding-bottom: 8px; height: var(--row-h); border-bottom-color: var(--line); }
+td strong { font-weight: 600; }
+tbody tr:hover td, .table--click tbody tr:hover td, .ctable--rows tr.clickrow:hover td, .gtable__row--go:hover td, .row-click:hover td { background: var(--surface-2); }
+.table tfoot td, tr.total td { background: var(--surface-3); font-weight: 600; }
+.tr-tint-warn td, .tr-tint-bad td, tr.is-test td { background: var(--surface-2) !important; }
+.tr-tint-warn td:first-child { box-shadow: inset 3px 0 0 var(--warn); }
+.tr-tint-bad td:first-child { box-shadow: inset 3px 0 0 var(--bad); }
+
+/* ---- tabs, segments, chips ------------------------------------------------ */
+.tabs, .seg, .scopeseg { border-radius: 8px; }
+.tabs .ph-chip, .tabs > button, .seg__btn, .rc-tab, .asg-chip, .enttab, .scopeseg__btn { border-radius: 6px; font-weight: 500; }
+.tabs .ph-chip.on, .tabs > button.active, .seg__btn.on, .rc-tab--on, .asg-chip.on, .scopeseg__btn.on { box-shadow: 0 0 0 1px var(--line); font-weight: 600; }
+.tabs .ph-chip.on .n { background: var(--brand); color: var(--on-brand); }
+.tab.on { color: var(--text-1); border-bottom-color: var(--brand); } /* active indicator */
+.chip, .fpill, .gchip, .ph-chip, .lg-chip { border-radius: 8px; font-weight: 500; color: var(--text-2); border-color: var(--line-strong); }
+.chip:hover, .fpill:hover, .gchip:hover, .ph-chip:hover { border-color: var(--text-4); color: var(--text-1); }
+.chip.on, .chip--on, .fpill.active, .gchip--on, .ph-chip.on, .lg-chip.on { background: var(--brand-50); border-color: var(--brand-200); color: var(--brand-700); font-weight: 600; } /* selection = brand tint */
+
+/* ---- floating layers: the only things allowed a shadow -------------------- */
+.overlay { background: rgba(25, 25, 34, .36); backdrop-filter: none; -webkit-backdrop-filter: none; }
+.modal { border-radius: 12px; box-shadow: var(--sh-modal); border: 1px solid var(--line); }
+
+/* ---- misc decorative accent uses, neutralised ------------------------- */
+.dd__item:hover svg { color: var(--text-1); }
+.notif--brand .notif__ic, .empty-state__ic, .callout--brand, .rank--1, .avatar--soft, .btype--h24 { background: var(--surface-3); color: var(--text-1); border-color: var(--line); }
+.empty-state__ic { border-radius: 12px; color: var(--text-3); }
+.notif__unread { background: var(--info); }
+.callout svg { color: var(--text-3); }
+.settings__link.on { background: var(--brand-50); color: var(--brand-700); font-weight: 600; }
+.settings__link.on svg { color: var(--brand); }
+.sselect__opt.hi { background: var(--surface-3); }
+.spinner { border-top-color: var(--brand); }
+.progress > span, .progress__fill, .meter__track span, .gmeter__fill, .plan-bar__fill, .citybar__fill, .margin-bar__fill, .cabmeter__bar span { background: var(--brand); }
+.mapframe, .carart, .carart--soft, .car-card__art { background: var(--surface-3); border-color: var(--line); }
+.plate > i { background: #1D4ED8; } /* the IND strip on an Indian plate is blue */
+.heat__cell.on, .mcal__cell.on, .vehpick__c.on { border-color: var(--brand); box-shadow: 0 0 0 1px var(--brand); background: var(--brand-50); }
+.heat__cell.today .heat__d, .heat__cell.today::after, .tlcal__day.today { color: var(--text-1); background: transparent; }
+.mcal__cell.today { border-color: var(--brand); }
+.tlcal__now { background: var(--bad); }
+.vehpick__c:hover { border-color: var(--text-4); transform: none; }
+
+/* ---- shared status primitives used by pages ---------------------------------- */
+.status-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 6px; vertical-align: middle; flex: 0 0 auto; }
+.att-badge { background: var(--brand); color: var(--on-brand); border-radius: 6px; }
+.corp-pipe__count { color: var(--text-1); font-weight: 600; }
+.corp-pipe__cell { box-shadow: none; }
+.t-ok, .t-warn, .t-bad, .t-info { font-weight: 500; }
+/* status words are one of the two places colour is allowed; utilities must win */
+.t-ok { color: var(--ok-700) !important; } .t-warn { color: var(--warn-700) !important; }
+.t-bad { color: var(--bad-700) !important; } .t-info { color: var(--info-700) !important; }
+/* inline "+ New" next to a picker: a quiet secondary control, not an accent */
+.pickadd { color: var(--text-1) !important; background: transparent !important; border: 1px dashed var(--line-strong) !important; border-radius: 6px; font-weight: 500; }
+.pickadd:hover { border-color: var(--text-4) !important; background: var(--surface-2) !important; }
+/* Enterprise Core detail header + master cards: neutral, no per-entity colour */
+.detail__id { background: var(--surface-3); color: var(--text-1); border-radius: 8px; }
+.mastercard { border-top: 1px solid var(--line); box-shadow: none; border-radius: 12px; }
+.mastercard__count { color: var(--text-1); font-weight: 600; }
+
+/* ---- ZeniaFleets palette additions (9 Oct 2026) -------------------------------
+   Toasts and quick notices sit on white with a coloured icon instead of the
+   old near-black bar; the dark sidebar option re-colours its own chrome. */
+.toast { background: var(--surface); color: var(--text-1); border: 1px solid var(--line); box-shadow: var(--sh-pop); border-radius: 12px; }
+.toast__body b { color: var(--text-1); }
+.toast__body span { color: var(--text-3); }
+.toast__x { color: var(--text-4); }
+.toast__x:hover { color: var(--text-1); background: var(--surface-3); }
+.toast__ic { color: #fff; }
+.ctoast, .gtoast { background: var(--surface); color: var(--text-1); border: 1px solid var(--line); border-left: 3px solid var(--brand); }
+:root[data-sidebar="dark"] .side { color: var(--side-fg); }
+:root[data-sidebar="dark"] .side b, :root[data-sidebar="dark"] .side strong, :root[data-sidebar="dark"] .side .brand__name,
+:root[data-sidebar="dark"] .side .ws-current__name, :root[data-sidebar="dark"] .side .plan-card__name,
+:root[data-sidebar="dark"] .side .plan-card__manage, :root[data-sidebar="dark"] .side .side__powered { color: var(--side-fg-active); }
+:root[data-sidebar="dark"] .side small, :root[data-sidebar="dark"] .side .sub, :root[data-sidebar="dark"] .side .plan-card__meta,
+:root[data-sidebar="dark"] .side .side__group-label, :root[data-sidebar="dark"] .side .viewas__label { color: var(--side-muted); }
+:root[data-sidebar="dark"] .side .viewas__select { color: var(--side-fg-active); border-bottom-color: var(--side-line); }
+:root[data-sidebar="dark"] .side .viewas__select option { color: #191922; }
+:root[data-sidebar="dark"] .side .plan-bar { background: var(--side-line); }
+:root[data-sidebar="dark"] .side .navgroup__head:hover, :root[data-sidebar="dark"] .side .side__collapse { color: var(--side-fg-active); }
+:root[data-sidebar="dark"] .side .ws-current, :root[data-sidebar="dark"] .side .plan-card { background: var(--side-active-bg); border-color: var(--side-line); }
+:root[data-sidebar="dark"] .side .ws-current__sub, :root[data-sidebar="dark"] .side .plan-card .sub { color: var(--side-muted); }
+:root[data-sidebar="dark"] .side .ws__icon { background: var(--side-active-bg); border-color: var(--side-line); color: var(--side-fg); }
+.side__collapse { background: var(--side-active-bg); border-color: var(--side-line); color: var(--side-fg); }
+.side__collapse:hover { background: var(--side-hover); color: var(--side-fg-active); }
+.side__bottom { border-top-color: var(--side-line); }
+.side-collapsed .navgroup__head::before { background: var(--side-line); }
+:root[data-sidebar="dark"] .side .side__scroll, :root[data-sidebar="dark"] .side .side__top { border-color: var(--side-line); }

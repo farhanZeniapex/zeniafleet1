@@ -1,0 +1,86 @@
+diff --git a/src/screens/BookCab/PaymentCard/index.js b/src/screens/BookCab/PaymentCard/index.js
+index 89d20b4..b7aa5da 100644
+--- a/src/screens/BookCab/PaymentCard/index.js
++++ b/src/screens/BookCab/PaymentCard/index.js
+@@ -32,10 +32,13 @@ const PaymentCard = ({ tripData }) => {
+   const subAmount = Number(parseInt(tripData?.cab?.subtotal)) || 0
+   const taxAmount = Number(parseInt(tripData?.cab?.gst)) || 0
+ 
+-  // Coupon API returns `discount: 10`, but for PULPIT10 we need 10% discount, not ₹10.
+-  // So all payment calculations use local percentage discount based on selected cab total.
++  // offerAmount is the coupon discount in rupees, as the backend worked it out on
++  // its own total for this cab (percent codes included). Part-payment is the
++  // cab's own advance %, 20 when the card has none. The backend prices the order
++  // with the same rules and refuses an amount below them.
+   const payableAmount = Math.max(finalAmount - offerAmount, 0)
+-  const partialAmount = Number(parseInt(payableAmount * 0.2)) || 0
++  const advancePct = Number(tripData?.cab?.advance_booking) > 0 ? Number(tripData.cab.advance_booking) : 20
++  const partialAmount = Math.trunc((payableAmount * advancePct) / 100) || 0
+ 
+   const dispatch = useDispatch()
+   const {
+@@ -103,13 +106,11 @@ const PaymentCard = ({ tripData }) => {
+       setIsCouponApplied(true)
+       setShowPromo(true)
+ 
+-      const discountValue = Number(couponApplied?.discount) || 0
+-      const isPercentCoupon = discountValue > 0 && discountValue <= 100
+-      const calculatedDiscount = isPercentCoupon
+-        ? Math.round((finalAmount * discountValue) / 100)
+-        : Math.round(discountValue)
++      // Rupees, already worked out by the backend. Reading a value of 100 or
++      // less as a percentage turned a flat ₹50 code into 50% off.
++      const calculatedDiscount = Math.max(0, Math.round(Number(couponApplied?.discount) || 0))
+ 
+-      setOfferAmount(calculatedDiscount)
++      setOfferAmount(Math.min(calculatedDiscount, finalAmount))
+       dispatch(cabAction.clearCouponAppliedSuccess())
+     }
+     if (couponAppliedError) {
+@@ -294,7 +295,7 @@ const PaymentCard = ({ tripData }) => {
+       email: savedTripData.email,
+       phone_number: "+91" + savedTripData.mobile_number,
+       payment_amount: payableAmount * 100,
+-      advance_booking: paymentOption === "complete" ? 100 : 20,
++      advance_booking: paymentOption === "complete" ? 100 : advancePct,
+       advance_booking_amount: paymentOption === "complete" ? payableAmount * 100 : partialAmount * 100,
+       GST: Number(parseInt(tripData?.cab?.gst_percentage)),
+       GSTCalculate: Number(parseInt(tripData?.cab?.gst)),
+@@ -361,7 +362,7 @@ const PaymentCard = ({ tripData }) => {
+               {paymentOption === "partial" && <div className="w-2.5 h-2.5 rounded-full bg-[#21A5A0]"></div>}
+             </div>
+             <div>
+-              <div className="font-bold text-[14px] text-[#1a1a1a]">Pay 20% now</div>
++              <div className="font-bold text-[14px] text-[#1a1a1a]">Pay {advancePct}% now</div>
+               <div className="text-[12px] font-medium text-[#777]">
+                 Pay driver later: <span className="font-bold text-[#3d4946]">₹{(payableAmount - partialAmount).toLocaleString()}</span>
+               </div>
+diff --git a/src/store/Cab/CabAction.js b/src/store/Cab/CabAction.js
+index b31487a..0797ba6 100644
+--- a/src/store/Cab/CabAction.js
++++ b/src/store/Cab/CabAction.js
+@@ -69,8 +69,14 @@ const setRecentGetCabsResponse = (requestKey, response) => {
+ const FLEETS_WEBSITE_API =
+   process.env.REACT_APP_FLEETS_MIRROR_URL || "https://api.pulpitcabs.com/website"
+ const FLEETS_MIRROR_MAP_KEY = "pulpit_fleets_mirror"
++// Mirror only while the site books through the legacy customerapi. Once
++// REACT_APP_BACKEND_URL points at the ZeniaFleets platform (api.pulpitcabs.com
++// or a zeniafleets host) the platform sees every step itself, and mirroring
++// would make two enquiries and two WhatsApp carousels per search.
++// REACT_APP_FLEETS_MIRROR=off stops it outright.
+ const fleetsMirrorOn = () =>
+-  !String(process.env.REACT_APP_BACKEND_URL || "").includes("zeniafleets")
++  String(process.env.REACT_APP_FLEETS_MIRROR || "").toLowerCase() !== "off" &&
++  String(process.env.REACT_APP_BACKEND_URL || "").includes("customerapi.")
+ const fleetsMirror = {
+   pendingByKey: new Map(), // requestKey -> { fleetsId?, capiId? } until both halves are known
+   // localStorage, not sessionStorage: the app resets the session store on a new
+@@ -149,7 +155,7 @@ const getCabs = createAsyncThunk(
+       // lead + alert ops ONLY (no customer WhatsApp), so the customer never gets a
+       // duplicate message. The guard auto-disables the mirror if the site is ever
+       // fully cut over to fleets (primary === fleets), so nothing is sent twice.
+-      if (!String(process.env.REACT_APP_BACKEND_URL || "").includes("zeniafleets")) {
++      if (fleetsMirrorOn()) {
+         try {
+           axios.post(
+             FLEETS_WEBSITE_API + "/get_trip_fare",

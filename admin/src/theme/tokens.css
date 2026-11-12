@@ -1,0 +1,148 @@
+/* ============================================================================
+   ZENIAFLEETS DESIGN SYSTEM · tokens · "Ledger Light", ZeniaFleets palette
+   One source of truth for colour, type, radius, elevation and motion.
+   Build target and rules: docs/design/ledger-light.md (Refero reference lock,
+   primary source Brex style 7471a4ea). Every screen themes from these names;
+   the shell overrides the --brand scale at runtime from the tenant's colour.
+
+   The three rules that must not drift:
+     1. White cards on the warm logo canvas; zones separated by bands, not shadows.
+     2. One accent, one job: the tenant colour fills the primary action, marks
+        the active nav item and draws the focus ring. Nothing decorative.
+     3. Status colour lives only in the 6px status dot and short status words.
+   ========================================================================== */
+:root {
+  /* ---- the ZeniaFleets logo palette (default theme) -------------------------
+     orange wheel #F94F10 · charcoal Z #191922 · off-white disc #FBF9F6 ·
+     stone ring #E4E1DC. A tenant replaces any of these in Settings > Theme;
+     theme/brand.js derives the steps below with the same rules, so the
+     values here MUST equal themeVars(THEME_DEFAULT). Changed 9 Oct 2026 on
+     Yogesh's direction: the near-black Midnight Ink read as heavy, so
+     selection and counts now use the brand tint and surfaces go warm. */
+  --brand: #F94F10;
+  --brand-600: #DB460E;
+  --brand-700: #AE370B;
+  --brand-50: #FFF3EE;
+  --brand-100: #FEE5DB;
+  --brand-200: #FDC7B3;
+  --brand-rgb: 249, 79, 16;
+  --on-brand: #FFFFFF;
+
+  /* Secondary: the logo charcoal. Headings and the few dark surfaces
+     (tooltips, TV wall, optional dark sidebar). Never used for selection. */
+  --ink: #191922;
+  --ink-900: #191922;
+  --ink-rgb: 25, 25, 34;
+  --on-ink: #FFFFFF;
+
+  /* ---- neutrals: warm, from the logo disc and ring ------------------------- */
+  --bg: #FBF9F6;          /* page canvas (logo off-white) */
+  --surface: #FFFFFF;     /* cards, tables, dialogs, toasts */
+  --surface-2: #FAF9F6;   /* hover rows, quiet fills */
+  --surface-3: #F4F1EC;   /* bands: sidebar, toolbars, table heads */
+  --line: #E4E1DC;        /* card borders, row dividers (logo stone) */
+  --line-2: #F2F0EE;      /* faint dividers */
+  --line-strong: #B7B5B3; /* structural borders, input underline */
+  --text-1: #191922;      /* headings, data, nav, inputs (logo charcoal) */
+  --text-2: #191922;
+  --text-3: #6C6C72;      /* supporting labels (5.2:1 on white) */
+  --text-4: #919195;      /* captions, inactive nav */
+  --text-placeholder: #838388;
+
+  /* ---- sidebar (light band by default; dark or tint via Settings > Theme) -- */
+  --side-bg: #F4F1EC;
+  --side-fg: #47474E;
+  --side-fg-active: #191922;
+  --side-hover: #E9E6E2;
+  --side-active-bg: #FFFFFF;
+  --side-line: #E4E1DC;
+  --side-muted: #98989C;
+
+  /* ---- status: ONLY for the 6px status dot and short status words --------- */
+  --ok: #1E8E5A;      --ok-50: #F4F1EC;    --ok-100: #E4E1DC;   --ok-700: #176B44;
+  --warn: #D97A06;    --warn-50: #F4F1EC;  --warn-100: #E4E1DC; --warn-700: #985504;
+  --bad: #D9363E;     --bad-50: #F4F1EC;   --bad-100: #E4E1DC;  --bad-700: #AE2B32;
+  --info: #2F6FDB;    --info-50: #F4F1EC;  --info-100: #E4E1DC; --info-700: #2659AF;
+  --violet: #7A5AF8;  --violet-50: #F4F1EC; --violet-100: #E4E1DC; --violet-700: #5B3EDD;
+
+  /* ---- charts: neutrals, with the accent for the one series that matters --- */
+  --c1: var(--brand);
+  --c2: #191922;
+  --c3: #6C6C72;
+  --c4: #B7B5B3;
+  --c5: #919195;
+  --c6: #DAD6D0;
+  --c-grid: #F2F0EE;
+
+  /* ---- radii: only 0 / 6 / 8 / 12 ------------------------------------------- */
+  --r-input: 0px;
+  --r-xs: 6px;    /* buttons, badges */
+  --r-sm: 8px;    /* nav items, small controls */
+  --r-md: 12px;   /* cards */
+  --r-lg: 12px;
+  --r-xl: 12px;
+  --r-2xl: 12px;
+  --r-pill: 999px; /* dots and avatars only, never surfaces */
+
+  /* ---- elevation: nothing on cards or buttons; only floating layers -------- */
+  --sh-xs: none;
+  --sh-sm: none;
+  --sh-card: none;
+  --sh-hover: none;
+  --sh-pop: 0 1px 2px rgba(25, 25, 34, .06), 0 10px 28px -8px rgba(25, 25, 34, .16);
+  --sh-modal: 0 2px 6px rgba(25, 25, 34, .06), 0 28px 60px -18px rgba(25, 25, 34, .26);
+  --sh-brand: none;
+  --focus: 0 0 0 3px rgba(var(--brand-rgb), .28);
+
+  /* ---- glass is rejected by the lock: solid surfaces only ----------------- */
+  --glass: #FFFFFF;
+  --glass-strong: #FFFFFF;
+  --glass-border: var(--line);
+  --blur: none;
+
+  /* ---- type: Inter for the UI, a mono face for identifiers ------------------ */
+  --font: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --fs-11: 11px; --fs-12: 12px; --fs-13: 13px; --fs-14: 14px;
+  --fs-16: 16px; --fs-20: 20px; --fs-24: 24px; --fs-32: 32px;
+
+  /* ---- spacing scale ------------------------------------------------------- */
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 24px; --sp-6: 32px; --sp-7: 48px;
+  --row-h: 36px; /* data table rows (Linear borrow) */
+
+  /* ---- motion: quick and settled, no bounce ------------------------------- */
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  --ease-out: cubic-bezier(.16, 1, .3, 1);
+  --ease-spring: cubic-bezier(.16, 1, .3, 1);
+  --t-fast: 120ms;
+  --t-base: 180ms;
+  --t-slow: 260ms;
+
+  /* ---- layout ---------------------------------------------------------------- */
+  --side-w: 256px;
+  --top-h: 56px;
+  --page-x: 28px;
+  --page-y: 22px;
+
+  /* ---- legacy aliases (older screens keep working, on the new palette) ------ */
+  --teal: var(--brand);
+  --teal-dark: var(--brand-600);
+  --teal-wash: var(--surface-3);
+  --ink-soft: var(--text-3);
+  --ink-faint: var(--text-4);
+  --ink-3: var(--text-3);
+  --paper: var(--bg);
+  --card: var(--surface);
+  --rule: var(--line);
+  --amber: var(--warn);
+  --coral: var(--bad);
+  --radius: var(--r-lg);
+  --sans: var(--font);
+  --rag-bad: var(--surface-3);
+  --rag-warn: var(--surface-3);
+  --rag-ok: var(--surface-3);
+  --bad-s: var(--surface-3);
+  --indigo: var(--brand);
+  --indigo-dark: var(--brand-700);
+  --indigo-wash: var(--brand-50);
+}

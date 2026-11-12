@@ -1,0 +1,6 @@
+# Run by deploy/prod-deploy.sh on every production deploy, in this order.
+# Only idempotent, additive scripts belong here (they must be safe to run again
+# and again). Add a new line when a change needs a new column or table.
+src/services/corp-schema.js
+src/migrate-etms.js
+src/migrate-auth.js

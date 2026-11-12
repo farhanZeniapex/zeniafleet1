@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- ZeniaFleets mark: orange wheel, off-white disc, Z of two arcs + axle bar, orange hub -->
+  <circle cx="256" cy="256" r="256" fill="#F94F10"/>
+  <circle cx="256" cy="256" r="187" fill="#E4E1DC"/>
+  <circle cx="256" cy="256" r="178" fill="#FBF9F6"/>
+  <g fill="none" stroke="#191922" stroke-width="46" stroke-linecap="round">
+    <path d="M 133 219 A 126 126 0 0 1 350 172"/>
+    <path d="M 350 172 L 162 340"/>
+    <path d="M 379 293 A 126 126 0 0 1 162 340"/>
+  </g>
+  <circle cx="256" cy="256" r="30" fill="#F94F10"/>
+</svg>

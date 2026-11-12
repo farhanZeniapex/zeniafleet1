@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>ZeniaFleets · Self-Drive Rentals</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --orange:#F94F10; --orange-dark:#c73c07; --wash:#fff2ec;
+    --ink:#17171f; --soft:#52525f; --faint:#8a8a97;
+    --bg:#f7f6f4; --card:#ffffff; --line:#e9e6e1; --ok:#10b981; --bad:#ef4444; --info:#3b82f6; --amber:#f59e0b;
+    --radius:16px; --shadow:0 1px 2px rgba(17,17,31,.04), 0 8px 30px rgba(17,17,31,.06);
+    --sans:"Figtree", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --head:"Archivo", var(--sans);
+  }
+  * { box-sizing:border-box; }
+  html,body { margin:0; }
+  body { font-family:var(--sans); background:var(--bg); color:var(--ink); -webkit-font-smoothing:antialiased; line-height:1.5; }
+  a { color:inherit; }
+  h1,h2,h3 { font-family:var(--head); letter-spacing:-.02em; margin:0; }
+  .wrap { max-width:1080px; margin:0 auto; padding:0 20px; }
+
+  /* header */
+  header { position:sticky; top:0; z-index:40; background:rgba(247,246,244,.86); backdrop-filter:saturate(1.4) blur(10px); border-bottom:1px solid var(--line); }
+  .hbar { display:flex; align-items:center; justify-content:space-between; height:62px; }
+  .brand { display:flex; align-items:center; gap:10px; font-family:var(--head); font-weight:800; font-size:19px; }
+  .brand .mk { width:30px; height:30px; border-radius:9px; background:var(--orange); color:#fff; display:grid; place-items:center; font-size:16px; }
+  .brand .zf { color:var(--orange); }
+  .hnav { display:flex; align-items:center; gap:8px; }
+  .btn { font:600 14px var(--sans); border-radius:10px; padding:9px 16px; border:1.5px solid var(--line); background:#fff; color:var(--ink); cursor:pointer; transition:.15s; white-space:nowrap; }
+  .btn:hover { border-color:var(--faint); }
+  .btn.pri { background:var(--orange); border-color:var(--orange); color:#fff; }
+  .btn.pri:hover { background:var(--orange-dark); border-color:var(--orange-dark); }
+  .btn.sm { padding:7px 12px; font-size:13px; }
+  .btn.ghost { background:transparent; border-color:transparent; }
+  .btn:disabled { opacity:.5; cursor:default; }
+  .who { font-size:13px; color:var(--soft); display:flex; align-items:center; gap:8px; }
+  .who b { color:var(--ink); }
+
+  /* hero + search */
+  .hero { padding:44px 0 20px; }
+  .hero h1 { font-size:clamp(30px,5vw,46px); line-height:1.05; }
+  .hero h1 span { color:var(--orange); }
+  .hero p { color:var(--soft); font-size:17px; max-width:560px; margin:14px 0 0; }
+  .search { background:var(--card); border:1px solid var(--line); border-radius:var(--radius); box-shadow:var(--shadow); padding:16px; margin-top:26px; display:grid; grid-template-columns:1.2fr 1fr 1fr .8fr auto; gap:12px; align-items:end; }
+  .fld label { display:block; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.05em; color:var(--faint); margin-bottom:5px; }
+  .fld input, .fld select { width:100%; font:500 15px var(--sans); padding:11px 12px; border:1.5px solid var(--line); border-radius:10px; background:#fff; color:var(--ink); }
+  .fld input:focus, .fld select:focus { outline:none; border-color:var(--orange); }
+  @media (max-width:760px){ .search { grid-template-columns:1fr 1fr; } .search .fld.go { grid-column:1 / -1; } .search .go .btn { width:100%; } }
+
+  /* results */
+  section.results { padding:26px 0 60px; }
+  .rhead { display:flex; align-items:baseline; justify-content:space-between; margin-bottom:14px; }
+  .rhead h2 { font-size:20px; }
+  .rhead .muted { color:var(--faint); font-size:14px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(300px,1fr)); gap:16px; }
+  .vcard { background:var(--card); border:1px solid var(--line); border-radius:var(--radius); overflow:hidden; box-shadow:var(--shadow); display:flex; flex-direction:column; }
+  .vcard .top { position:relative; height:132px; background:linear-gradient(135deg,#fff2ec,#ffe3d6); display:grid; place-items:center; }
+  .vcard .top .car { font-size:52px; filter:saturate(1.1); }
+  .vcard .cls { position:absolute; top:12px; left:12px; background:#fff; border:1px solid var(--line); border-radius:999px; padding:4px 11px; font-size:11.5px; font-weight:700; }
+  .vcard .avl { position:absolute; top:12px; right:12px; border-radius:999px; padding:4px 10px; font-size:11px; font-weight:700; }
+  .avl.y { background:#e7f8f1; color:#0b7a55; } .avl.n { background:#fdeaea; color:#b42323; }
+  .vcard .body { padding:14px 16px 16px; display:flex; flex-direction:column; gap:10px; flex:1; }
+  .vcard .name { font-family:var(--head); font-weight:700; font-size:17px; }
+  .vcard .reg { color:var(--faint); font-size:12.5px; font-family:ui-monospace, "SF Mono", Menlo, monospace; margin-top:2px; }
+  .spec { display:flex; gap:14px; flex-wrap:wrap; color:var(--soft); font-size:13px; }
+  .spec b { color:var(--ink); font-weight:600; }
+  .vcard .foot { display:flex; align-items:center; justify-content:space-between; margin-top:auto; padding-top:6px; border-top:1px dashed var(--line); }
+  .price .n { font-family:var(--head); font-weight:800; font-size:22px; }
+  .price .u { color:var(--faint); font-size:12px; }
+
+  /* pills / states */
+  .pill { border-radius:999px; padding:3px 10px; font-size:12px; font-weight:700; display:inline-block; }
+  .pill.y { background:#e7f8f1; color:#0b7a55; } .pill.i { background:#e8f0fe; color:#1a54c4; } .pill.w { background:#fff4e2; color:#a76a08; } .pill.n { background:#fdeaea; color:#b42323; } .pill.m { background:#eef1f0; color:var(--soft); }
+  .empty { text-align:center; color:var(--faint); padding:48px 20px; border:1px dashed var(--line); border-radius:var(--radius); background:#fff; }
+  .note { font-size:13px; color:var(--soft); }
+  .banner { background:var(--wash); border:1px solid #f7d9c9; border-radius:12px; padding:12px 14px; display:flex; gap:12px; align-items:center; justify-content:space-between; margin-bottom:18px; }
+  .banner .t { font-size:14px; }
+
+  /* modal */
+  .ov { position:fixed; inset:0; background:rgba(17,17,31,.42); display:grid; place-items:center; padding:18px; z-index:60; }
+  .modal { background:var(--card); border-radius:18px; width:100%; max-width:440px; box-shadow:0 20px 60px rgba(0,0,0,.28); padding:22px; position:relative; max-height:92vh; overflow:auto; }
+  .modal.wide { max-width:540px; }
+  .modal h3 { font-size:20px; }
+  .modal .sub { color:var(--soft); font-size:14px; margin:4px 0 16px; }
+  .x { position:absolute; top:14px; right:14px; border:none; background:transparent; font-size:22px; color:var(--faint); cursor:pointer; }
+  .row2 { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  .kv { display:flex; justify-content:space-between; padding:7px 0; border-bottom:1px solid var(--line); font-size:14px; }
+  .kv:last-child { border-bottom:none; } .kv .k { color:var(--soft); } .kv .v { font-weight:600; }
+  .kv.total .v { font-family:var(--head); font-size:18px; font-weight:800; }
+  .err { background:#fdeaea; color:#b42323; border-radius:10px; padding:9px 12px; font-size:13px; margin-bottom:12px; }
+  .okmsg { background:#e7f8f1; color:#0b7a55; border-radius:10px; padding:9px 12px; font-size:13px; margin-bottom:12px; }
+  .devhint { font-size:12px; color:var(--orange-dark); background:var(--wash); border-radius:8px; padding:6px 10px; margin-top:8px; }
+
+  /* trips */
+  .trip { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px 16px; display:flex; justify-content:space-between; gap:12px; align-items:center; box-shadow:var(--shadow); }
+  .trip .no { font-family:ui-monospace, Menlo, monospace; font-size:12.5px; color:var(--faint); }
+  footer { border-top:1px solid var(--line); padding:26px 0; color:var(--faint); font-size:13px; text-align:center; }
+  .spin { display:inline-block; width:15px; height:15px; border:2px solid rgba(255,255,255,.5); border-top-color:#fff; border-radius:50%; animation:sp .7s linear infinite; vertical-align:-2px; }
+  @keyframes sp { to { transform:rotate(360deg); } }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap hbar">
+    <div class="brand"><span class="mk">🔑</span> Zenia<span class="zf">Fleets</span></div>
+    <nav class="hnav" id="hnav"></nav>
+  </div>
+</header>
+
+<main id="app"></main>
+
+<footer class="wrap">
+  Self-drive car rentals · powered by ZeniaFleets · <span id="ftenant"></span>
+</footer>
+
+<div id="modalRoot"></div>
+
+<script>
+(function () {
+  // ---- config ----
+  // Local demo: served from a static server on another port, so talk to the API
+  // on :5055 (CORS is open locally). In production the storefront sits behind the
+  // same origin as /cust/v1, so the relative path is used.
+  var API = window.RENTAL_API || ((location.hostname === "localhost" || location.hostname === "127.0.0.1") && location.port !== "5055"
+    ? "http://localhost:5055/cust/v1" : "/cust/v1");
+  // The company whose store this is. Never a silent default: window.RENTAL_TENANT
+  // or ?tenant= when set explicitly, else the company this address is bound to
+  // (GET /branding?host=, once it names one). Otherwise the store does not load,
+  // rather than open another company's fleet.
+  var TENANT = String(window.RENTAL_TENANT || new URLSearchParams(location.search).get("tenant") || "").replace(/\D/g, "");
+  var TKEY = "rental_cust_token", NKEY = "rental_cust_name";
+
+  var state = { token: localStorage.getItem(TKEY) || "", name: localStorage.getItem(NKEY) || "",
+    customer: null, kyc: null, results: null, lastQuery: null, view: "home" };
+
+
+  // ---- api ----
+  function api(path, opts) {
+    opts = opts || {};
+    var headers = { "Content-Type": "application/json", "X-Tenant-Id": TENANT };
+    if (state.token) headers.Authorization = "Bearer " + state.token;
+    return fetch(API + path, { method: opts.method || "GET", headers: headers, body: opts.body ? JSON.stringify(opts.body) : undefined })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) {
+        if (r.status === 401) { signOut(true); }
+        if (!r.ok || j.ok === false) throw new Error(j.message || ("Request failed (" + r.status + ")"));
+        return j;
+      }); });
+  }
+  var rupee = function (v) { return "₹" + Number(v || 0).toLocaleString("en-IN", { maximumFractionDigits: 0 }); };
+  var esc = function (s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]; }); };
+  var CAREMOJI = { SUV: "🚙", MUV: "🚐", Sedan: "🚗", Hatchback: "🚗", MPV: "🚐" };
+  var fmtD = function (v) { return v ? new Date(v).toLocaleDateString("en-IN", { day: "2-digit", month: "short" }) : "—"; };
+  var days = function (a, b) { return Math.max(1, Math.round((new Date(b) - new Date(a)) / 86400000)); };
+
+  // ---- header ----
+  function renderNav() {
+    var n = document.getElementById("hnav");
+    if (state.token) {
+      n.innerHTML = '<button class="btn ghost sm" id="navTrips">My trips</button>'
+        + '<span class="who"><b>' + esc(state.name || "Guest") + '</b></span>'
+        + '<button class="btn sm" id="navOut">Sign out</button>';
+      document.getElementById("navTrips").onclick = function () { go("trips"); };
+      document.getElementById("navOut").onclick = function () { signOut(); };
+    } else {
+      n.innerHTML = '<button class="btn pri sm" id="navIn">Sign in</button>';
+      document.getElementById("navIn").onclick = function () { openAuth(); };
+    }
+  }
+
+  // ---- views ----
+  function go(v) { state.view = v; render(); window.scrollTo(0, 0); }
+
+  function render() {
+    renderNav();
+    var app = document.getElementById("app");
+    if (state.view === "trips") return renderTrips(app);
+    return renderHome(app);
+  }
+
+  function defaultWindow() {
+    var t = new Date(); t.setDate(t.getDate() + 1); t.setHours(10, 0, 0, 0);
+    var r = new Date(t.getTime() + 2 * 86400000);
+    var pad = function (d) { return d.toISOString().slice(0, 16); };
+    return { pickup: (state.lastQuery && state.lastQuery.pickup) || pad(t), ret: (state.lastQuery && state.lastQuery.ret) || pad(r), cls: (state.lastQuery && state.lastQuery.cls) || "" };
+  }
+
+  function renderHome(app) {
+    var w = defaultWindow();
+    app.innerHTML =
+      '<div class="wrap hero">' +
+        '<h1>Rent a car, <span>drive it yourself.</span></h1>' +
+        '<p>Self-drive cars by the day or week. Transparent pricing, doorstep handover, and a refundable deposit. Pick your dates to see what is free.</p>' +
+        '<div class="search">' +
+          '<div class="fld"><label>Pick-up</label><input type="datetime-local" id="qp" value="' + w.pickup + '"></div>' +
+          '<div class="fld"><label>Return</label><input type="datetime-local" id="qr" value="' + w.ret + '"></div>' +
+          '<div class="fld"><label>Type</label><select id="qc"><option value="">Any</option>' +
+            ["Hatchback", "Sedan", "SUV", "MUV"].map(function (c) { return '<option value="' + c + '"' + (w.cls === c ? " selected" : "") + '>' + c + "</option>"; }).join("") +
+          '</select></div>' +
+          '<div class="fld"><label>&nbsp;</label><div class="note" id="qdays">' + days(w.pickup, w.ret) + ' day(s)</div></div>' +
+          '<div class="fld go"><label>&nbsp;</label><button class="btn pri" id="qgo">Search cars</button></div>' +
+        '</div>' +
+      '</div>' +
+      '<section class="results wrap" id="results"></section>';
+
+    var qp = document.getElementById("qp"), qr = document.getElementById("qr");
+    var upd = function () { document.getElementById("qdays").textContent = days(qp.value, qr.value) + " day(s)"; };
+    qp.onchange = upd; qr.onchange = upd;
+    document.getElementById("qgo").onclick = doSearch;
+    if (state.results) paintResults();
+  }
+
+  function doSearch() {
+    var pickup = document.getElementById("qp").value, ret = document.getElementById("qr").value, cls = document.getElementById("qc").value;
+    if (!pickup || !ret || new Date(ret) <= new Date(pickup)) { toast("Choose a return date after the pick-up."); return; }
+    state.lastQuery = { pickup: pickup, ret: ret, cls: cls };
+    if (!state.token) { openAuth(function () { runSearch(); }); return; }
+    runSearch();
+  }
+
+  function runSearch() {
+    var q = state.lastQuery, el = document.getElementById("results");
+    el.innerHTML = '<div class="empty">Finding available cars…</div>';
+    var qs = "?pickup_at=" + encodeURIComponent(q.pickup) + "&return_at=" + encodeURIComponent(q.ret) + (q.cls ? "&class=" + encodeURIComponent(q.cls) : "");
+    api("/vehicles" + qs).then(function (r) { state.results = r.vehicles || []; paintResults(); })
+      .catch(function (e) { el.innerHTML = '<div class="err">' + esc(e.message) + "</div>"; });
+    ensureKycBanner();
+  }
+
+  function paintResults() {
+    var el = document.getElementById("results"); if (!el) return;
+    var list = state.results || [], q = state.lastQuery || {};
+    var avail = list.filter(function (v) { return v.available !== false; });
+    var head = '<div class="rhead"><h2>' + (q.pickup ? (fmtD(q.pickup) + " → " + fmtD(q.ret)) : "Available cars") + '</h2>' +
+      '<div class="muted">' + avail.length + " of " + list.length + " available</div></div>";
+    if (!list.length) { el.innerHTML = head + '<div class="empty">No cars listed for these dates.</div>'; return; }
+    var cards = list.map(function (v) {
+      var free = v.available !== false;
+      var d = q.pickup ? days(q.pickup, q.ret) : 1;
+      var est = (v.daily_rate || 0) * d;
+      return '<div class="vcard">' +
+        '<div class="top"><div class="car">' + (CAREMOJI[v.vehicle_class] || "🚗") + '</div>' +
+          '<span class="cls">' + esc(v.vehicle_class || "Car") + '</span>' +
+          '<span class="avl ' + (free ? "y" : "n") + '">' + (free ? "Available" : "Booked") + '</span>' +
+        '</div>' +
+        '<div class="body">' +
+          '<div><div class="name">' + esc(v.brand_model || "Vehicle") + '</div><div class="reg">' + esc(v.registration_number || "") + '</div></div>' +
+          '<div class="spec"><span><b>' + (v.seats || 5) + '</b> seats</span><span>' + esc(v.fuel_type || "Petrol") + '</span><span>' + (v.unlimited_km ? "Unlimited km" : ("<b>" + (v.allowed_km_day || 0) + "</b> km/day")) + '</span></div>' +
+          '<div class="foot"><div class="price"><span class="n">' + rupee(v.daily_rate) + '</span> <span class="u">/day</span></div>' +
+            '<button class="btn pri sm" ' + (free ? "" : "disabled") + ' data-v="' + v.vehicle_id + '">Book</button></div>' +
+          (q.pickup ? '<div class="note">' + d + ' days · est. ' + rupee(est) + ' + GST · deposit ' + rupee(v.deposit) + '</div>' : "") +
+        '</div>' +
+      '</div>';
+    }).join("");
+    el.innerHTML = head + '<div class="grid">' + cards + "</div>";
+    Array.prototype.forEach.call(el.querySelectorAll("button[data-v]"), function (b) {
+      b.onclick = function () { var v = list.filter(function (x) { return x.vehicle_id == b.getAttribute("data-v"); })[0]; openBooking(v); };
+    });
+  }
+
+  // ---- KYC banner ----
+  function ensureKycBanner() {
+    if (!state.token) return;
+    api("/me").then(function (r) {
+      state.customer = r.customer; state.kyc = r.kyc;
+      if (r.customer && r.customer.name) { state.name = r.customer.name; localStorage.setItem(NKEY, state.name); renderNav(); }
+      var res = document.getElementById("results"); if (!res) return;
+      var verified = r.kyc && r.kyc.kyc_status === "verified";
+      var existing = document.getElementById("kycBanner"); if (existing) existing.remove();
+      if (!verified) {
+        var b = document.createElement("div");
+        b.className = "banner"; b.id = "kycBanner";
+        b.innerHTML = '<div class="t"><b>One-time step:</b> add your driving licence so we can hand over the car.</div><button class="btn pri sm" id="kycBtn">Add licence</button>';
+        res.parentNode.insertBefore(b, res);
+        document.getElementById("kycBtn").onclick = openKyc;
+      }
+    }).catch(function () {});
+  }
+
+  // ---- trips ----
+  function renderTrips(app) {
+    app.innerHTML = '<div class="wrap" style="padding:34px 0 60px">' +
+      '<div class="rhead"><h2>My trips</h2><button class="btn sm" id="backHome">Book another car</button></div>' +
+      '<div id="triplist"><div class="empty">Loading…</div></div></div>';
+    document.getElementById("backHome").onclick = function () { go("home"); };
+    api("/bookings").then(function (r) {
+      var list = r.bookings || [], el = document.getElementById("triplist");
+      if (!list.length) { el.innerHTML = '<div class="empty">No trips yet. Book your first car.</div>'; return; }
+      el.innerHTML = list.map(function (b) {
+        return '<div class="trip" style="margin-bottom:12px"><div>' +
+          '<div style="font-family:var(--head);font-weight:700">' + esc(b.booking_no) + '</div>' +
+          '<div class="no">' + fmtD(b.pickup_at) + " → " + fmtD(b.return_at) + " · " + days(b.pickup_at, b.return_at) + ' day(s)</div></div>' +
+          '<div style="text-align:right"><div class="pill ' + statusTone(b.status) + '">' + statusLabel(b.status) + '</div>' +
+          '<div style="font-family:var(--head);font-weight:800;margin-top:6px">' + rupee(b.total) + '</div></div></div>';
+      }).join("");
+    }).catch(function (e) { document.getElementById("triplist").innerHTML = '<div class="err">' + esc(e.message) + "</div>"; });
+  }
+  function statusTone(s) { return ({ confirmed: "i", ready: "w", handover: "w", active: "y", overdue: "n", inspection: "w", completed: "y", billed: "y", cancelled: "n" })[s] || "m"; }
+  function statusLabel(s) { return ({ confirmed: "Confirmed", ready: "Ready", handover: "Handover", active: "On rent", overdue: "Overdue", inspection: "Returned", completed: "Completed", billed: "Billed", cancelled: "Cancelled" })[s] || s; }
+
+  // ---- modals ----
+  function modal(html, opts) {
+    opts = opts || {};
+    var root = document.getElementById("modalRoot");
+    root.innerHTML = '<div class="ov" id="ov"><div class="modal ' + (opts.wide ? "wide" : "") + '"><button class="x" id="mx">×</button>' + html + "</div></div>";
+    var close = function () { root.innerHTML = ""; };
+    document.getElementById("mx").onclick = close;
+    document.getElementById("ov").onclick = function (e) { if (e.target.id === "ov") close(); };
+    return { close: close, root: root };
+  }
+
+  function openAuth(after) {
+    var m = modal(
+      '<h3>Sign in to book</h3><div class="sub">We send a one-time code to your mobile. New here? An account is created automatically.</div>' +
+      '<div id="authErr"></div>' +
+      '<div id="step1"><div class="fld"><label>Mobile number</label><input id="ophone" inputmode="numeric" maxlength="10" placeholder="10-digit mobile"></div>' +
+        '<div class="fld" style="margin-top:10px"><label>Your name (optional)</label><input id="oname" placeholder="Name"></div>' +
+        '<button class="btn pri" id="sendOtp" style="width:100%;margin-top:14px">Send code</button></div>' +
+      '<div id="step2" style="display:none"><div class="fld"><label>Enter the 4-character code</label><input id="ootp" maxlength="4" placeholder="••••" style="text-transform:uppercase;letter-spacing:.3em;font-weight:700"></div>' +
+        '<div id="devhint"></div>' +
+        '<button class="btn pri" id="verOtp" style="width:100%;margin-top:14px">Verify & continue</button>' +
+        '<button class="btn ghost sm" id="reOtp" style="width:100%;margin-top:6px">Use a different number</button></div>'
+    );
+    var phone = "";
+    var setErr = function (msg) { document.getElementById("authErr").innerHTML = msg ? '<div class="err">' + esc(msg) + "</div>" : ""; };
+    document.getElementById("sendOtp").onclick = function () {
+      phone = (document.getElementById("ophone").value || "").replace(/\D/g, "").slice(-10);
+      if (phone.length !== 10) { setErr("Enter a valid 10-digit mobile number."); return; }
+      var name = document.getElementById("oname").value;
+      var btn = document.getElementById("sendOtp"); btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Sending…';
+      api("/auth/request-otp", { method: "POST", body: { phone: phone, name: name } }).then(function (r) {
+        setErr(""); document.getElementById("step1").style.display = "none"; document.getElementById("step2").style.display = "block";
+        if (r.dev_otp) { document.getElementById("ootp").value = r.dev_otp; document.getElementById("devhint").innerHTML = '<div class="devhint">Dev mode: code ' + r.dev_otp + ' prefilled (no SMS locally).</div>'; }
+        document.getElementById("ootp").focus();
+      }).catch(function (e) { setErr(e.message); btn.disabled = false; btn.textContent = "Send code"; });
+    };
+    document.getElementById("reOtp") && (document.getElementById("reOtp").onclick = function () {
+      document.getElementById("step2").style.display = "none"; document.getElementById("step1").style.display = "block"; setErr("");
+    });
+    document.getElementById("verOtp").onclick = function () {
+      var otp = (document.getElementById("ootp").value || "").trim().toUpperCase();
+      if (otp.length < 4) { setErr("Enter the 4-character code."); return; }
+      var btn = document.getElementById("verOtp"); btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Verifying…';
+      api("/auth/verify-otp", { method: "POST", body: { phone: phone, otp: otp } }).then(function (r) {
+        state.token = r.token; state.name = (r.customer && r.customer.name) || "Guest";
+        localStorage.setItem(TKEY, state.token); localStorage.setItem(NKEY, state.name);
+        m.close(); renderNav();
+        if (after) after(); else { ensureKycBanner(); }
+      }).catch(function (e) { setErr(e.message); btn.disabled = false; btn.textContent = "Verify & continue"; });
+    };
+  }
+
+  function openKyc(after) {
+    var k = state.kyc || {};
+    var m = modal(
+      '<h3>Driving licence</h3><div class="sub">Required once, before we hand over any car. Your details are stored securely and never shown publicly.</div>' +
+      '<div id="kycErr"></div>' +
+      '<div class="fld"><label>Licence number</label><input id="kdl" value="' + esc(k.dl_number || "") + '" placeholder="e.g. KA0120200001234"></div>' +
+      '<div class="row2" style="margin-top:10px">' +
+        '<div class="fld"><label>Date of birth</label><input id="kdob" type="date" value="' + esc(k.dob || "") + '"></div>' +
+        '<div class="fld"><label>Licence expiry</label><input id="kexp" type="date" value="' + esc(k.dl_expiry || "") + '"></div>' +
+      '</div>' +
+      '<div class="fld" style="margin-top:10px"><label>City</label><input id="kcity" value="' + esc(k.city || "") + '" placeholder="City"></div>' +
+      '<button class="btn pri" id="ksave" style="width:100%;margin-top:16px">Save licence</button>'
+    );
+    document.getElementById("ksave").onclick = function () {
+      var body = { dl_number: document.getElementById("kdl").value, dob: document.getElementById("kdob").value, dl_expiry: document.getElementById("kexp").value, dl_class: "LMV", city: document.getElementById("kcity").value };
+      if (!body.dl_number || !body.dob) { document.getElementById("kycErr").innerHTML = '<div class="err">Licence number and date of birth are required.</div>'; return; }
+      var btn = document.getElementById("ksave"); btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Saving…';
+      api("/kyc", { method: "POST", body: body }).then(function () { m.close(); ensureKycBanner(); if (after) after(); })
+        .catch(function (e) { document.getElementById("kycErr").innerHTML = '<div class="err">' + esc(e.message) + "</div>"; btn.disabled = false; btn.textContent = "Save licence"; });
+    };
+  }
+
+  function openBooking(v) {
+    if (!v) return;
+    if (!state.token) { openAuth(function () { openBooking(v); }); return; }
+    var q = state.lastQuery, d = days(q.pickup, q.ret);
+    var base = (v.daily_rate || 0) * d, gst = Math.round(base * 0.18), total = base + gst;
+    var m = modal(
+      '<h3>' + esc(v.brand_model || "Vehicle") + '</h3><div class="sub">' + esc(v.vehicle_class || "") + " · " + esc(v.registration_number || "") + '</div>' +
+      '<div id="bkErr"></div>' +
+      '<div class="kv"><span class="k">Pick-up</span><span class="v">' + fmtD(q.pickup) + '</span></div>' +
+      '<div class="kv"><span class="k">Return</span><span class="v">' + fmtD(q.ret) + '</span></div>' +
+      '<div class="kv"><span class="k">Duration</span><span class="v">' + d + ' day(s)</span></div>' +
+      '<div class="kv"><span class="k">Rental (' + rupee(v.daily_rate) + ' × ' + d + ')</span><span class="v">' + rupee(base) + '</span></div>' +
+      '<div class="kv"><span class="k">GST (est. 18%)</span><span class="v">' + rupee(gst) + '</span></div>' +
+      '<div class="kv total"><span class="k">Estimated total</span><span class="v">' + rupee(total) + '</span></div>' +
+      '<div class="kv"><span class="k">Refundable deposit</span><span class="v">' + rupee(v.deposit) + '</span></div>' +
+      '<button class="btn pri" id="bkGo" style="width:100%;margin-top:16px">Confirm booking</button>' +
+      '<div class="note" style="margin-top:10px">Final price is confirmed on booking. You can add your licence any time before pick-up.</div>',
+      { wide: true }
+    );
+    document.getElementById("bkGo").onclick = function () {
+      var btn = document.getElementById("bkGo"); btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Booking…';
+      api("/bookings", { method: "POST", body: { vehicle_id: v.vehicle_id, rate_plan_id: v.rate_plan_id, pickup_at: new Date(q.pickup).toISOString(), return_at: new Date(q.ret).toISOString() } })
+        .then(function (r) { m.close(); bookingDone(r.booking, v); })
+        .catch(function (e) { document.getElementById("bkErr").innerHTML = '<div class="err">' + esc(e.message) + "</div>"; btn.disabled = false; btn.textContent = "Confirm booking"; });
+    };
+  }
+
+  function bookingDone(b, v) {
+    var verified = state.kyc && state.kyc.kyc_status === "verified";
+    modal(
+      '<h3>You are booked 🎉</h3><div class="sub">Confirmation ' + esc(b.booking_no) + '</div>' +
+      '<div class="okmsg">' + esc(v.brand_model) + ' held for you, ' + fmtD(b.pickup_at) + " → " + fmtD(b.return_at) + '.</div>' +
+      '<div class="kv"><span class="k">Total</span><span class="v">' + rupee(b.total) + '</span></div>' +
+      '<div class="kv"><span class="k">Deposit at pick-up</span><span class="v">' + rupee(b.deposit_amount) + '</span></div>' +
+      (!verified ? '<div class="banner" style="margin-top:14px"><div class="t">Add your driving licence before pick-up.</div><button class="btn pri sm" id="doneKyc">Add now</button></div>' : "") +
+      '<button class="btn" id="doneTrips" style="width:100%;margin-top:14px">View my trips</button>'
+    );
+    var dk = document.getElementById("doneKyc"); if (dk) dk.onclick = function () { document.getElementById("modalRoot").innerHTML = ""; openKyc(); };
+    document.getElementById("doneTrips").onclick = function () { document.getElementById("modalRoot").innerHTML = ""; go("trips"); };
+  }
+
+  function toast(msg) { var m = modal('<h3>Heads up</h3><div class="sub">' + esc(msg) + '</div><button class="btn pri" id="tok" style="width:100%">OK</button>'); document.getElementById("tok").onclick = m.close; }
+
+  function signOut(expired) { state.token = ""; state.name = ""; state.customer = null; state.kyc = null; state.results = null; localStorage.removeItem(TKEY); localStorage.removeItem(NKEY); if (!expired) go("home"); else renderNav(); }
+
+  function refuse() {
+    document.getElementById("app").innerHTML = '<div class="wrap" style="padding:60px 0;text-align:center">'
+      + '<h2>This rental store is not set up for this address</h2>'
+      + '<div class="sub">Please use the booking link your rental company shared with you.</div></div>';
+  }
+  function start() {
+    document.getElementById("ftenant").textContent = "store #" + TENANT;
+    render();
+  }
+  function boot() {
+    if (TENANT) { start(); return; }
+    var root = API.replace(/\/cust\/v1\/?$/, "");
+    fetch(root + "/admin/v1/branding?host=" + encodeURIComponent(location.hostname))
+      .then(function (r) { return r.json(); })
+      .catch(function () { return {}; })
+      .then(function (j) {
+        var tid = Number(j && j.branding && j.branding.tenant_id);
+        if (Number.isInteger(tid) && tid > 0) { TENANT = String(tid); start(); }
+        else refuse();
+      });
+  }
+
+  boot();
+})();
+</script>
+</body>
+</html>

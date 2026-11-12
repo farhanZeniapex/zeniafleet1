@@ -1,0 +1,137 @@
+{
+  "_note": "Captured line-item detail for two real invoices, one per Zoho template. The list API does not return line_items, so these were pulled with get_invoice. Everything else in the mirror is header-level. Once Zoho credentials are on the server, GET /zoho/invoices/:id?refresh=1 fetches and caches detail for any invoice and these samples stop mattering.",
+  "1998452000001858001": {
+    "invoice_number": "INV2627P057",
+    "template_name": "Contract_Gandhinagar",
+    "customer_name": "Sr.DSTE/CO/ADI",
+    "date": "2026-07-20",
+    "due_date": "2026-07-20",
+    "payment_terms_label": "Due on Receipt",
+    "status": "draft",
+    "place_of_supply": "GJ",
+    "gst_no": "24AAAGM0289C1ZP",
+    "gst_treatment": "business_gst",
+    "tax_specification": "intra",
+    "subject_content": "GEMC-511687745128192\n22-Jun-2023",
+    "salesperson_name": "Burhanuddin Dahodwala",
+    "billing_address": {
+      "address": "DRM OFFICE, NEAR CHAMUNDA MATA MANDIR,",
+      "street2": "NARODA ROAD, POST SAIJPUR BOFHA,",
+      "city": "Ahmedabad", "state": "Gujarat", "zip": "382345", "country": "India"
+    },
+    "pdf_fields": [
+      { "label": "Type of Vehicle", "value": "Bolero Camper" },
+      { "label": "Vehicle No", "value": "GJ39T7331, GJ24X5260" },
+      { "label": "Start Date", "value": "01/05/2026" },
+      { "label": "End Date", "value": "30/06/2026" },
+      { "label": "Total Days", "value": "61" },
+      { "label": "RCM", "value": "NO" },
+      { "label": "Contarct No", "value": "GEMC-511687745128192" }
+    ],
+    "line_items": [
+      {
+        "name": "Vehicle HIRE", "description": "Samakhiayali- GJ39T7331",
+        "hsn_or_sac": "996423", "quantity": 1, "rate": 115782.86, "item_total": 115782.86,
+        "tax_name": "GST5", "tax_percentage": 5,
+        "line_item_taxes": [
+          { "tax_name": "CGST2.5 (2.5%)", "tax_amount": 2894.57 },
+          { "tax_name": "SGST2.5 (2.5%)", "tax_amount": 2894.57 }
+        ]
+      },
+      {
+        "name": "Vehicle HIRE", "description": "Aadesar- GJ24X5260",
+        "hsn_or_sac": "996423", "quantity": 1, "rate": 115782.86, "item_total": 115782.86,
+        "tax_name": "GST5", "tax_percentage": 5,
+        "line_item_taxes": [
+          { "tax_name": "CGST2.5 (2.5%)", "tax_amount": 2894.57 },
+          { "tax_name": "SGST2.5 (2.5%)", "tax_amount": 2894.57 }
+        ]
+      }
+    ],
+    "sub_total": 231565.72,
+    "tax_total": 11578.28,
+    "taxes": [
+      { "tax_name": "CGST2.5", "tax_amount": 5789.14 },
+      { "tax_name": "SGST2.5", "tax_amount": 5789.14 }
+    ],
+    "adjustment": 0.1,
+    "adjustment_description": "Adjustment",
+    "total": 243144.1,
+    "balance": 243144.1,
+    "notes": "Declaration:-\nWe hereby declare that though our aggregate turnover in any preceding finanial year from 2017-18 onwards is more than the aggregate tournover notified under sub rule(4) of rulle 48, We are not required to prepare an invoice in terms of provisions of the said sub rule.",
+    "terms": ""
+  },
+  "1998452000001854002": {
+    "invoice_number": "INV2627P056",
+    "template_name": "Sourabh sir ka invoice",
+    "customer_name": "DEV ACCELERATOR LIMITED",
+    "date": "2026-07-17",
+    "due_date": "2026-07-17",
+    "payment_terms_label": "Due on Receipt",
+    "status": "draft",
+    "place_of_supply": "GJ",
+    "gst_no": "24AAHCD9502C1Z1",
+    "gst_treatment": "business_gst",
+    "tax_specification": "intra",
+    "subject_content": "",
+    "salesperson_name": "",
+    "billing_address": {
+      "address": "C-01\nTHE FIRST COMMERCIAL COMPLEX, B/H.\nKESHAV BAUG PARTY PLOT,",
+      "street2": "NR. SHIVALIK HIGH STREET, VASTRAPUR,",
+      "city": "Ahmedabad", "state": "Gujarat", "zip": "380015", "country": "India"
+    },
+    "pdf_fields": [
+      { "label": "Date of Ride", "value": "16/07/2026" },
+      { "label": "Type of Vehicle", "value": "Sedan" },
+      { "label": "Vehicle No", "value": "GJ-01-LT-3457" },
+      { "label": "Name of Rider", "value": "PREETI MA'AM" },
+      { "label": "Name of Driver", "value": "HIREN CHAUDHARY" },
+      { "label": "Start Date", "value": "16/07/2026" },
+      { "label": "End Date", "value": "16/07/2026" },
+      { "label": "Total Days", "value": "1" },
+      { "label": "RCM", "value": "NO" }
+    ],
+    "line_items": [
+      {
+        "name": "", "description": "SEDAN SWIFT DEZIRE\nTime : 9:00 AM\nper km rate @14\nAhmedabad To Vadodara",
+        "hsn_or_sac": "966423", "quantity": 1, "rate": 4424, "item_total": 4424,
+        "tax_name": "GST5", "tax_percentage": 5,
+        "item_custom_fields": [{ "label": "Used Km", "value": "316" }],
+        "line_item_taxes": [
+          { "tax_name": "CGST2.5 (2.5%)", "tax_amount": 110.6 },
+          { "tax_name": "SGST2.5 (2.5%)", "tax_amount": 110.6 }
+        ]
+      },
+      {
+        "name": "Driver Allowance", "description": "",
+        "hsn_or_sac": "996423", "quantity": 1, "rate": 300, "item_total": 300,
+        "tax_name": "GST5", "tax_percentage": 5,
+        "line_item_taxes": [
+          { "tax_name": "CGST2.5 (2.5%)", "tax_amount": 7.5 },
+          { "tax_name": "SGST2.5 (2.5%)", "tax_amount": 7.5 }
+        ]
+      },
+      {
+        "name": "", "description": "Toll Tax",
+        "hsn_or_sac": "966423", "quantity": 1, "rate": 285, "item_total": 285,
+        "tax_name": "GST5", "tax_percentage": 5,
+        "line_item_taxes": [
+          { "tax_name": "CGST2.5 (2.5%)", "tax_amount": 7.13 },
+          { "tax_name": "SGST2.5 (2.5%)", "tax_amount": 7.13 }
+        ]
+      }
+    ],
+    "sub_total": 5009,
+    "tax_total": 250.46,
+    "taxes": [
+      { "tax_name": "CGST2.5", "tax_amount": 125.23 },
+      { "tax_name": "SGST2.5", "tax_amount": 125.23 }
+    ],
+    "adjustment": 0,
+    "adjustment_description": "TOLL",
+    "total": 5259.46,
+    "balance": 5259.46,
+    "notes": "Thanks for your business.",
+    "terms": ""
+  }
+}

@@ -1,0 +1,1103 @@
+{
+  "tool": "e2e/control-center/ui-walk.mjs",
+  "ui": "http://localhost:3016",
+  "api": "http://localhost:5055",
+  "staff": "platform@zenia.local",
+  "finished_at": "2026-10-13T06:07:37.170Z",
+  "seconds": 63,
+  "widths": [
+    1440,
+    390
+  ],
+  "routes": [
+    {
+      "name": "home",
+      "path": "/zenia"
+    },
+    {
+      "name": "sales",
+      "path": "/zenia/sales"
+    },
+    {
+      "name": "lead",
+      "open": {
+        "from": "/zenia/sales",
+        "link": "^/zenia/sales/\\d+$"
+      },
+      "fallbackApi": {
+        "path": "/admin/v1/platform/sales/leads",
+        "list": "leads",
+        "to": "/zenia/sales/{id}"
+      }
+    },
+    {
+      "name": "customers",
+      "path": "/zenia/customers"
+    },
+    {
+      "name": "customer",
+      "open": {
+        "from": "/zenia/customers",
+        "link": "^/zenia/customers/\\d+$"
+      },
+      "fallbackApi": {
+        "path": "/admin/v1/platform/tenants",
+        "list": "tenants",
+        "to": "/zenia/customers/{id}"
+      },
+      "tabs": "required"
+    },
+    {
+      "name": "pricing",
+      "path": "/zenia/pricing",
+      "tabs": "optional"
+    },
+    {
+      "name": "docs",
+      "path": "/zenia/docs"
+    },
+    {
+      "name": "docs-guide",
+      "open": {
+        "from": "/zenia/docs",
+        "link": "^/zenia/docs/[a-z0-9-]+$"
+      },
+      "fallbackPath": "/zenia/docs/getting-started"
+    },
+    {
+      "name": "billing",
+      "path": "/zenia/billing"
+    }
+  ],
+  "source": {
+    "app_zenia_routes": [
+      "/zenia/login",
+      "/zenia/*"
+    ],
+    "shell_routes": [
+      "/zenia",
+      "/zenia/sales",
+      "/zenia/sales/:leadId",
+      "/zenia/customers",
+      "/zenia/customers/:tenantId",
+      "/zenia/customers/:tenantId/:tab",
+      "/zenia/pricing",
+      "/zenia/pricing/:tab",
+      "/zenia/docs",
+      "/zenia/docs/:slug",
+      "/zenia/billing"
+    ],
+    "nav": [
+      "/zenia",
+      "/zenia/sales",
+      "/zenia/customers",
+      "/zenia/pricing",
+      "/zenia/docs",
+      "/zenia/billing"
+    ],
+    "storage_keys": {
+      "token": "zenia_platform_token",
+      "user": "zenia_platform_user",
+      "from": "admin/src/api.js"
+    },
+    "warnings": [],
+    "uncovered": []
+  },
+  "totals": {
+    "pages": 38,
+    "ok": 34,
+    "with_errors": 4,
+    "warnings": 0
+  },
+  "errors_by_kind": {
+    "line(s) with an em or en dash": 4
+  },
+  "pages": [
+    {
+      "name": "home",
+      "width": 1440,
+      "wanted": "/zenia",
+      "final_path": "/zenia",
+      "h1": "Home",
+      "screenshot": "shots/home-1440.png",
+      "errors": [],
+      "warnings": [],
+      "console_errors": [],
+      "page_errors": [],
+      "failed_requests": [],
+      "asset_errors": [],
+      "writes": [],
+      "bad_text": [],
+      "dashes": [],
+      "error_states": [],
+      "overflow": {
+        "viewport": 1440,
+        "scroll_width": 1440,
+        "offenders": []
+      },
+      "ok": true
+    },
+    {
+      "name": "sales",
+      "width": 1440,
+      "wanted": "/zenia/sales",
+      "final_path": "/zenia/sales",
+      "h1": "Sales",
+      "screenshot": "shots/sales-1440.png",
+      "errors": [],
+      "warnings": [],
+      "console_errors": [],
+      "page_errors": [],
+      "failed_requests": [],
+      "asset_errors": [],
+      "writes": [],
+      "bad_text": [],
+      "dashes": [],
+      "error_states": [],
+      "overflow": {
+        "viewport": 1440,
+        "scroll_width": 1440,
+        "offenders": []
+      },
+      "ok": true
+    },
+    {
+      "name": "lead",
+      "width": 1440,
+      "wanted": "^\\/zenia\\/sales\\/\\d+$",
+      "final_path": "/zenia/sales/9",
+      "h1": "Sales",
+      "screenshot": "shots/lead-1440.png",
+      "errors": [],
+      "warnings": [],
+      "console_errors": [],
+      "page_errors": [],
+      "failed_requests": [],
+      "asset_errors": [],
+      "writes": [],
+      "bad_text": [],
+      "dashes": [],
+      "error_states": [],
+      "overflow": {
+        "viewport": 1440,
+        "scroll_width": 1440,
+        "offenders": []
+      },
+      "ok": true
+    },
+    {
+      "name": "customers",
+      "width": 1440,
+      "wanted": "/zenia/customers",
+      "final_path": "/zenia/customers",
+      "h1": "Customers",
+      "screenshot": "shots/customers-1440.png",
+      "errors": [],
+      "warnings": [],
+      "console_errors": [],
+      "page_errors": [],
+      "failed_requests": [],
+      "asset_errors": [],
+      "writes": [],
+      "bad_text": [],
+      "dashes": [],
+      "error_states": [],
+      "overflow": {
+        "viewport": 1440,
+        "scroll_width": 1440,
+        "offenders": []
+      },
+      "ok": true
+    },
+    {
+      "name": "customer",
+      "width": 1440,
+      "wanted": "^\\/zenia\\/customers\\/\\d+$",
+      "final_path": "/zenia/customers/999942",
+      "h1": "Customers",
+      "screenshot": "shots/customer-1440.png",
+      "tabs": [
+        "Overview",
+        "Plan & billing",
+        "Onboarding",
+        "Integrations",
+        "Website & domains",
+        "Demo data",
+        "Invoices"
+      ],
+      "errors": [],
+      "warnings": [],
+      "console_errors": [],
+      "page_errors": [],
+      "failed_requests": [],
+      "asset_errors": [],
+      "writes": [],
+      "bad_text": [],
+      "dashes": [],
+      "error_states": [],
+      "overflow": {
+        "viewport": 1440,
+        "scroll_width": 1440,
+        "offenders": []
+      },
+      "ok": true
+    },
+    {
+      "name": "customer-tab-overview",
+      "width": 1440,
+      "wanted": "/zenia/customers/999942",
+      "final_path": "/zenia/customers/999942",
+      "h1": "Customers",
+      "screenshot": "shots/customer-tab-overview-1440.png",
+      "errors": [],
+      "warnings": [],
+      "console_errors": [],
+      "page_errors": [],
+      "failed_requests": [],
+      "asset_errors": [],
+      "writes": [],
+      "bad_text": [],
+      "dashes": [],
+      "error_states": [],
+      "overflow": {
+        "viewport": 1440,
+        "scroll_width": 1440,
+        "offenders": []
+      },
+      "tab": "Overview",
+      "ok": true
+    },
+    {
+      "name": "customer-tab-plan-and-billing",
+      "width": 1440,
+      "wanted": "/zenia/customers/999942/plan",
+      "final_path": "/zenia/customers/999942/plan",
+      "h1": "Customers",
+      "screenshot": "shots/customer-tab-plan-and-billing-1440.png",
+      "errors": [],
+      "warnings": [],
+      "console_errors": [],
+      "page_errors": [],
+      "failed_requests": [],
+      "asset_errors": [],
+      "writes": [],
+      "bad_text": [],
+      "dashes": [],
+      "error_states": [],
+      "overflow": {
+        "viewport": 1440,
+        "scroll_width": 1440,
+        "offenders": []
+      },
+      "tab": "Plan & billing",
+      "ok": true
+    },
+    {
+      "name": "customer-tab-onboarding",
+      "width": 1440,
+      "wanted": "/zenia/customers/999942/onboarding",
+      "final_path": "/zenia/customers/999942/onboarding",
+      "h1": "Customers",
+      "screenshot": "shots/customer-tab-onboarding-1440.png",
+      "errors": [],
+      "warnings": [],
+      "console_errors": [],
+      "page_errors": [],
+      "failed_requests": [],
+      "asset_errors": [],
+      "writes": [],
+      "bad_text": [],
+      "dashes": [],
+      "error_states": [],
+      "overflow": {
+        "viewport": 1440,
+        "scroll_width": 1440,
+        "offenders": []
+      },
+      "tab": "Onboarding",
+      "ok": true
+    },
+    {
+      "name": "customer-tab-integrations",
+      "width": 1440,
+      "wanted": "/zenia/customers/999942/integrations",
+      "final_path": "/zenia/customers/999942/integrations",
+      "h1": "Customers",
+      "screenshot": "shots/customer-tab-integrations-1440.png",
+      "errors": [],
+      "warnings": [],
+      "console_errors": [],
+      "page_errors": [],
+      "failed_requests": [],
+      "asset_errors": [],
+      "writes": [],
+      "bad_text": [],
+      "dashes": [],
+      "error_states": [],
+      "overflow": {
+        "viewport": 1440,
+        "scroll_width": 1440,
+        "offenders": []
+      },
+      "tab": "Integrations",
+      "ok": true
+    },
+    {
+      "name": "customer-tab-website-and-domains",
+      "width": 1440,
+      "wanted": "/zenia/customers/999942/website",
+      "final_path": "/zenia/customers/999942/website",
+      "h1": "Customers",
+      "screenshot": "shots/customer-tab-website-and-domains-1440.png",
+      "errors": [],
+      "warnings": [],
+      "console_errors": [],
+      "page_errors": [],
+      "failed_requests": [],
+      "asset_errors": [],
+      "writes": [],
+      "bad_text": [],
+      "dashes": [],
+      "error_states": [],
+      "overflow": {
+        "viewport": 1440,
+        "scroll_width": 1440,
+        "offenders": []
+      },
+      "tab": "Website & domains",
+      "ok": true
+    },
+    {
+      "name": "customer-tab-demo-data",
+      "width": 1440,
+      "wanted": "/zenia/customers/999942/demo",
+      "final_path": "/zenia/customers/999942/demo",
+      "h1": "Customers",
+      "screenshot": "shots/customer-tab-demo-data-1440.png",
+      "errors": [],
+      "warnings": [],
+      "console_errors": [],
+      "page_errors": [],
+      "failed_requests": [],
+      "asset_errors": [],
+      "writes": [],
+      "bad_text": [],
+      "dashes": [],
+      "error_states": [],
+      "overflow": {
+        "viewport": 1440,
+        "scroll_width": 1440,
+        "offenders": []
+      },
+      "tab": "Demo data",
+      "ok": true
+    },
+    {
+      "name": "customer-tab-invoices",
+      "width": 1440,
+      "wanted": "/zenia/customers/999942/invoices",
+      "final_path": "/zenia/customers/999942/invoices",
+      "h1": "Customers",
+      "screenshot": "shots/customer-tab-invoices-1440.png",
+      "errors": [],
+      "warnings": [],
+      "console_errors": [],
+      "page_errors": [],
+      "failed_requests": [],
+      "asset_errors": [],
+      "writes": [],
+      "bad_text": [],
+      "dashes": [],
+      "error_states": [],
+      "overflow": {
+        "viewport": 1440,
+        "scroll_width": 1440,
+        "offenders": []
+      },
+      "tab": "Invoices",
+      "ok": true
+    },
+    {
+      "name": "pricing",
+      "width": 1440,
+      "wanted": "/zenia/pricing",
+      "final_path": "/zenia/pricing",
+      "h1": "Pricing",
+      "screenshot": "shots/pricing-1440.png",
+      "tabs": [
+        "Price book",
+        "Quote calculator",
+        "Legacy plans"
+      ],
+      "errors": [],
+      "warnings": [],
+      "console_errors": [],
+      "page_errors": [],
+      "failed_requests": [],
+      "asset_errors": [],
+      "writes": [],
+      "bad_text": [],
+      "dashes": [],
+      "error_states": [],
+      "overflow": {
+        "viewport": 1440,
+        "scroll_width": 1440,
+        "offenders": []
+      },
+      "ok": true
+    },
+    {
+      "name": "pricing-tab-price-book",
+      "width": 1440,
+      "wanted": "/zenia/pricing",
+      "final_path": "/zenia/pricing",
+      "h1": "Pricing",
+      "screenshot": "shots/pricing-tab-price-book-1440.png",
+      "errors": [],
+      "warnings": [],
+      "console_errors": [],
+      "page_errors": [],
+      "failed_requests": [],
+      "asset_errors": [],
+      "writes": [],
+      "bad_text": [],
+      "dashes": [],
+      "error_states": [],
+      "overflow": {
+        "viewport": 1440,
+        "scroll_width": 1440,
+        "offenders": []
+      },
+      "tab": "Price book",
+      "ok": true
+    },
+    {
+      "name": "pricing-tab-quote-calculator",
+      "width": 1440,
+      "wanted": "/zenia/pricing/quote",
+      "final_path": "/zenia/pricing/quote",
+      "h1": "Pricing",
+      "screenshot": "shots/pricing-tab-quote-calculator-1440.png",
+      "errors": [],
+      "warnings": [],
+      "console_errors": [],
+      "page_errors": [],
+      "failed_requests": [],
+      "asset_errors": [],
+      "writes": [],
+      "bad_text": [],
+      "dashes": [],
+      "error_states": [],
+      "overflow": {
+        "viewport": 1440,
+        "scroll_width": 1440,
+        "offenders": []
+      },
+      "tab": "Quote calculator",
+      "ok": true
+    },
+    {
+      "name": "pricing-tab-legacy-plans",
+      "width": 1440,
+      "wanted": "/zenia/pricing/plans",
+      "final_path": "/zenia/pricing/plans",
+      "h1": "Pricing",
+      "screenshot": "shots/pricing-tab-legacy-plans-1440.png",
+      "errors": [
+        "1 line(s) with an em or en dash"
+      ],
+      "warnings": [],
+      "console_errors": [],
+      "page_errors": [],
+      "failed_requests": [],
+      "asset_errors": [],
+      "writes": [],
+      "bad_text": [],
+      "dashes": [
+        "No monthly fee. ₹100 per 10 completed trips — you pay when the wheels turn."
+      ],
+      "error_states": [],
+      "overflow": {
+        "viewport": 1440,
+        "scroll_width": 1440,
+        "offenders": []
+      },
+      "tab": "Legacy plans",
+      "ok": false
+    },
+    {
+      "name": "docs",
+      "width": 1440,
+      "wanted": "/zenia/docs",
+      "final_path": "/zenia/docs",
+      "h1": "Onboarding & docs",
+      "screenshot": "shots/docs-1440.png",
+      "errors": [],
+      "warnings": [],
+      "console_errors": [],
+      "page_errors": [],
+      "failed_requests": [],
+      "asset_errors": [],
+      "writes": [],
+      "bad_text": [],
+      "dashes": [],
+      "error_states": [],
+      "overflow": {
+        "viewport": 1440,
+        "scroll_width": 1440,
+        "offenders": []
+      },
+      "ok": true
+    },
+    {
+      "name": "docs-guide",
+      "width": 1440,
+      "wanted": "^\\/zenia\\/docs\\/[a-z0-9-]+$",
+      "final_path": "/zenia/docs/getting-started",
+      "h1": "Onboarding & docs",
+      "screenshot": "shots/docs-guide-1440.png",
+      "errors": [],
+      "warnings": [],
+      "console_errors": [],
+      "page_errors": [],
+      "failed_requests": [],
+      "asset_errors": [],
+      "writes": [],
+      "bad_text": [],
+      "dashes": [],
+      "error_states": [],
+      "overflow": {
+        "viewport": 1440,
+        "scroll_width": 1440,
+        "offenders": []
+      },
+      "ok": true
+    },
+    {
+      "name": "billing",
+      "width": 1440,
+      "wanted": "/zenia/billing",
+      "final_path": "/zenia/billing",
+      "h1": "Billing & audit",
+      "screenshot": "shots/billing-1440.png",
+      "errors": [
+        "6 line(s) with an em or en dash"
+      ],
+      "warnings": [],
+      "console_errors": [],
+      "page_errors": [],
+      "failed_requests": [],
+      "asset_errors": [],
+      "writes": [],
+      "bad_text": [],
+      "dashes": [
+        "30 Jul, 10:01\tworkspace\tPulpit Mobility\tenabled\tfalse to true\tplatform@zenia.local\tQA enforcement test — restore",
+        "30 Jul, 10:01\tworkspace\tPulpit Mobility\tenabled\tfalse to true\tplatform@zenia.local\tQA enforcement test — restore",
+        "24 Jul, 02:45\tworkspace\tPulpit Mobility\tenabled\tfalse to true\tplatform@zenia.local\tQA enforcement test — restore",
+        "24 Jul, 02:45\tworkspace\tPulpit Mobility\tenabled\tfalse to true\tplatform@zenia.local\tQA enforcement test — restore",
+        "24 Jul, 02:44\tworkspace\tPulpit Mobility\tenabled\tfalse to true\tplatform@zenia.local\tQA enforcement test — restore",
+        "24 Jul, 02:44\tworkspace\tPulpit Mobility\tenabled\tfalse to true\tplatform@zenia.local\tQA enforcement test — restore"
+      ],
+      "error_states": [],
+      "overflow": {
+        "viewport": 1440,
+        "scroll_width": 1440,
+        "offenders": []
+      },
+      "ok": false
+    },
+    {
+      "name": "home",
+      "width": 390,
+      "wanted": "/zenia",
+      "final_path": "/zenia",
+      "h1": "Home",
+      "screenshot": "shots/home-390.png",
+      "errors": [],
+      "warnings": [],
+      "console_errors": [],
+      "page_errors": [],
+      "failed_requests": [],
+      "asset_errors": [],
+      "writes": [],
+      "bad_text": [],
+      "dashes": [],
+      "error_states": [],
+      "overflow": {
+        "viewport": 390,
+        "scroll_width": 390,
+        "offenders": []
+      },
+      "ok": true
+    },
+    {
+      "name": "sales",
+      "width": 390,
+      "wanted": "/zenia/sales",
+      "final_path": "/zenia/sales",
+      "h1": "Sales",
+      "screenshot": "shots/sales-390.png",
+      "errors": [],
+      "warnings": [],
+      "console_errors": [],
+      "page_errors": [],
+      "failed_requests": [],
+      "asset_errors": [],
+      "writes": [],
+      "bad_text": [],
+      "dashes": [],
+      "error_states": [],
+      "overflow": {
+        "viewport": 390,
+        "scroll_width": 390,
+        "offenders": []
+      },
+      "ok": true
+    },
+    {
+      "name": "lead",
+      "width": 390,
+      "wanted": "^\\/zenia\\/sales\\/\\d+$",
+      "final_path": "/zenia/sales/9",
+      "h1": "Sales",
+      "screenshot": "shots/lead-390.png",
+      "errors": [],
+      "warnings": [],
+      "console_errors": [],
+      "page_errors": [],
+      "failed_requests": [],
+      "asset_errors": [],
+      "writes": [],
+      "bad_text": [],
+      "dashes": [],
+      "error_states": [],
+      "overflow": {
+        "viewport": 390,
+        "scroll_width": 390,
+        "offenders": []
+      },
+      "ok": true
+    },
+    {
+      "name": "customers",
+      "width": 390,
+      "wanted": "/zenia/customers",
+      "final_path": "/zenia/customers",
+      "h1": "Customers",
+      "screenshot": "shots/customers-390.png",
+      "errors": [],
+      "warnings": [],
+      "console_errors": [],
+      "page_errors": [],
+      "failed_requests": [],
+      "asset_errors": [],
+      "writes": [],
+      "bad_text": [],
+      "dashes": [],
+      "error_states": [],
+      "overflow": {
+        "viewport": 390,
+        "scroll_width": 390,
+        "offenders": []
+      },
+      "ok": true
+    },
+    {
+      "name": "customer",
+      "width": 390,
+      "wanted": "^\\/zenia\\/customers\\/\\d+$",
+      "final_path": "/zenia/customers/999942",
+      "h1": "Customers",
+      "screenshot": "shots/customer-390.png",
+      "tabs": [
+        "Overview",
+        "Plan & billing",
+        "Onboarding",
+        "Integrations",
+        "Website & domains",
+        "Demo data",
+        "Invoices"
+      ],
+      "errors": [],
+      "warnings": [],
+      "console_errors": [],
+      "page_errors": [],
+      "failed_requests": [],
+      "asset_errors": [],
+      "writes": [],
+      "bad_text": [],
+      "dashes": [],
+      "error_states": [],
+      "overflow": {
+        "viewport": 390,
+        "scroll_width": 390,
+        "offenders": []
+      },
+      "ok": true
+    },
+    {
+      "name": "customer-tab-overview",
+      "width": 390,
+      "wanted": "/zenia/customers/999942",
+      "final_path": "/zenia/customers/999942",
+      "h1": "Customers",
+      "screenshot": "shots/customer-tab-overview-390.png",
+      "errors": [],
+      "warnings": [],
+      "console_errors": [],
+      "page_errors": [],
+      "failed_requests": [],
+      "asset_errors": [],
+      "writes": [],
+      "bad_text": [],
+      "dashes": [],
+      "error_states": [],
+      "overflow": {
+        "viewport": 390,
+        "scroll_width": 390,
+        "offenders": []
+      },
+      "tab": "Overview",
+      "ok": true
+    },
+    {
+      "name": "customer-tab-plan-and-billing",
+      "width": 390,
+      "wanted": "/zenia/customers/999942/plan",
+      "final_path": "/zenia/customers/999942/plan",
+      "h1": "Customers",
+      "screenshot": "shots/customer-tab-plan-and-billing-390.png",
+      "errors": [],
+      "warnings": [],
+      "console_errors": [],
+      "page_errors": [],
+      "failed_requests": [],
+      "asset_errors": [],
+      "writes": [],
+      "bad_text": [],
+      "dashes": [],
+      "error_states": [],
+      "overflow": {
+        "viewport": 390,
+        "scroll_width": 390,
+        "offenders": []
+      },
+      "tab": "Plan & billing",
+      "ok": true
+    },
+    {
+      "name": "customer-tab-onboarding",
+      "width": 390,
+      "wanted": "/zenia/customers/999942/onboarding",
+      "final_path": "/zenia/customers/999942/onboarding",
+      "h1": "Customers",
+      "screenshot": "shots/customer-tab-onboarding-390.png",
+      "errors": [],
+      "warnings": [],
+      "console_errors": [],
+      "page_errors": [],
+      "failed_requests": [],
+      "asset_errors": [],
+      "writes": [],
+      "bad_text": [],
+      "dashes": [],
+      "error_states": [],
+      "overflow": {
+        "viewport": 390,
+        "scroll_width": 390,
+        "offenders": []
+      },
+      "tab": "Onboarding",
+      "ok": true
+    },
+    {
+      "name": "customer-tab-integrations",
+      "width": 390,
+      "wanted": "/zenia/customers/999942/integrations",
+      "final_path": "/zenia/customers/999942/integrations",
+      "h1": "Customers",
+      "screenshot": "shots/customer-tab-integrations-390.png",
+      "errors": [],
+      "warnings": [],
+      "console_errors": [],
+      "page_errors": [],
+      "failed_requests": [],
+      "asset_errors": [],
+      "writes": [],
+      "bad_text": [],
+      "dashes": [],
+      "error_states": [],
+      "overflow": {
+        "viewport": 390,
+        "scroll_width": 390,
+        "offenders": []
+      },
+      "tab": "Integrations",
+      "ok": true
+    },
+    {
+      "name": "customer-tab-website-and-domains",
+      "width": 390,
+      "wanted": "/zenia/customers/999942/website",
+      "final_path": "/zenia/customers/999942/website",
+      "h1": "Customers",
+      "screenshot": "shots/customer-tab-website-and-domains-390.png",
+      "errors": [],
+      "warnings": [],
+      "console_errors": [],
+      "page_errors": [],
+      "failed_requests": [],
+      "asset_errors": [],
+      "writes": [],
+      "bad_text": [],
+      "dashes": [],
+      "error_states": [],
+      "overflow": {
+        "viewport": 390,
+        "scroll_width": 390,
+        "offenders": []
+      },
+      "tab": "Website & domains",
+      "ok": true
+    },
+    {
+      "name": "customer-tab-demo-data",
+      "width": 390,
+      "wanted": "/zenia/customers/999942/demo",
+      "final_path": "/zenia/customers/999942/demo",
+      "h1": "Customers",
+      "screenshot": "shots/customer-tab-demo-data-390.png",
+      "errors": [],
+      "warnings": [],
+      "console_errors": [],
+      "page_errors": [],
+      "failed_requests": [],
+      "asset_errors": [],
+      "writes": [],
+      "bad_text": [],
+      "dashes": [],
+      "error_states": [],
+      "overflow": {
+        "viewport": 390,
+        "scroll_width": 390,
+        "offenders": []
+      },
+      "tab": "Demo data",
+      "ok": true
+    },
+    {
+      "name": "customer-tab-invoices",
+      "width": 390,
+      "wanted": "/zenia/customers/999942/invoices",
+      "final_path": "/zenia/customers/999942/invoices",
+      "h1": "Customers",
+      "screenshot": "shots/customer-tab-invoices-390.png",
+      "errors": [],
+      "warnings": [],
+      "console_errors": [],
+      "page_errors": [],
+      "failed_requests": [],
+      "asset_errors": [],
+      "writes": [],
+      "bad_text": [],
+      "dashes": [],
+      "error_states": [],
+      "overflow": {
+        "viewport": 390,
+        "scroll_width": 390,
+        "offenders": []
+      },
+      "tab": "Invoices",
+      "ok": true
+    },
+    {
+      "name": "pricing",
+      "width": 390,
+      "wanted": "/zenia/pricing",
+      "final_path": "/zenia/pricing",
+      "h1": "Pricing",
+      "screenshot": "shots/pricing-390.png",
+      "tabs": [
+        "Price book",
+        "Quote calculator",
+        "Legacy plans"
+      ],
+      "errors": [],
+      "warnings": [],
+      "console_errors": [],
+      "page_errors": [],
+      "failed_requests": [],
+      "asset_errors": [],
+      "writes": [],
+      "bad_text": [],
+      "dashes": [],
+      "error_states": [],
+      "overflow": {
+        "viewport": 390,
+        "scroll_width": 390,
+        "offenders": []
+      },
+      "ok": true
+    },
+    {
+      "name": "pricing-tab-price-book",
+      "width": 390,
+      "wanted": "/zenia/pricing",
+      "final_path": "/zenia/pricing",
+      "h1": "Pricing",
+      "screenshot": "shots/pricing-tab-price-book-390.png",
+      "errors": [],
+      "warnings": [],
+      "console_errors": [],
+      "page_errors": [],
+      "failed_requests": [],
+      "asset_errors": [],
+      "writes": [],
+      "bad_text": [],
+      "dashes": [],
+      "error_states": [],
+      "overflow": {
+        "viewport": 390,
+        "scroll_width": 390,
+        "offenders": []
+      },
+      "tab": "Price book",
+      "ok": true
+    },
+    {
+      "name": "pricing-tab-quote-calculator",
+      "width": 390,
+      "wanted": "/zenia/pricing/quote",
+      "final_path": "/zenia/pricing/quote",
+      "h1": "Pricing",
+      "screenshot": "shots/pricing-tab-quote-calculator-390.png",
+      "errors": [],
+      "warnings": [],
+      "console_errors": [],
+      "page_errors": [],
+      "failed_requests": [],
+      "asset_errors": [],
+      "writes": [],
+      "bad_text": [],
+      "dashes": [],
+      "error_states": [],
+      "overflow": {
+        "viewport": 390,
+        "scroll_width": 390,
+        "offenders": []
+      },
+      "tab": "Quote calculator",
+      "ok": true
+    },
+    {
+      "name": "pricing-tab-legacy-plans",
+      "width": 390,
+      "wanted": "/zenia/pricing/plans",
+      "final_path": "/zenia/pricing/plans",
+      "h1": "Pricing",
+      "screenshot": "shots/pricing-tab-legacy-plans-390.png",
+      "errors": [
+        "1 line(s) with an em or en dash"
+      ],
+      "warnings": [],
+      "console_errors": [],
+      "page_errors": [],
+      "failed_requests": [],
+      "asset_errors": [],
+      "writes": [],
+      "bad_text": [],
+      "dashes": [
+        "No monthly fee. ₹100 per 10 completed trips — you pay when the wheels turn."
+      ],
+      "error_states": [],
+      "overflow": {
+        "viewport": 390,
+        "scroll_width": 390,
+        "offenders": []
+      },
+      "tab": "Legacy plans",
+      "ok": false
+    },
+    {
+      "name": "docs",
+      "width": 390,
+      "wanted": "/zenia/docs",
+      "final_path": "/zenia/docs",
+      "h1": "Onboarding & docs",
+      "screenshot": "shots/docs-390.png",
+      "errors": [],
+      "warnings": [],
+      "console_errors": [],
+      "page_errors": [],
+      "failed_requests": [],
+      "asset_errors": [],
+      "writes": [],
+      "bad_text": [],
+      "dashes": [],
+      "error_states": [],
+      "overflow": {
+        "viewport": 390,
+        "scroll_width": 390,
+        "offenders": []
+      },
+      "ok": true
+    },
+    {
+      "name": "docs-guide",
+      "width": 390,
+      "wanted": "^\\/zenia\\/docs\\/[a-z0-9-]+$",
+      "final_path": "/zenia/docs/getting-started",
+      "h1": "Onboarding & docs",
+      "screenshot": "shots/docs-guide-390.png",
+      "errors": [],
+      "warnings": [],
+      "console_errors": [],
+      "page_errors": [],
+      "failed_requests": [],
+      "asset_errors": [],
+      "writes": [],
+      "bad_text": [],
+      "dashes": [],
+      "error_states": [],
+      "overflow": {
+        "viewport": 390,
+        "scroll_width": 390,
+        "offenders": []
+      },
+      "ok": true
+    },
+    {
+      "name": "billing",
+      "width": 390,
+      "wanted": "/zenia/billing",
+      "final_path": "/zenia/billing",
+      "h1": "Billing & audit",
+      "screenshot": "shots/billing-390.png",
+      "errors": [
+        "6 line(s) with an em or en dash"
+      ],
+      "warnings": [],
+      "console_errors": [],
+      "page_errors": [],
+      "failed_requests": [],
+      "asset_errors": [],
+      "writes": [],
+      "bad_text": [],
+      "dashes": [
+        "30 Jul, 10:01\tworkspace\tPulpit Mobility\tenabled\tfalse to true\tplatform@zenia.local\tQA enforcement test — restore",
+        "30 Jul, 10:01\tworkspace\tPulpit Mobility\tenabled\tfalse to true\tplatform@zenia.local\tQA enforcement test — restore",
+        "24 Jul, 02:45\tworkspace\tPulpit Mobility\tenabled\tfalse to true\tplatform@zenia.local\tQA enforcement test — restore",
+        "24 Jul, 02:45\tworkspace\tPulpit Mobility\tenabled\tfalse to true\tplatform@zenia.local\tQA enforcement test — restore",
+        "24 Jul, 02:44\tworkspace\tPulpit Mobility\tenabled\tfalse to true\tplatform@zenia.local\tQA enforcement test — restore",
+        "24 Jul, 02:44\tworkspace\tPulpit Mobility\tenabled\tfalse to true\tplatform@zenia.local\tQA enforcement test — restore"
+      ],
+      "error_states": [],
+      "overflow": {
+        "viewport": 390,
+        "scroll_width": 390,
+        "offenders": []
+      },
+      "ok": false
+    }
+  ]
+}

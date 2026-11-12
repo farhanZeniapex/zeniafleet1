@@ -1,0 +1,28 @@
+{
+  "name": "pulpit-fleet-ops-api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "commonjs",
+  "scripts": {
+    "start": "node src/index.js",
+    "seed": "node src/seed.js",
+    "//migrate": "Every idempotent schema migration, oldest first. deploy.sh runs this before restarting the API; append new ones here with &&.",
+    "migrate": "node src/migrate-charge-gst.js && node src/migrate-rider.js && node src/migrate-f2.js && node src/migrate-f5.js && node src/migrate-invoice-identity.js && node src/migrate-docs-s3.js && node src/migrate-cancellation.js && node src/migrate-notify.js && node src/migrate-payments.js && node src/migrate-state-rates.js && node src/migrate-tender.js && node src/migrate-profile.js && node src/migrate-fare-legacy.js && node src/migrate-corporate-money.js && node src/migrate-vendor-defaults.js && node src/migrate-tender-money.js && node src/migrate-bg-terms.js && node src/migrate-logbook-day.js && node src/migrate-trip-package.js && node src/migrate-trip-close-billing.js && node src/migrate-trip-multiday.js && node src/migrate-vehicle-dedupe.js && node src/migrate-client-portal.js && node src/migrate-client-portal2.js && node src/migrate-client-portal3.js && node src/migrate-trip-archive.js && node src/migrate-finance.js && node src/migrate-f3.js && node src/migrate-f4.js && node src/migrate-f6.js && node src/migrate-rental-payout.js && node src/migrate-settlement.js && node src/migrate-whatsapp-rider.js && node src/migrate-vendor-tds.js && node src/migrate-vendor-deduction-default.js && node src/migrate-money-ledger.js && node src/migrate-zoho-push.js && node src/migrate-tds-payable.js && node src/migrate-margin.js && node src/migrate-partner-onboarding.js && node src/migrate-promo-codes.js && node src/migrate-notify-fleet-v2.js && node src/migrate-notify-fleet-bind.js && node src/migrate-business-inquiries.js && node src/migrate-etms.js && node src/migrate-vendor-registrations.js && node src/migrate-rental.js && node src/migrate-business-inquiries-to-visitors.js && node src/migrate-auth.js && node src/migrate-trip-legs.js && node src/migrate-rental-r1.js && node src/migrate-rental-r2.js && node src/migrate-rental-r3.js && node src/migrate-rental-r4.js && node src/migrate-rental-r5.js && node src/migrate-rental-r6.js && node src/migrate-admin-roles.js && node src/migrate-sec4.js && node src/migrate-login-guard.js && node src/migrate-control-center.js && node src/migrate-tenant-brand.js && node src/migrate-gov-money-spine.js && node src/migrate-gov-terms.js && node src/migrate-gov-report-shares.js && node src/migrate-platform-infra.js && node src/migrate-gov-contract-name.js && node src/migrate-invoice-workspace.js && node src/migrate-dispatch.js && node src/migrate-indexes.js && node src/services/corp-schema.js",
+    "test:notify": "node src/test-notify.js",
+    "test:zeniachat": "node src/test-zeniachat.js",
+    "test:guard": "node src/test-route-guard.js",
+    "test:gov-reports": "node src/test-gov-reports.js"
+  },
+  "dependencies": {
+    "@aws-sdk/client-ec2": "^3.1152.0",
+    "@aws-sdk/client-route-53": "^3.1152.0",
+    "bcryptjs": "^2.4.3",
+    "cors": "^2.8.5",
+    "express": "^4.19.2",
+    "jsonwebtoken": "^9.0.2",
+    "multer": "^1.4.5-lts.1",
+    "mysql2": "^3.11.0",
+    "nanoid": "^3.3.7",
+    "sequelize": "^6.37.3"
+  }
+}

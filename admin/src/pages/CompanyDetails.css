@@ -1,0 +1,59 @@
+/* Company details (pages/CompanyDetails.jsx). Ledger Light tokens from theme/. */
+
+.cd-note { margin-bottom: 16px; }
+.cd-note b { font-weight: 600; color: var(--text-1); }
+.cd-note__ro { margin-top: 4px; font-weight: 500; color: var(--text-2); }
+
+.cd-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
+.cd-main { min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+.cd-side { position: sticky; top: 16px; min-width: 0; }
+
+.cd-card__head { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 14px; }
+.cd-card__head h3 { margin: 0; font-size: 15px; }
+.cd-card__head .sub { margin-top: 2px; }
+.cd-card__ic { flex: 0 0 auto; width: 32px; height: 32px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center; background: var(--brand-50); color: var(--brand-600); }
+
+.cd-account { padding: 10px 12px; border: 1px dashed var(--line-strong); border-radius: 10px; background: var(--surface-2); margin-bottom: 14px; }
+.cd-account .field-hint { margin-top: 6px; }
+
+/* two columns of fields; a wide field takes the whole row */
+.cd-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 14px; }
+.cd-field { min-width: 0; }
+.cd-field > .input { margin-top: 6px; }
+.cd-field > .input.mono { letter-spacing: .04em; }
+.cd-field.is-bad > .input { border-color: var(--bad); box-shadow: 0 0 0 3px var(--bad-50); }
+.cd-wide { grid-column: 1 / -1; }
+.cd-linkbtn { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; color: var(--brand-600); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.cd-linkbtn:hover { color: var(--brand-700); }
+
+/* read-only view for a non-admin */
+.cd-ro { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 14px; }
+.cd-ro .field-ro__v { overflow-wrap: anywhere; }
+.cd-ro .field-ro__v.is-empty { color: var(--text-4); font-weight: 500; }
+
+/* the letterhead preview */
+.cd-preview { padding: 14px 16px; }
+.cd-preview__title { font-size: 10.5px; text-transform: uppercase; letter-spacing: .07em; color: var(--text-4); font-weight: 700; margin-bottom: 10px; }
+.cd-paper { border: 1px solid var(--line); border-radius: 10px; background: var(--surface); padding: 14px 14px 12px; box-shadow: var(--sh-xs); font-size: 12.5px; color: var(--text-2); line-height: 1.5; overflow-wrap: anywhere; }
+.cd-paper__name { font-weight: 700; font-size: 14px; color: var(--text-1); margin-bottom: 4px; }
+.cd-paper__line.is-empty { color: var(--text-4); font-style: italic; }
+.cd-paper__bank { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--line-strong); font-size: 12px; }
+.cd-paper__bank-h { font-weight: 700; color: var(--text-1); margin-bottom: 2px; }
+.cd-preview__gap, .cd-preview__ok { display: flex; align-items: flex-start; gap: 6px; margin-top: 10px; font-size: 12px; font-weight: 500; }
+.cd-preview__gap { color: var(--warn-700); }
+.cd-preview__gap svg { color: var(--warn); flex: 0 0 auto; margin-top: 2px; }
+.cd-preview__ok { color: var(--ok-700); }
+.cd-preview__ok svg { color: var(--ok); flex: 0 0 auto; margin-top: 2px; }
+
+.cd-savebar { margin-top: 16px; }
+.cd-savebar__err { color: var(--bad-700); font-weight: 600; }
+
+@media (max-width: 1100px) {
+  .cd-layout { grid-template-columns: 1fr; }
+  .cd-side { position: static; }
+}
+@media (max-width: 700px) {
+  .cd-grid, .cd-ro { grid-template-columns: 1fr; }
+  .cd-savebar { flex-direction: column; align-items: stretch; }
+  .cd-savebar .u-flex { justify-content: flex-end; }
+}

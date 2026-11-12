@@ -1,0 +1,64 @@
+name: CI
+
+# Runs on every push and pull request. A green run on main is what triggers
+# the production deploy (see deploy-prod.yml).
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            api/package-lock.json
+            admin/package-lock.json
+            portal/package-lock.json
+
+      - name: API install
+        working-directory: api
+        run: npm ci --no-audit --no-fund
+
+      - name: API syntax check (every source file parses)
+        working-directory: api
+        run: |
+          fail=0
+          while IFS= read -r f; do node --check "$f" || fail=1; done < <(find src -name '*.js' -not -path '*/node_modules/*')
+          exit $fail
+
+      - name: Every admin route has a permission rule
+        working-directory: api
+        run: npm run -s test:guard
+
+      - name: No secrets committed
+        run: |
+          if grep -rInE 'AKIA[0-9A-Z]{16}|BEGIN (RSA |OPENSSH |EC )?PRIVATE KEY|sk_live_|ghp_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{30,}' \
+               --exclude-dir=node_modules --exclude-dir=.git --exclude-dir=.github . ; then
+            echo "::error::A key or secret looks committed. Remove it and rotate it."; exit 1
+          fi
+
+      - name: No em or en dashes added in source (house style)
+        run: |
+          if git diff --unified=0 "${{ github.event.before || 'HEAD~1' }}" HEAD -- 'api/src' 'admin/src' 'portal/src' 2>/dev/null | grep -E '^\+' | grep -qP '\x{2014}|\x{2013}'; then
+            echo "::warning::New lines contain em or en dashes"
+          fi
+
+      - name: Admin console build
+        working-directory: admin
+        run: npm ci --no-audit --no-fund && npm run build
+
+      - name: Client portal build
+        working-directory: portal
+        run: npm ci --no-audit --no-fund && npm run build

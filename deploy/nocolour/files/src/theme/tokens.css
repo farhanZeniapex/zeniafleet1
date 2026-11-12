@@ -1,0 +1,116 @@
+/* ============================================================================
+   ZENIAFLEETS DESIGN SYSTEM · tokens
+   One source of truth for colour, type, radius, elevation and motion.
+   Every screen of every workspace themes from these variables. The shell
+   overrides the --brand scale at runtime from the tenant's white-label colour.
+   Legacy aliases at the bottom keep older screens on the same palette.
+   ========================================================================== */
+:root {
+  /* ---- brand: ZeniaFleets orange by default, the single accent ------------ */
+  --brand: #F94F10;
+  --brand-600: #DB460E;
+  --brand-700: #B3390C;
+  --brand-50: #FFF4F1;
+  --brand-100: #FEE6DE;
+  --brand-200: #FDCAB7;
+  --brand-rgb: 249, 79, 16;
+
+  /* deep navy ink: dark surfaces (TV wall, toasts, tooltips), strong headings */
+  --ink: #1C2430;
+  --ink-900: #0F172A;
+  --ink-rgb: 28, 36, 48;
+
+  /* ---- neutrals: cool, calm, high contrast --------------------------------- */
+  --bg: #F5F7FB;
+  --surface: #FFFFFF;
+  --surface-2: #F8FAFD;
+  --surface-3: #F1F4F9;
+  --line: #E6EAF2;
+  --line-2: #EEF2F7;
+  --line-strong: #D5DBE7;
+  --text-1: #0F172A;
+  --text-2: #334155;
+  --text-3: #64748B;
+  --text-4: #94A3B8;
+
+  /* ---- semantic ------------------------------------------------------------ */
+  --ok: #12B76A;      --ok-50: #ECFDF3;    --ok-100: #D1FADF;   --ok-700: #027A48;
+  --warn: #F79009;    --warn-50: #FFFAEB;  --warn-100: #FEF0C7; --warn-700: #B54708;
+  --bad: #E5484D;     --bad-50: #FEF3F2;   --bad-100: #FEE4E2;  --bad-700: #B42318;
+  --info: #2E75F0;    --info-50: #EEF4FF;  --info-100: #DCE7FF; --info-700: #1D4ED8;
+  --violet: #7A5AF8;  --violet-50: #F4F1FF; --violet-100: #E9E3FF; --violet-700: #5B3EDD;
+
+  /* ---- charts: ordered series palette ------------------------------------- */
+  --c1: var(--brand);
+  --c2: #1C2430;
+  --c3: #2E75F0;
+  --c4: #12B76A;
+  --c5: #7A5AF8;
+  --c6: #F79009;
+  --c-grid: #EEF2F7;
+
+  /* ---- radii: moderately rounded, never pill-shaped surfaces -------------- */
+  --r-xs: 6px;
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 14px;
+  --r-xl: 18px;
+  --r-2xl: 24px;
+  --r-pill: 999px;
+
+  /* ---- elevation: soft, cool, layered ------------------------------------- */
+  --sh-xs: 0 1px 2px rgba(16, 24, 40, .05);
+  --sh-sm: 0 1px 2px rgba(16, 24, 40, .04), 0 2px 6px rgba(16, 24, 40, .04);
+  --sh-card: 0 1px 2px rgba(16, 24, 40, .03), 0 8px 24px -14px rgba(28, 36, 48, .14);
+  --sh-hover: 0 2px 4px rgba(16, 24, 40, .04), 0 18px 34px -16px rgba(28, 36, 48, .24);
+  --sh-pop: 0 12px 32px -8px rgba(16, 24, 40, .18), 0 2px 6px rgba(16, 24, 40, .06);
+  --sh-modal: 0 32px 64px -16px rgba(16, 24, 40, .28), 0 4px 12px rgba(16, 24, 40, .08);
+  --sh-brand: 0 8px 20px -8px rgba(var(--brand-rgb), .55);
+  --focus: 0 0 0 4px rgba(var(--brand-rgb), .18);
+
+  /* ---- glass ---------------------------------------------------------------- */
+  --glass: rgba(255, 255, 255, .78);
+  --glass-strong: rgba(255, 255, 255, .9);
+  --glass-border: rgba(255, 255, 255, .65);
+  --blur: blur(16px) saturate(1.5);
+
+  /* ---- type ------------------------------------------------------------------ */
+  --font: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  /* ---- motion ---------------------------------------------------------------- */
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  --ease-out: cubic-bezier(.16, 1, .3, 1);
+  --ease-spring: cubic-bezier(.34, 1.56, .64, 1);
+  --t-fast: 140ms;
+  --t-base: 220ms;
+  --t-slow: 360ms;
+
+  /* ---- layout ---------------------------------------------------------------- */
+  --side-w: 262px;
+  --top-h: 64px;
+  --page-x: 28px;
+  --page-y: 22px;
+
+  /* ---- legacy aliases (older screens keep working, on the new palette) ------ */
+  --teal: var(--brand);
+  --teal-dark: var(--brand-600);
+  --teal-wash: var(--brand-50);
+  --ink-soft: var(--text-2);
+  --ink-faint: var(--text-3);
+  --ink-3: var(--text-3);
+  --paper: var(--bg);
+  --card: var(--surface);
+  --rule: var(--line);
+  --amber: var(--warn);
+  --coral: var(--bad);
+  --radius: var(--r-lg);
+  --sans: var(--font);
+  --rag-bad: var(--bad-50);
+  --rag-warn: var(--warn-50);
+  --rag-ok: var(--ok-50);
+  --bad-s: var(--bad-50);
+  --indigo: #4f46e5;
+  --indigo-dark: #4338ca;
+  --indigo-wash: #eef0fe;
+}

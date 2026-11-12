@@ -1,0 +1,28 @@
+name: Data repairs (production)
+
+# Manual only. "dry-run" prints what each repair would change and writes
+# nothing. "apply" first saves a database dump, then applies. Every repair is
+# idempotent. Read the dry run (and get the accountant's OK for the government
+# repair) before choosing apply.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "dry-run or apply"
+        type: choice
+        options: [dry-run, apply]
+        default: dry-run
+
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+jobs:
+  repairs:
+    runs-on: [self-hosted, zf-prod]
+    timeout-minutes: 30
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - name: Repairs
+        run: bash deploy/prod-repairs.sh "${{ inputs.mode }}"

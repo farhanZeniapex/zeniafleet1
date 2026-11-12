@@ -1,0 +1,353 @@
+"use strict";
+/**
+ * Employee Transport (ETMS) workspace API — mounted under /admin/v1/etms AFTER
+ * the admin auth + requireModule middleware, so req.admin and req.tenantId are
+ * already set and every /etms/* path is gated to its module key (see modules.js
+ * ROUTE_MAP). Every query is tenant-scoped.
+ *
+ * WS-B ships here: the masters (sites, shifts, employees + bulk import), the
+ * roster + calendar, and leave / non-travel. Allocation, dispatch, tracking,
+ * SOS and billing land in WS-C onward.
+ */
+const router = require("express").Router();
+const { Op } = require("sequelize");
+const { models } = require("../db");
+const { applyPhones } = require("../phone");
+const ops = require("../services/etms-ops");
+const invoiceNo = require("../services/invoice-no");
+const distance = require("../services/distance");
+const tenantCfg = require("../services/tenant-config");
+
+/** Run a shared etms-ops function and translate OpError -> HTTP. */
+async function runOp(res, fn) {
+  try { return await fn(); }
+  catch (e) {
+    if (e instanceof ops.OpError) { res.status(e.status).json({ ok: false, code: e.code, message: e.message }); return null; }
+    res.status(500).json({ ok: false, message: e.message }); return null;
+  }
+}
+const adminActor = (req) => ({ kind: "admin", id: req.admin?.email || req.admin?.id });
+
+const ok = (res, data) => res.json({ ok: true, ...data });
+const fail = (res, code, message) => res.status(code).json({ ok: false, message });
+const sc = (req, where = {}) => (req.tenantId == null ? where : { ...where, tenant_id: req.tenantId });
+
+/** Append-only audit trail. Safety-relevant changes MUST call this (SOS-12/CMP-7). */
+async function audit(req, entity, entity_id, action, before, after) {
+  try {
+    await models.etms_audit_log.create({
+      tenant_id: req.tenantId,
+      entity, entity_id: entity_id || null, action,
+      actor_kind: "admin",
+      actor_id: req.admin?.email || String(req.admin?.id || ""),
+      before_json: before || null,
+      after_json: after || null,
+    });
+  } catch (_) { /* audit must never break the operation */ }
+}
+
+const iso = (d) => new Date(d).toISOString().slice(0, 10);
+function eachDate(from, to) {
+  const out = [];
+  const a = new Date(from + "T00:00:00Z"), b = new Date(to + "T00:00:00Z");
+  for (let d = a; d <= b; d.setUTCDate(d.getUTCDate() + 1)) out.push(iso(d));
+  return out;
+}
+
+// ======================================================================
+// SITES  (etms.employees module gate)
+// ======================================================================
+router.get("/sites", async (req, res) => {
+  try {
+    const where = sc(req, {});
+    if (req.query.customer_id) where.customer_id = Number(req.query.customer_id);
+    const rows = await models.etms_sites.findAll({ where, order: [["name", "ASC"]] });
+    ok(res, { sites: rows });
+  } catch (e) { fail(res, 500, e.message); }
+});
+
+router.post("/sites", async (req, res) => {
+  try {
+    const b = req.body || {};
+    if (!b.customer_id || !b.name) return fail(res, 400, "customer_id and name are required");
+    const row = await models.etms_sites.create({
+      tenant_id: req.tenantId, customer_id: b.customer_id, name: b.name, code: b.code || null,
+      address: b.address || null, lat: b.lat ?? null, lng: b.lng ?? null,
+      geofence_radius_m: b.geofence_radius_m || 200, timezone: b.timezone || "Asia/Kolkata",
+    });
+    await audit(req, "site", row.id, "create", null, row.toJSON());
+    ok(res, { site: row });
+  } catch (e) { fail(res, 500, e.message); }
+});
+
+router.patch("/sites/:id", async (req, res) => {
+  try {
+    const row = await models.etms_sites.findOne({ where: sc(req, { id: Number(req.params.id) }) });
+    if (!row) return fail(res, 404, "Site not found");
+    const before = row.toJSON();
+    const b = req.body || {};
+    for (const k of ["name", "code", "address", "lat", "lng", "geofence_radius_m", "timezone", "status"]) {
+      if (k in b) row[k] = b[k];
+    }
+    row.updated_at = new Date();
+    await row.save();
+    await audit(req, "site", row.id, "update", before, row.toJSON());
+    ok(res, { site: row });
+  } catch (e) { fail(res, 500, e.message); }
+});
+
+// ======================================================================
+// SHIFTS  (etms.roster module gate)
+// ======================================================================
+router.get("/shifts", async (req, res) => {
+  try {
+    const where = sc(req, {});
+    if (req.query.site_id) where.site_id = Number(req.query.site_id);
+    const rows = await models.etms_shifts.findAll({ where, order: [["code", "ASC"]] });
+    ok(res, { shifts: rows });
+  } catch (e) { fail(res, 500, e.message); }
+});
+
+router.post("/shifts", async (req, res) => {
+  try {
+    const b = req.body || {};
+    if (!b.customer_id || !b.site_id || !b.code) return fail(res, 400, "customer_id, site_id and code are required");
+    const row = await models.etms_shifts.create({
+      tenant_id: req.tenantId, customer_id: b.customer_id, site_id: b.site_id,
+      code: b.code, name: b.name || null, direction: b.direction || "both",
+      login_time: b.login_time || null, logout_time: b.logout_time || null,
+      week_pattern: b.week_pattern || null, is_night: b.is_night ? 1 : 0,
+      night_window_start: b.night_window_start || "20:00:00",
+      night_window_end: b.night_window_end || "06:00:00",
+      rule_pack: b.rule_pack || null,
+    });
+    await audit(req, "shift", row.id, "create", null, row.toJSON());
+    ok(res, { shift: row });
+  } catch (e) { fail(res, 500, e.message); }
+});
+
+router.patch("/shifts/:id", async (req, res) => {
+  try {
+    const row = await models.etms_shifts.findOne({ where: sc(req, { id: Number(req.params.id) }) });
+    if (!row) return fail(res, 404, "Shift not found");
+    const before = row.toJSON();
+    const b = req.body || {};
+    for (const k of ["name", "direction", "login_time", "logout_time", "week_pattern",
+      "is_night", "night_window_start", "night_window_end", "rule_pack", "status"]) {
+      if (k in b) row[k] = b[k];
+    }
+    row.updated_at = new Date();
+    await row.save();
+    await audit(req, "shift", row.id, "update", before, row.toJSON());
+    // announce a timing change to affected employees (SOS-relevant for night shifts)
+    if (before.login_time !== row.login_time || before.logout_time !== row.logout_time) {
+      await fire(req, "etms.shift_changed", {
+        vars: { old_shift: `${before.login_time || ""}/${before.logout_time || ""}`, new_shift: `${row.login_time || ""}/${row.logout_time || ""}` },
+      });
+    }
+    ok(res, { shift: row });
+  } catch (e) { fail(res, 500, e.message); }
+});
+
+// ======================================================================
+// EMPLOYEES  (etms.employees module gate)
+// ======================================================================
+router.get("/employees", async (req, res) => {
+  try {
+    const where = sc(req, {});
+    if (req.query.customer_id) where.customer_id = Number(req.query.customer_id);
+    if (req.query.site_id) where.site_id = Number(req.query.site_id);
+    if (req.query.q) {
+      const q = `%${req.query.q}%`;
+      where[Op.or] = [{ name: { [Op.like]: q } }, { emp_code: { [Op.like]: q } }, { phone: { [Op.like]: q } }];
+    }
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const limit = Math.min(200, Number(req.query.limit) || 50);
+    const { rows, count } = await models.etms_employees.findAndCountAll({
+      where, order: [["name", "ASC"]], offset: (page - 1) * limit, limit,
+    });
+    ok(res, { employees: rows, page, limit, total: count });
+  } catch (e) { fail(res, 500, e.message); }
+});
+
+router.post("/employees", async (req, res) => {
+  try {
+    const b = req.body || {};
+    if (!b.customer_id || !b.emp_code || !b.name) return fail(res, 400, "customer_id, emp_code and name are required");
+    const row = await models.etms_employees.create({
+      tenant_id: req.tenantId, customer_id: b.customer_id, site_id: b.site_id || null,
+      emp_code: String(b.emp_code), name: b.name, phone: b.phone || null, email: b.email || null,
+      gender: (b.gender || "U").toUpperCase().slice(0, 1), department: b.department || null,
+      grade: b.grade || null, cost_centre_id: b.cost_centre_id || null,
+      home_address: b.home_address || null, home_lat: b.home_lat ?? null, home_lng: b.home_lng ?? null,
+      pickup_point: b.pickup_point || null, pickup_lat: b.pickup_lat ?? null, pickup_lng: b.pickup_lng ?? null,
+      eligibility: b.eligibility || null, emergency_contact: b.emergency_contact || null,
+    });
+    await audit(req, "employee", row.id, "create", null, row.toJSON());
+    ok(res, { employee: row });
+  } catch (e) {
+    if (e.name === "SequelizeUniqueConstraintError") return fail(res, 409, "An employee with this code already exists");
+    fail(res, 500, e.message);
+  }
+});
+
+router.patch("/employees/:id", async (req, res) => {
+  try {
+    const row = await models.etms_employees.findOne({ where: sc(req, { id: Number(req.params.id) }) });
+    if (!row) return fail(res, 404, "Employee not found");
+    const before = row.toJSON();
+    const b = req.body || {};
+    for (const k of ["site_id", "name", "phone", "email", "gender", "department", "grade", "cost_centre_id",
+      "home_address", "home_lat", "home_lng", "pickup_point", "pickup_lat", "pickup_lng",
+      "eligibility", "emergency_contact", "active"]) {
+      if (k in b) row[k] = k === "gender" ? String(b[k]).toUpperCase().slice(0, 1) : b[k];
+    }
+    row.updated_at = new Date();
+    await row.save();
+    await audit(req, "employee", row.id, "update", before, row.toJSON());
+    ok(res, { employee: row });
+  } catch (e) { fail(res, 500, e.message); }
+});
+
+/**
+ * HRMS-agnostic bulk import. The admin frontend parses the client's CSV/Excel
+ * into rows of a fixed column spec and posts them here; we upsert by emp_code.
+ * Column spec: emp_code*, name*, phone, email, gender, department, grade,
+ * home_address, home_lat, home_lng, pickup_point.
+ */
+router.post("/employees/import", async (req, res) => {
+  try {
+    const b = req.body || {};
+    const rows = Array.isArray(b.rows) ? b.rows : null;
+    if (!b.customer_id || !rows) return fail(res, 400, "customer_id and rows[] are required");
+    let created = 0, updated = 0; const errors = [];
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i] || {};
+      if (!r.emp_code || !r.name) { errors.push({ row: i + 1, error: "emp_code and name required" }); continue; }
+      const fields = {
+        site_id: b.site_id || r.site_id || null, name: r.name,
+        phone: r.phone || null, email: r.email || null,
+        gender: (r.gender || "U").toUpperCase().slice(0, 1), department: r.department || null,
+        grade: r.grade || null, home_address: r.home_address || null,
+        home_lat: r.home_lat ?? null, home_lng: r.home_lng ?? null,
+        pickup_point: r.pickup_point || null, updated_at: new Date(),
+      };
+      const existing = await models.etms_employees.findOne({
+        where: sc(req, { customer_id: b.customer_id, emp_code: String(r.emp_code) }),
+      });
+      if (existing) { await existing.update(fields); updated++; }
+      else {
+        await models.etms_employees.create({
+          tenant_id: req.tenantId, customer_id: b.customer_id, emp_code: String(r.emp_code), ...fields,
+        });
+        created++;
+      }
+    }
+    await audit(req, "employee", null, "import", null, { created, updated, errors: errors.length });
+    ok(res, { created, updated, errors });
+  } catch (e) { fail(res, 500, e.message); }
+});
+
+// ======================================================================
+// LEAVES  (etms.roster module gate)
+// ======================================================================
+router.get("/leaves", async (req, res) => {
+  try {
+    const where = sc(req, {});
+    if (req.query.employee_id) where.employee_id = Number(req.query.employee_id);
+    const rows = await models.etms_leaves.findAll({ where, order: [["from_date", "DESC"]] });
+    ok(res, { leaves: rows });
+  } catch (e) { fail(res, 500, e.message); }
+});
+
+router.post("/leaves", async (req, res) => {
+  try {
+    const b = req.body || {};
+    if (!b.customer_id || !b.employee_id || !b.from_date || !b.to_date) {
+      return fail(res, 400, "customer_id, employee_id, from_date and to_date are required");
+    }
+    const row = await models.etms_leaves.create({
+      tenant_id: req.tenantId, customer_id: b.customer_id, employee_id: b.employee_id,
+      from_date: b.from_date, to_date: b.to_date, kind: b.kind || "non_travel",
+      reason: b.reason || null, created_by: req.admin?.email || null,
+    });
+    await audit(req, "leave", row.id, "create", null, row.toJSON());
+    ok(res, { leave: row });
+  } catch (e) { fail(res, 500, e.message); }
+});
+
+/** Employee ids that are on leave / week-off overlapping a given date. */
+async function suppressedOn(req, ride_date, employeeIds) {
+  const leaves = await models.etms_leaves.findAll({
+    where: sc(req, {
+      employee_id: { [Op.in]: employeeIds },
+      from_date: { [Op.lte]: ride_date },
+      to_date: { [Op.gte]: ride_date },
+    }),
+  });
+  return new Set(leaves.map((l) => l.employee_id));
+}
+
+// ======================================================================
+// ROSTER + CALENDAR  (etms.roster module gate)
+// ======================================================================
+router.get("/roster", async (req, res) => {
+  try {
+    const where = sc(req, {});
+    if (req.query.site_id) where.site_id = Number(req.query.site_id);
+    if (req.query.from && req.query.to) where.ride_date = { [Op.between]: [req.query.from, req.query.to] };
+    else if (req.query.date) where.ride_date = req.query.date;
+    const rows = await models.etms_rosters.findAll({
+      where, order: [["ride_date", "ASC"], ["shift_id", "ASC"]],
+      include: [
+        { model: models.etms_employees, attributes: ["id", "name", "emp_code", "gender", "phone"] },
+        { model: models.etms_shifts, attributes: ["id", "code", "name", "direction", "is_night"] },
+      ],
+    });
+    ok(res, { roster: rows });
+  } catch (e) { fail(res, 500, e.message); }
+});
+
+router.post("/roster", async (req, res) => {
+  try {
+    const b = req.body || {};
+    if (!b.customer_id || !b.site_id || !b.employee_id || !b.shift_id || !b.ride_date || !b.direction) {
+      return fail(res, 400, "customer_id, site_id, employee_id, shift_id, ride_date and direction are required");
+    }
+    const [row] = await models.etms_rosters.findOrCreate({
+      where: sc(req, { employee_id: b.employee_id, ride_date: b.ride_date, direction: b.direction, shift_id: b.shift_id }),
+      defaults: {
+        tenant_id: req.tenantId, customer_id: b.customer_id, site_id: b.site_id,
+        employee_id: b.employee_id, shift_id: b.shift_id, ride_date: b.ride_date,
+        direction: b.direction, pickup_point: b.pickup_point || null,
+        source: b.source || "adhoc", cutoff_at: b.cutoff_at || null,
+      },
+    });
+    ok(res, { roster_line: row });
+  } catch (e) { fail(res, 500, e.message); }
+});
+
+/**
+ * Build roster lines in bulk across a date range for a set of employees on a
+ * shift. Skips dates where an employee is on leave / week-off, and skips
+ * weekdays not in `weekdays` (0=Sun..6=Sat) when provided.
+ */
+router.post("/roster/generate", async (req, res) => {
+  try {
+    const b = req.body || {};
+    if (!b.customer_id || !b.site_id || !b.shift_id || !b.direction || !b.from || !b.to || !Array.isArray(b.employee_ids)) {
+      return fail(res, 400, "customer_id, site_id, shift_id, direction, from, to and employee_ids[] are required");
+    }
+    const weekdays = Array.isArray(b.weekdays) ? new Set(b.weekdays.map(Number)) : null;
+    const dates = eachDate(b.from, b.to);
+    let created = 0, suppressed = 0, existing = 0;
+    for (const d of dates) {
+      if (weekdays && !weekdays.has(new Date(d + "T00:00:00Z").getUTCDay())) continue;
+      const onLeave = await suppressedOn(req, d, b.employee_ids);
+      for (const empId of b.employee_ids) {
+        if (onLeave.has(empId)) { suppressed++; continue; }
+        const [, was] = await models.etms_rosters.findOrCreate({
+          where: sc(req, { employee_id: empId, ride_date: d, direction: b.direction, shift_id: b.shift_id }),
+          defaults: {
+            tenant_id: req.tenantId, customer_id: b.customer_id, site_id: b.site_id,
+            employee_id: empId, shift_id: b.shift_id, ride_date: d

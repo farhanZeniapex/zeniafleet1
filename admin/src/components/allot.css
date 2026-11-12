@@ -1,0 +1,39 @@
+/* Driver / cab pickers for allotment (AllotPickers.jsx). Console tokens only:
+   availability is a small status chip on each card (ok / warn / bad), the clash
+   warning is the one tinted block, and the brand stays on the primary action. */
+
+.ap { display: flex; flex-direction: column; gap: 8px; }
+.ap-note { font-size: 12px; color: var(--text-3); }
+.ap-empty { font-size: 13px; color: var(--text-3); padding: 12px 2px; }
+.ap-grid { max-height: 300px; }
+.ap-card { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.ap-card .pickcard__n { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; overflow-wrap: anywhere; }
+.ap-card--busy { background: var(--surface-2); }
+.ap-tag { font-size: 10px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; color: var(--brand-700); background: var(--brand-50); border: 1px solid var(--brand-100); border-radius: var(--r-pill); padding: 0 6px; }
+
+.ap-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.ap-chip { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; line-height: 1.5; padding: 0 7px; border-radius: var(--r-pill); background: var(--surface-3); color: var(--text-2); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ap-chip::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--text-4); flex: none; }
+.ap-chip.ok { color: var(--ok-700); background: var(--ok-50); } .ap-chip.ok::before { background: var(--ok); }
+.ap-chip.warn { color: var(--warn-700); background: var(--warn-50); } .ap-chip.warn::before { background: var(--warn); }
+.ap-chip.bad { color: var(--bad-700); background: var(--bad-50); } .ap-chip.bad::before { background: var(--bad); }
+
+.ap-clash { margin-top: 12px; border: 1px solid var(--warn-100); background: var(--warn-50); color: var(--warn-700); border-radius: var(--r-sm); padding: 10px 12px; font-size: 13px; }
+.ap-clash__t { font-weight: 700; margin-bottom: 4px; }
+.ap-clash ul { margin: 0 0 8px; padding-left: 18px; }
+.ap-clash__ack { display: flex; align-items: center; gap: 8px; font-weight: 600; cursor: pointer; }
+
+/* Lifecycle strip (components/Lifecycle.jsx): done steps in ok, the step being
+   waited on outlined in brand, the rest muted; wraps on narrow screens. */
+.lc { list-style: none; margin: 4px 0 6px; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 0; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); overflow: hidden; }
+.lc-step { display: flex; gap: 9px; padding: 11px 12px; border-left: 1px solid var(--line-2); min-width: 0; }
+.lc-step:first-child { border-left: 0; }
+.lc-dot { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 700; background: var(--surface-3); color: var(--text-3); }
+.lc-step.done .lc-dot { background: var(--ok-50); color: var(--ok-700); }
+.lc-step.now .lc-dot { background: var(--surface); color: var(--brand-700); box-shadow: inset 0 0 0 2px var(--brand); }
+.lc-step.stop .lc-dot { background: var(--bad-50); color: var(--bad-700); }
+.lc-body { min-width: 0; }
+.lc-label { font-size: 12.5px; font-weight: 700; color: var(--text-1); }
+.lc-step.todo .lc-label { color: var(--text-3); font-weight: 600; }
+.lc-meta { font-size: 11.5px; color: var(--text-3); overflow-wrap: anywhere; }
+.lc-next { font-size: 11px; font-weight: 700; color: var(--brand-700); margin-top: 2px; }

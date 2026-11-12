@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ZeniaFleets Vendor Portal</title>
+<style>
+  :root { --orange:#F94F10; --ink:#17171F; --line:#e7dfd3; --muted:#7c776e; --bg:#faf7f3; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--ink); }
+  header { background:var(--orange); color:#fff; padding:14px 20px; display:flex; justify-content:space-between; align-items:center; }
+  header b { font-weight:800; letter-spacing:-.01em; }
+  main { max-width:820px; margin:0 auto; padding:20px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:18px; margin-bottom:16px; }
+  .card h2 { margin:0 0 12px; font-size:1.05rem; }
+  label { display:block; font-size:12px; color:var(--muted); margin:10px 0 4px; }
+  input, select { width:100%; padding:10px 12px; border:1px solid var(--line); border-radius:8px; font:inherit; }
+  button { background:var(--orange); color:#fff; border:0; border-radius:8px; padding:10px 16px; font:inherit; font-weight:600; cursor:pointer; }
+  button.ghost { background:#fff; color:var(--ink); border:1px solid var(--line); }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); }
+  th { font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); }
+  .row { display:flex; gap:12px; flex-wrap:wrap; }
+  .row > div { flex:1; min-width:140px; }
+  .err { color:#b91c1c; font-size:13px; margin-top:8px; }
+  .muted { color:var(--muted); }
+  .hidden { display:none; }
+  .kpis { display:flex; gap:12px; flex-wrap:wrap; }
+  .kpi { flex:1; text-align:center; background:#fff; border:1px solid var(--line); border-radius:12px; padding:16px; }
+  .kpi b { display:block; font-size:26px; }
+</style>
+</head>
+<body>
+<header><b>ZeniaFleets · Vendor</b> <button id="logout" class="ghost hidden" style="color:#fff;background:transparent;border-color:#fff">Sign out</button></header>
+<main>
+  <!-- login -->
+  <section id="login" class="card" style="max-width:400px;margin:40px auto">
+    <h2>Transporter sign in</h2>
+    <label>Registered mobile number</label>
+    <input id="phone" inputmode="numeric" placeholder="10-digit mobile">
+    <div id="otpWrap" class="hidden">
+      <label>OTP</label>
+      <input id="otp" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" autocomplete="one-time-code" placeholder="6-digit OTP">
+    </div>
+    <div style="margin-top:14px"><button id="authBtn">Send OTP</button></div>
+    <div id="loginErr" class="err"></div>
+  </section>
+
+  <!-- app -->
+  <div id="app" class="hidden">
+    <div class="kpis" style="margin-bottom:16px">
+      <div class="kpi"><b id="kTrips">0</b><span class="muted">Trips (today)</span></div>
+      <div class="kpi"><b id="kCabs">0</b><span class="muted">Cabs declared today</span></div>
+    </div>
+
+    <div class="card">
+      <h2>Declare capacity</h2>
+      <div class="row">
+        <div><label>Date</label><input id="avDate" type="date"></div>
+        <div><label>Vehicle type</label><input id="avType" placeholder="sedan / SUV"></div>
+        <div><label>Cabs available</label><input id="avCabs" type="number" min="0" value="0"></div>
+      </div>
+      <div style="margin-top:12px"><button id="avSave">Save availability</button></div>
+      <div id="avErr" class="err"></div>
+      <table style="margin-top:12px"><thead><tr><th>Date</th><th>Type</th><th>Declared</th><th>Confirmed</th></tr></thead><tbody id="avList"></tbody></table>
+    </div>
+
+    <div class="card">
+      <h2>Allocated trips</h2>
+      <table><thead><tr><th>#</th><th>Date</th><th>Direction</th><th>Seats</th><th>Status</th></tr></thead><tbody id="trList"></tbody></table>
+    </div>
+
+    <div class="card">
+      <h2>Payouts</h2>
+      <div class="row">
+        <div><label>Period</label><input id="payPeriod" type="month"></div>
+        <div style="align-self:flex-end"><button id="payBtn" class="ghost">View</button></div>
+      </div>
+      <div id="payOut" class="muted" style="margin-top:10px"></div>
+    </div>
+  </div>
+</main>
+
+<script>
+  // Same-origin API mount by default; override if the portal is hosted apart from the API.
+  const API = (window.ETMS_VENDOR_API || "/vendor/v1");
+  const TKEY = "etms_vendor_token";
+  const token = () => localStorage.getItem(TKEY) || "";
+  const el = (id) => document.getElementById(id);
+  const today = new Date().toISOString().slice(0, 10);
+
+  async function call(path, { method = "GET", body } = {}) {
+    const r = await fetch(API + path, {
+      method,
+      headers: { "Content-Type": "application/json", ...(token() ? { Authorization: "Bearer " + token() } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || j.ok === false) throw new Error(j.message || ("Request failed (" + r.status + ")"));
+    return j;
+  }
+
+  // ---- auth ----
+  // QA-2026-11 P0-11 / VN3: 6-digit code; the company comes from the sign-in link
+  // (?tenant=<slug>), and a number registered with several companies gets a chooser.
+  const params = new URLSearchParams(location.search);
+  const tenantSlug = (params.get("tenant") || params.get("company") || "").trim().toLowerCase();
+  const withTenant = (b) => (tenantSlug ? { ...b, tenant: tenantSlug } : b);
+  let otpSent = false;
+  function chooseCompany(choices) {
+    const box = document.createElement("div");
+    box.style.marginTop = "12px";
+    box.innerHTML = "<div class=\"muted\">This number is registered with more than one company. Choose one:</div>";
+    choices.forEach((c) => {
+      const b = document.createElement("button");
+      b.style.margin = "6px 6px 0 0";
+      b.textContent = (c.tenant_name || ("Company " + c.tenant_id)) + (c.vendor && c.vendor.name ? " - " + c.vendor.name : "");
+      b.onclick = () => { localStorage.setItem(TKEY, c.token); box.remove(); showApp(); };
+      box.appendChild(b);
+    });
+    el("authBtn").parentNode.appendChild(box);
+  }
+  el("authBtn").onclick = async () => {
+    el("loginErr").textContent = "";
+    const phone = el("phone").value.trim();
+    try {
+      if (!otpSent) {
+        await call("/auth/request-otp", { method: "POST", body: withTenant({ phone }) });
+        otpSent = true; el("otpWrap").classList.remove("hidden"); el("authBtn").textContent = "Verify & sign in";
+      } else {
+        const otp = el("otp").value.replace(/\D/g, "");
+        if (otp.length !== 6) { el("loginErr").textContent = "Enter the 6-digit code"; return; }
+        const j = await call("/auth/verify-otp", { method: "POST", body: withTenant({ phone, otp }) });
+        if (j.choose_tenant && Array.isArray(j.choices)) { chooseCompany(j.choices); return; }
+        localStorage.setItem(TKEY, j.token); showApp();
+      }
+    } catch (e) { el("loginErr").textContent = e.message; }
+  };
+  el("logout").onclick = () => { localStorage.removeItem(TKEY); location.reload(); };
+
+  function showApp() {
+    el("login").classList.add("hidden");
+    el("app").classList.remove("hidden");
+    el("logout").classList.remove("hidden");
+    el("avDate").value = today;
+    el("payPeriod").value = today.slice(0, 7);
+    loadAvailability(); loadTrips();
+  }
+
+  async function loadAvailability() {
+    try {
+      const j = await call("/availability?from=" + today + "&to=" + today);
+      const rows = j.availability || [];
+      el("avList").innerHTML = rows.map((a) => `<tr><td>${a.avail_date}</td><td>${a.vehicle_type || "-"}</td><td>${a.cabs_declared}</td><td>${a.cabs_confirmed}</td></tr>`).join("") || `<tr><td colspan="4" class="muted">Nothing declared for today.</td></tr>`;
+      el("kCabs").textContent = rows.reduce((s, a) => s + (a.cabs_declared || 0), 0);
+    } catch (e) { el("avErr").textContent = e.message; }
+  }
+  el("avSave").onclick = async () => {
+    el("avErr").textContent = "";
+    try {
+      await call("/availability", { method: "POST", body: { avail_date: el("avDate").value, vehicle_type: el("avType").value || null, cabs_declared: Number(el("avCabs").value || 0) } });
+      loadAvailability();
+    } catch (e) { el("avErr").textContent = e.message; }
+  };
+
+  async function loadTrips() {
+    try {
+      const j = await call("/trips?ride_date=" + today);
+      const rows = j.trips || [];
+      el("trList").innerHTML = rows.map((t) => `<tr><td>#${t.id}</td><td>${t.ride_date}</td><td>${t.direction}</td><td>${t.seats_filled}</td><td>${String(t.status).replace(/_/g, " ")}</td></tr>`).join("") || `<tr><td colspan="5" class="muted">No trips allocated today.</td></tr>`;
+      el("kTrips").textContent = rows.length;
+    } catch (e) { /* leave blank */ }
+  }
+
+  el("payBtn").onclick = async () => {
+    try {
+      const j = await call("/payouts?period=" + el("payPeriod").value);
+      el("payOut").textContent = `${j.billed_trips} billed trips · ${j.total_km} km in ${j.period}. Rupee payout is finalised at month close.`;
+    } catch (e) { el("payOut").textContent = e.message; }
+  };
+
+  // White-label: theme the portal from the operator's branding.
+  async function loadBranding() {
+    try {
+      const origin = API.replace(/\/vendor\/v1\/?$/, "");
+      const r = await fetch(origin + "/branding");
+      const j = await r.json();
+      if (j.ok && j.branding) {
+        const b = j.branding;
+        if (b.primary_color) document.documentElement.style.setProperty("--orange", b.primary_color);
+        const h = document.querySelector("header b");
+        if (h) h.textContent = (b.product_name || "ZeniaFleets") + " · Vendor";
+        document.title = (b.product_name || "ZeniaFleets") + " Vendor Portal";
+      }
+    } catch (_) { /* keep defaults */ }
+  }
+  loadBranding();
+
+  if (token()) showApp();
+</script>
+</body>
+</html>

@@ -1,0 +1,81 @@
+/* ============================================================================
+   ZENIAFLEETS DESIGN SYSTEM · base
+   Reset, typography, scrollbars, focus rings, motion keyframes, text utilities.
+   ========================================================================== */
+*, *::before, *::after { box-sizing: border-box; }
+* { margin: 0; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  font-family: var(--font);
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--text-2);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  font-feature-settings: "cv11", "ss01";
+}
+button { font: inherit; cursor: pointer; color: inherit; }
+input, select, textarea { font: inherit; color: inherit; }
+img, svg { display: inline-block; vertical-align: middle; }
+a { color: var(--brand-600); }
+h1, h2, h3, h4 { color: var(--text-1); font-weight: 700; letter-spacing: -0.015em; line-height: 1.25; }
+h1 { font-size: 22px; }
+h2 { font-size: 18px; }
+h3 { font-size: 15.5px; }
+h4 { font-size: 13.5px; }
+strong, b { font-weight: 650; color: var(--text-1); }
+code { font-family: var(--mono); font-size: .92em; background: var(--surface-3); border-radius: 5px; padding: 1px 5px; }
+hr { border: 0; border-top: 1px solid var(--line); }
+::selection { background: var(--brand-100); color: var(--text-1); }
+
+/* focus rings: visible for keyboards, quiet for mouse */
+:focus { outline: none; }
+:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 4px; }
+
+/* scrollbars: thin and calm */
+* { scrollbar-width: thin; scrollbar-color: #CBD3E1 transparent; }
+*::-webkit-scrollbar { width: 8px; height: 8px; }
+*::-webkit-scrollbar-thumb { background: #CBD3E1; border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
+*::-webkit-scrollbar-thumb:hover { background: #AEB8CA; background-clip: padding-box; border: 2px solid transparent; }
+*::-webkit-scrollbar-track { background: transparent; }
+
+/* ---- keyframes ------------------------------------------------------------ */
+@keyframes ds-fade-up { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes ds-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ds-pop { from { opacity: 0; transform: translateY(-6px) scale(.98); } to { opacity: 1; transform: none; } }
+@keyframes ds-pop-center { from { opacity: 0; transform: translateY(10px) scale(.985); } to { opacity: 1; transform: none; } }
+@keyframes ds-slide-in-right { from { opacity: 0; transform: translateX(16px); } to { opacity: 1; transform: none; } }
+@keyframes ds-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@keyframes ds-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(var(--brand-rgb), .45); } 70% { box-shadow: 0 0 0 7px rgba(var(--brand-rgb), 0); } }
+@keyframes ds-pulse-red { 0%, 100% { box-shadow: 0 0 0 0 rgba(229, 72, 77, .5); } 70% { box-shadow: 0 0 0 7px rgba(229, 72, 77, 0); } }
+@keyframes ds-spin { to { transform: rotate(360deg); } }
+@keyframes ds-sweep { 0% { background-position: -40% 0; } 100% { background-position: 140% 0; } }
+@keyframes ds-count { from { opacity: .2; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes ds-bar-grow { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+@keyframes ds-dash { to { stroke-dashoffset: 0; } }
+
+/* ---- text utilities (shared vocabulary across every screen) --------------- */
+.sub, .muted, .cmut, .gmuted, .muted-sub, .muted-label { color: var(--text-3); font-size: 12.5px; }
+.muted-sub { font-size: 12px; margin-top: 2px; }
+.muted-label { font-weight: 500; }
+.mono { font-family: var(--mono); font-size: .95em; }
+.num { font-variant-numeric: tabular-nums; }
+.small { font-size: 12px; }
+.u-right { text-align: right; }
+.u-center { text-align: center; }
+.u-flex { display: flex; align-items: center; gap: 8px; }
+.u-between { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.u-wrap { flex-wrap: wrap; }
+.u-grow { flex: 1; min-width: 0; }
+.u-ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.u-mt-8 { margin-top: 8px; } .u-mt-12 { margin-top: 12px; } .u-mt-16 { margin-top: 16px; } .u-mt-24 { margin-top: 24px; }
+.u-mb-8 { margin-bottom: 8px; } .u-mb-12 { margin-bottom: 12px; } .u-mb-16 { margin-bottom: 16px; } .u-mb-24 { margin-bottom: 24px; }
+.u-gap-6 { gap: 6px; } .u-gap-12 { gap: 12px; } .u-gap-16 { gap: 16px; }
+.t-ok { color: var(--ok-700); } .t-warn { color: var(--warn-700); } .t-bad { color: var(--bad-700); } .t-info { color: var(--info-700); } .t-brand { color: var(--brand-600); }
+.eyebrow { font-size: 10.5px; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; color: var(--text-4); }
+
+/* ---- reduced motion ----------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; scroll-behavior: auto !important; }
+}

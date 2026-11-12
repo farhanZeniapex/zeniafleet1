@@ -1,0 +1,37 @@
+name: Deploy production (Box B)
+
+# Push to main -> CI passes -> this job runs ON Box B (13.234.122.151) through a
+# self-hosted runner. The runner only makes outbound connections to GitHub; no
+# SSH key or server password is stored in GitHub.
+# Manual run: Actions > Deploy production > Run workflow.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      force_first_deploy:
+        description: "First deploy only: continue even if the box has code this repo does not know about (it is backed up first)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main') }}
+    runs-on: [self-hosted, zf-prod]
+    timeout-minutes: 30
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - name: Deploy
+        env:
+          ZF_FORCE_FIRST_DEPLOY: ${{ inputs.force_first_deploy && '1' || '0' }}
+        run: bash deploy/prod-deploy.sh

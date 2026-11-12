@@ -1,0 +1,4 @@
+PLATFORM_ENV_CRED_TENANTS=1
+PUBLIC_API_URL=https://api.pulpitcabs.com
+PUBLIC_CONSOLE_URL=https://admin.pulpitcabs.com
+PUBLIC_CLIENT_PORTAL_URL=https://client.zeniafleets.com

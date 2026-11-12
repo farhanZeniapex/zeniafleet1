@@ -1,0 +1,13 @@
+# ZeniaFleets platform server (t3.large, 8 GB). The default buffer pool is
+# 128 MB, which keeps large tables on disk; 4 GB keeps the working set in memory
+# and leaves room for the API, nginx and the OS.
+[mysqld]
+innodb_buffer_pool_size = 4G
+innodb_redo_log_capacity = 1G
+max_connections = 300
+tmp_table_size = 64M
+max_heap_table_size = 64M
+# Any query slower than half a second is written here, to catch new slow spots.
+slow_query_log = ON
+slow_query_log_file = /var/log/mysql/mysql-slow.log
+long_query_time = 0.5

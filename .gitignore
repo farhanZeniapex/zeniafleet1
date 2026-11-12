@@ -1,0 +1,47 @@
+# --- secrets: never commit ---
+# api/.env holds the JWT secret, the DB password and the Google Maps key.
+.env
+*.env
+!*.env.example
+!.env.example
+
+# --- uploaded documents (real customer files live here) ---
+api/uploads/
+
+# --- build output & deps ---
+node_modules/
+admin/dist/
+dist/
+build/
+
+# --- deploy artefacts ---
+deploy/*.tar.gz
+*.pem
+*.key
+
+# --- local noise ---
+.DS_Store
+*.log
+npm-debug.log*
+.vscode/
+.idea/
+
+# --- QA-2026-11 repo setup ---
+# reference copies of old Pulpit backends: they contain live keys, never commit
+_reference/
+# local QA run output and test screenshots (may show real customer data)
+api/qa-reports/
+e2e/**/*.png
+# release bundles are built from the repo, not stored in it
+*.tgz
+*.tar.gz
+# mobile build output
+**/.dart_tool/
+**/build/
+**/.flutter-plugins
+**/.flutter-plugins-dependencies
+# scratch
+ov.txt
+
+# local Claude Code settings
+.claude/
