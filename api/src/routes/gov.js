@@ -21,6 +21,9 @@ const { balanceOf, displayStatus, noteNetFor } = require("../services/invoice-en
 const { httpError } = require("../lib/async-errors");
 // QA-2026-11: one cycle convention shared with the contract reports and the repair script
 const { cycleWindow, normaliseMonthLabel, windowForLabel } = require("../services/gov-contract-reports").cycleHelpers;
+// QA-2026-11b: the duplicate rules the read-only audit uses (src/audit/gov-dup-lib.js), so a
+// create or an edit and the audit agree on what "the same record" means
+const { alnum, phone10, canonName } = require("../audit/gov-dup-lib");
 
 const ok = (res, data) => res.json({ ok: true, ...data });
 const fail = (res, code, message) => res.status(code).json({ ok: false, message });
@@ -75,6 +78,11 @@ const TERM_KINDS = ["penalty", "sla", "deliverable", "term", "checklist"];
 const TERM_BASES = ["per_day", "per_trip", "percent", "fixed", "none"];
 const TERM_STATUSES = ["active", "done", "waived"];
 const isTrue = (v) => v === true || v === 1 || v === "1" || v === "true";
+// QA-2026-11b: a contract that is still being served. One list for the dashboard, the fleet
+// lists and the overlap checks, so "on duty" means the same thing on every screen.
+const LIVE_CONTRACT = ["Running", "Expiring"];
+// an invoice that still counts as money: a cancelled one is void on every screen and report
+const liveInv = (i) => i.status !== "cancelled";
 
 // ============================================================================
 // MASTER HYDRATION (Phase B)
@@ -340,19 +348,26 @@ const deptLabel = (d) => (d ? [d.name, d.sub_dept].filter(Boolean).join(" · ") 
 // ---------------- dashboard ----------------
 router.get("/overview", async (req, res) => {
   const { Op } = require("sequelize");
-  const [contracts, vehicles, drivers, bills, bgs, vendors, payLines, pendingZoho] = await Promise.all([
+  // QA-2026-11b: money out and the monthly flow are read from the live money (gov_invoices and
+  // gov_payouts). They used to come from the archived payment sheet, so the dashboard had a
+  // second "invested" figure that ignored every payout recorded since the sheet was imported.
+  const tw = req.tenantId == null ? "" : " AND tenant_id = :tid";
+  const rq = (sql) => sequelize.query(sql, { replacements: { tid: req.tenantId } }).then(([rows]) => rows);
+  const [contracts, vehicles, drivers, bills, bgs, vendors, pendingZoho, paidAgg, flowIn, flowOut] = await Promise.all([
     models.gov_contracts.findAll({ where: sc(req, {}) }),
     govVehicles(req),
     govDrivers(req),
     models.gov_bills.findAll({ where: sc(req, {}) }),
     models.gov_bank_guarantees.findAll({ where: sc(req, {}) }),
     govVendors(req),
-    models.gov_payment_lines.findAll({ where: sc(req, {}) }),
     models.zoho_invoices.findAll({
       where: sc(req, { segment: "government", balance: { [Op.gt]: 0 } }),
       order: [["date", "ASC"]],
       attributes: ["id", "invoice_number", "customer_name", "date", "total", "balance", "contract_no"],
     }),
+    rq(`SELECT ROUND(IFNULL(SUM(amount), 0), 2) AS paid FROM gov_payouts WHERE 1=1${tw}`),
+    rq(`SELECT DATE_FORMAT(received_on, '%Y-%m') AS m, ROUND(SUM(received), 2) AS v FROM gov_invoices WHERE received_on IS NOT NULL AND status <> 'cancelled'${tw} GROUP BY m`),
+    rq(`SELECT DATE_FORMAT(paid_on, '%Y-%m') AS m, ROUND(SUM(amount), 2) AS v FROM gov_payouts WHERE paid_on IS NOT NULL${tw} GROUP BY m`),
   ]);
   const deps = byId(await govDepartments(req));
 
@@ -364,61 +379,58 @@ router.get("/overview", async (req, res) => {
   // the same per-contract figure the register shows (TDS is never "unpaid")
   const outstanding = liveTotals.reduce((s, t) => s + t.outstanding, 0);
   const openInvoices = liveTotals.reduce((s, t) => s + t.pending, 0);
-  const activeDrivers = drivers.filter((d) => driverDocs(d).complete);
-  const comps = vehicles.map((v) => ({ v, c: vehicleCompliance(v) }));
-  const ownCount = vehicles.filter((v) => v.ownership === "own").length;
+  // QA-2026-11b: count CABS and PEOPLE, not rows. A deployment is one cab on one contract and
+  // an enrolment is one driver on one contract, so a cab that served three contracts was
+  // counted three times, and every cab of every ended contract counted as "on duty".
+  const liveIds = new Set(contracts.filter((c) => LIVE_CONTRACT.includes(c.status)).map((c) => c.id));
+  const oneEach = (rows, key) => [...new Map(rows.map((r) => [r[key], r])).values()];
+  const cabs = oneEach(vehicles, "vehicle_id");
+  const cabsOnDuty = oneEach(vehicles.filter((v) => liveIds.has(v.contract_id)), "vehicle_id");
+  const people = oneEach(drivers, "driver_id");
+  const activeDrivers = oneEach(drivers.filter((d) => driverDocs(d).complete), "driver_id");
+  const comps = cabs.map((v) => ({ v, c: vehicleCompliance(v) }));
+  const ownCount = cabs.filter((v) => v.ownership === "own").length;
+  const paidOut = num(paidAgg[0] && paidAgg[0].paid);
 
   const kpis = [
     { label: "Running contracts", val: String(running.length), sub: "tap to open contract register", accent: "#1d4ed8", to: "/gov/contracts" },
-    { label: "Live drivers on contract", val: String(activeDrivers.length), sub: `of ${drivers.length} on roll · tap for drivers`, accent: "#7c3aed", to: "/gov/drivers" },
-    { label: "Vehicles on duty", val: String(vehicles.length), sub: `across ${new Set(running.map((c) => c.customer_id)).size} departments`, accent: "#0891b2", to: "/gov/vehicles" },
-    { label: "Billed to date", val: billed, money: true, sub: `${inrShort(received)} received`, accent: "#15803d", to: "/gov/billing" },
-    { label: "Outstanding", val: outstanding, money: true, sub: `${openInvoices} invoices not fully received · TDS excluded`, accent: "#b45309", to: "/gov/recon" },
-    { label: "Own vehicles", val: String(ownCount), sub: vehicles.filter((v) => v.ownership === "own").map((v) => v.registration_number).join(" · ") || "-", accent: "#0e7490", to: "/gov/vehicles" },
-    { label: "Vendor vehicles", val: String(vehicles.length - ownCount), sub: `from ${new Set(vehicles.filter((v) => v.ownership !== "own").map((v) => v.vendor_id)).size} vendors on hire`, accent: "#7c3aed", to: "/gov/vehicles" },
+    { label: "Live drivers on contract", val: String(activeDrivers.length), sub: `of ${people.length} on roll · tap for drivers`, accent: "#7c3aed", to: "/gov/drivers" },
+    { label: "Vehicles on duty", val: String(cabsOnDuty.length), sub: `on running contracts · ${cabs.length} cabs on file`, accent: "#0891b2", to: "/gov/vehicles" },
+    { label: "Billed to date", val: billed, money: true, sub: `${inrShort(received)} received`, accent: "#15803d", to: "/gov/reports" },
+    { label: "Outstanding", val: outstanding, money: true, sub: `${openInvoices} invoices not fully received · TDS excluded`, accent: "#b45309", to: "/gov/reports" },
+    { label: "Own vehicles", val: String(ownCount), sub: cabs.filter((v) => v.ownership === "own").map((v) => v.registration_number).join(" · ") || "-", accent: "#0e7490", to: "/gov/vehicles" },
+    { label: "Vendor vehicles", val: String(cabs.length - ownCount), sub: `from ${new Set(cabs.filter((v) => v.ownership !== "own").map((v) => v.vendor_id)).size} vendors on hire`, accent: "#7c3aed", to: "/gov/vehicles" },
     // the count alone: the tile CLICKS THROUGH to the vehicle list; dumping
     // 39 registration numbers into a KPI tile made every tile a wall of text
     { label: "Docs needing action", val: String(comps.filter((x) => x.c.state !== "ok").length), sub: comps.some((x) => x.c.state !== "ok") ? "tap to open the vehicles" : "all current", accent: "#b45309", to: "/gov/vehicles" },
     { label: "Vendor dues", val: vendors.reduce((s, v) => s + num(v.pending_due), 0), money: true, sub: `${vendors.filter((v) => num(v.pending_due) > 0).length} vendors pending`, accent: "#dc2626", to: "/gov/vendors" },
   ];
 
-  // ---- the money trail, straight from the imported ledgers ----
+  // ---- the money trail: ONE source, the live money (Cycles & money on each contract) ----
+  // QA-2026-11b: "Pending to receive" (the Zoho mirror) sat next to "Outstanding" (the live
+  // invoices) as two answers to one question. The live figure is the tile; the Zoho balance
+  // now travels with its own list (zohoPending) and is labelled as the mirror it is.
   const pendingTotal = pendingZoho.reduce((s, z) => s + num(z.balance), 0);
-  const invested = payLines.reduce((s, l) => s + num(l.driver_payment) + num(l.toll) + num(l.outstation_charges), 0);
-  const sheetReceived = payLines.reduce((s, l) => s + num(l.payment_received), 0);
   kpis.push(
-    { label: "Pending to receive", val: pendingTotal, money: true, sub: `${pendingZoho.length} unpaid invoice(s) in the book`, accent: "#b45309", to: "/gov/customers" },
-    { label: "Invested with vendors", val: invested, money: true, sub: `margin so far ${inrShort(sheetReceived - invested)}`, accent: "#7c3aed", to: "/gov/vendors" },
+    { label: "Paid to vendors", val: paidOut, money: true, sub: `margin so far ${inrShort(received - paidOut)} · received less paid out`, accent: "#7c3aed", to: "/gov/reports" },
   );
 
-  // monthly received vs invested, last 12 months: split rows inherit their
-  // invoice row's date through line_group, same rule as everywhere else
-  const groupDate = new Map();
-  for (const l of payLines) {
-    const d = l.invoice_date || l.payment_received_on;
-    if (d && l.line_group && !l.is_continuation) groupDate.set(l.line_group, d);
-  }
-  const monthKey = (d) => String(d).slice(0, 7);
+  // monthly received vs paid out, last 12 months, by the date the money moved
   const months = [];
   {
-    const now = new Date();
+    const now = new Date(Date.now() + 330 * 60000);
     for (let i = 11; i >= 0; i--) {
-      const m = new Date(now.getFullYear(), now.getMonth() - i, 1);
-      months.push(`${m.getFullYear()}-${String(m.getMonth() + 1).padStart(2, "0")}`);
+      const m = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1));
+      months.push(`${m.getUTCFullYear()}-${String(m.getUTCMonth() + 1).padStart(2, "0")}`);
     }
   }
-  const flow = Object.fromEntries(months.map((m) => [m, { received: 0, invested: 0 }]));
-  for (const l of payLines) {
-    const rd = l.payment_received_on && monthKey(l.payment_received_on);
-    if (rd && flow[rd]) flow[rd].received += num(l.payment_received);
-    const pd = monthKey(l.invoice_date || l.payment_received_on || groupDate.get(l.line_group) || "");
-    if (pd && flow[pd]) flow[pd].invested += num(l.driver_payment) + num(l.toll) + num(l.outstation_charges);
-  }
+  const inBy = Object.fromEntries(flowIn.map((r) => [r.m, num(r.v)]));
+  const outBy = Object.fromEntries(flowOut.map((r) => [r.m, num(r.v)]));
   const moneyFlow = months.map((m) => ({
     month: m,
     label: new Date(m + "-01T00:00:00").toLocaleString("en-IN", { month: "short" }),
-    received: Math.round(flow[m].received),
-    invested: Math.round(flow[m].invested),
+    received: Math.round(inBy[m] || 0),
+    invested: Math.round(outBy[m] || 0),
   }));
 
   const pendingInvoices = pendingZoho.slice(0, 8).map((z) => ({
@@ -444,7 +456,7 @@ router.get("/overview", async (req, res) => {
   }
   for (const b of bills) {
     const pack = billPack(b);
-    if (!pack.complete && b.status === "Draft") {
+    if (!pack.complete && b.status === "Created") { // QA-2026-11b: a new bill is "Created"; "Draft" never existed, so this alert never fired
       alerts.push({ tone: "warn", to: "/gov/billing", text: `Bill ${b.bill_no} blocked: ${pack.missing.join(", ")} missing${b.pack_note ? ` (${b.pack_note})` : ""}.` });
     }
   }
@@ -454,23 +466,34 @@ router.get("/overview", async (req, res) => {
   }
 
   // bills grouped by status
-  const statusOrder = ["Draft", "Ready", "Submitted", "Under Process", "Paid"];
+  // QA-2026-11b: the statuses a bill really moves through (gov_bills), plus any other value on
+  // file. The old list (Draft, Ready, Under Process) matched nothing but Submitted and Paid,
+  // so Created, Query raised and Solved bills were missing from the dashboard.
+  const BILL_STATUSES = ["Created", "Submitted", "Query raised", "Solved", "Paid"];
+  const statusOrder = [...BILL_STATUSES, ...[...new Set(bills.map((b) => b.status))].filter((x) => x && !BILL_STATUSES.includes(x)).sort()];
   const byStatus = statusOrder.map((s) => {
     const rows = bills.filter((b) => b.status === s);
     return { status: s, count: rows.length, value: rows.reduce((t, b) => t + num(b.amount), 0) };
   }).filter((r) => r.count);
 
-  // monthly turnover from running contracts' monthly rate
+  // what the running contracts are worth per month, at their monthly rate
+  // QA-2026-11b: real month names (it used to print Apr 26 to Jul 26 whatever the date)
   const monthlyRun = running.reduce((s, c) => s + num(c.monthly_rate), 0);
-  const bars = {
-    title: "Monthly turnover (running contracts)",
-    items: [
-      { name: "Apr 26", v: monthlyRun }, { name: "May 26", v: monthlyRun },
-      { name: "Jun 26", v: monthlyRun }, { name: "Jul 26 (MTD)", v: Math.round(monthlyRun * 0.43) },
-    ],
-  };
+  const barItems = [];
+  {
+    const now = new Date(Date.now() + 330 * 60000);
+    for (let i = 3; i >= 0; i--) {
+      const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1));
+      const name = `${d.toLocaleString("en-IN", { month: "short", timeZone: "UTC" })} ${String(d.getUTCFullYear()).slice(2)}`;
+      if (i > 0) { barItems.push({ name, v: monthlyRun }); continue; }
+      const daysInMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0)).getUTCDate();
+      barItems.push({ name: `${name} (to date)`, v: Math.round((monthlyRun * now.getUTCDate()) / daysInMonth) });
+    }
+  }
+  const bars = { title: "Monthly rate of running contracts", items: barItems };
 
-  return ok(res, { kpis, alerts, byStatus, bars, billed, received, moneyFlow, pendingInvoices });
+  return ok(res, { kpis, alerts, byStatus, bars, billed, received, moneyFlow, pendingInvoices, paidOut, zohoPending: { total: pendingTotal, count: pendingZoho.length } });
+
 });
 
 function inrShort(n) {
@@ -510,7 +533,11 @@ router.get("/tenders", async (req, res) => {
 router.post("/tenders", async (req, res) => {
   if (!requireTenant(req, res)) return;
   const b = req.body || {};
-  if (!b.bid_id) return fail(res, 400, "Bid ID is required");
+  if (blank(b.bid_id)) return fail(res, 400, "Bid ID is required");
+  // QA-2026-11b: one bid, one row. The same number with other spacing, dashes or case is the same bid.
+  const bidKey = alnum(b.bid_id);
+  const twin = (await models.gov_tenders.findAll({ where: sc(req, {}), attributes: ["id", "bid_id", "stage"], raw: true })).find((t) => alnum(t.bid_id) === bidKey);
+  if (twin) return fail(res, 409, `Bid ${twin.bid_id} is already in the pipeline (tender #${twin.id}, stage ${twin.stage}). Open it instead of logging it again.`);
   const docs = ["doc_tender", "doc_rate_approval", "doc_emd_receipt", "doc_technical_bid"];
   const n = docs.filter((k) => b[k]).length;
   // QA-2026-11: typed amounts and dates are checked before they reach the DB
@@ -519,7 +546,7 @@ router.post("/tenders", async (req, res) => {
   const dueDate = dateIn(b.due_date, "Due date");
   const row = await models.gov_tenders.create({
     tenant_id: req.tenantId,
-    bid_id: b.bid_id,
+    bid_id: String(b.bid_id).trim().slice(0, 60),
     department_name: b.department_name || "New Department",
     requirement: b.requirement || null,
     est_value_yearly: estValue || null,
@@ -693,6 +720,54 @@ router.get("/lookup", async (req, res) => {
   return fail(res, 400, "kind must be vendor, vehicle or driver");
 });
 
+/**
+ * QA-2026-11b: GET /gov/lookup/duplicates?kind=vendor|driver|department&name=&phone=&pan=&gstin=&licence=
+ * The create forms on the government screens ask this before saving to a master, so the desk
+ * is shown the record that already exists instead of adding a second one. `blocking` matches
+ * share an identity (phone, PAN, GSTIN, licence); `similar` matches share only the name.
+ * Each is one indexed or single-pass query: safe on a master of 10,000 rows.
+ */
+router.get("/lookup/duplicates", async (req, res) => {
+  const kind = String(req.query.kind || "");
+  const name = String(req.query.name || "").trim();
+  const nameKey = alnum(name);
+  const squash = (c) => fn("REPLACE", fn("REPLACE", fn("REPLACE", fn("UPPER", col(c)), " ", ""), ".", ""), "-", "");
+  const blocking = [], similar = [];
+  const seen = new Set();
+  const add = (list, row, why, label, sub) => { if (seen.has(row.id)) return; seen.add(row.id); list.push({ id: row.id, name: label, sub: sub || "", why }); };
+  if (kind === "vendor") {
+    const p = phone10(req.query.phone), pan = alnum(req.query.pan), gst = alnum(req.query.gstin);
+    const attrs = ["id", "name", "phone", "city", "pan", "gstin"];
+    if (p) for (const v of await models.vendors.findAll({ where: sc(req, { phone: { [Op.like]: `%${p.slice(-4)}` } }), attributes: attrs, limit: 300, raw: true })) {
+      if (phone10(v.phone) === p) add(blocking, v, "same phone number", v.name, [v.phone, v.city].filter(Boolean).join(" · "));
+    }
+    if (pan.length >= 10) for (const v of await models.vendors.findAll({ where: sc(req, { [Op.and]: [sequelize.where(fn("UPPER", col("pan")), pan)] }), attributes: attrs, limit: 20, raw: true })) add(blocking, v, "same PAN", v.name, [v.phone, v.city].filter(Boolean).join(" · "));
+    if (gst.length >= 15) for (const v of await models.vendors.findAll({ where: sc(req, { [Op.and]: [sequelize.where(fn("UPPER", col("gstin")), gst)] }), attributes: attrs, limit: 20, raw: true })) add(blocking, v, "same GSTIN", v.name, [v.phone, v.city].filter(Boolean).join(" · "));
+    if (nameKey.length >= 3) for (const v of await models.vendors.findAll({ where: sc(req, { [Op.and]: [sequelize.where(squash("name"), nameKey)] }), attributes: attrs, limit: 20, raw: true })) {
+      if (alnum(v.name) === nameKey) add(similar, v, "same name", v.name, [v.phone, v.city].filter(Boolean).join(" · "));
+    }
+  } else if (kind === "driver") {
+    const p = phone10(req.query.phone), lic = alnum(req.query.licence);
+    const attrs = ["id", "name", "phone_number", "licence_number", "driver_code"];
+    if (p) for (const d of await models.drivers.findAll({ where: sc(req, { phone_number: { [Op.like]: `%${p.slice(-4)}` } }), attributes: attrs, limit: 300, raw: true })) {
+      if (phone10(d.phone_number) === p) add(blocking, d, "same phone number", d.name, d.phone_number || "");
+    }
+    if (lic.length >= 5) for (const d of await models.drivers.findAll({ where: sc(req, { [Op.and]: [sequelize.where(squash("licence_number"), lic)] }), attributes: attrs, limit: 20, raw: true })) add(blocking, d, "same licence number", d.name, d.licence_number || "");
+    if (nameKey.length >= 3) for (const d of await models.drivers.findAll({ where: sc(req, { [Op.and]: [sequelize.where(squash("name"), nameKey)] }), attributes: attrs, limit: 20, raw: true })) {
+      if (alnum(d.name) === nameKey) add(similar, d, "same name", d.name, d.phone_number || "");
+    }
+  } else if (kind === "department") {
+    if (nameKey.length >= 3) {
+      const depts = await models.customers.findAll({ where: sc(req, { segment: "government" }), attributes: ["id", "name", "sub_dept", "city"], raw: true });
+      for (const d of depts) {
+        if (alnum(d.name) === nameKey) add(blocking, d, "same name", d.name, [d.sub_dept, d.city].filter(Boolean).join(" · "));
+        else if (canonName(d.name) && canonName(d.name) === canonName(name)) add(similar, d, "nearly the same name", d.name, [d.sub_dept, d.city].filter(Boolean).join(" · "));
+      }
+    }
+  } else return fail(res, 400, "kind must be vendor, driver or department");
+  return ok(res, { blocking, similar });
+});
+
 router.get("/contracts", async (req, res) => {
   const where = sc(req, {});
   if (req.query.tab && req.query.tab !== "All") where.status = req.query.tab;
@@ -744,8 +819,11 @@ function cycleDayIn(v) {
 async function createContract(req, b, { transaction } = {}) {
   const gemc = String(b.gemc_no || "").trim();
   if (!gemc) throw httpError(400, "The contract needs its GEMC / work-order number.");
-  const dupe = await models.gov_contracts.findOne({ where: sc(req, { gemc_no: gemc }), transaction });
-  if (dupe) throw httpError(400, `${gemc} is already on the register.`);
+  // QA-2026-11b: the same number typed with other spacing, dashes or case is the same contract
+  const gemcKey = alnum(gemc);
+  const dupe = (await models.gov_contracts.findAll({ where: sc(req, {}), attributes: ["id", "gemc_no", "status"], transaction, raw: true }))
+    .find((c) => alnum(c.gemc_no) === gemcKey);
+  if (dupe) throw httpError(409, `${dupe.gemc_no} is already on the register (contract #${dupe.id}, ${dupe.status}). Open that contract instead of adding it again.`);
   const startDate = dateIn(b.start_date, "Start date");
   const endDate = dateIn(b.end_date, "End date");
   if (startDate && endDate && endDate < startDate) throw httpError(400, "The tenure cannot end before it starts.");
@@ -765,12 +843,21 @@ async function createContract(req, b, { transaction } = {}) {
     customerId = d.id;
   } else if (String(b.department_name || "").trim()) {
     const name = String(b.department_name).trim().slice(0, 160);
-    const [d] = await models.customers.findOrCreate({
-      where: sc(req, { name, segment: "government" }),
-      defaults: { tenant_id: req.tenantId, name, segment: "government" },
-      transaction,
-    });
-    customerId = d.id;
+    // QA-2026-11b: a department is found by its name however it is typed ("Canara Bank" and
+    // "CANARA BANK." are one office), so typing it again cannot add a second row. A name that
+    // differs only by an abbreviation (Dy. / Deputy, Ltd / Limited) is refused with the
+    // existing department named, unless the desk confirms it is a different office.
+    const depts = await models.customers.findAll({ where: sc(req, { segment: "government" }), attributes: ["id", "name"], transaction, raw: true });
+    const same = depts.find((d) => alnum(d.name) === alnum(name));
+    if (same) customerId = same.id;
+    else {
+      const near = depts.find((d) => canonName(d.name) && canonName(d.name) === canonName(name));
+      if (near && !isTrue(b.allow_similar_department)) {
+        throw httpError(409, `A department with nearly the same name is already on file: ${near.name} (#${near.id}). Pick it from the list, or tick "add as a separate department" if this really is a different office.`);
+      }
+      const d = await models.customers.create({ tenant_id: req.tenantId, name, segment: "government" }, { transaction });
+      customerId = d.id;
+    }
   }
 
   let vendorId = null;
@@ -1053,8 +1140,12 @@ router.post("/contracts/:id/vendors", async (req, res) => {
   if (to_date && String(to_date) < String(from_date)) return fail(res, 400, "The stint cannot end before it starts.");
   // Do not add the same stint twice (same vendor name, cab and start date on
   // one contract): return the existing one instead of a duplicate row.
-  const dupStint = await models.gov_contract_vendors.findOne({ where: sc(req, { contract_id: c.id, name: label, vehicle_no: (vehicle_no || "").trim() || null, from_date }) });
-  if (dupStint) return ok(res, { stint: dupStint });
+  // QA-2026-11b: compared the way the audit compares them (case, spaces and dashes ignored),
+  // so "GJ01 AB 1234" does not get a second stint beside "GJ01AB1234"
+  const stintKey = (x) => `${alnum(x.name)}|${alnum(x.vehicle_no)}|${String(x.from_date).slice(0, 10)}`;
+  const dupStint = (await models.gov_contract_vendors.findAll({ where: sc(req, { contract_id: c.id }) }))
+    .find((x) => stintKey(x) === stintKey({ name: label, vehicle_no, from_date }));
+  if (dupStint) return ok(res, { stint: dupStint, already: true });
   const row = await models.gov_contract_vendors.create({
     tenant_id: req.tenantId, contract_id: c.id,
     vendor_id: vid, name: label,
@@ -1241,7 +1332,9 @@ async function loadSpine(req, contractId) {
     models.gov_payouts.findAll({ where: sc(req, { contract_id: contractId }), order: [["paid_on", "ASC"], ["id", "ASC"]], raw: true }),
   ]);
   const invById = new Map(invoices.map((i) => [i.id, i]));
-  const isOpenPayout = (p) => { const i = p.invoice_id != null ? invById.get(p.invoice_id) : null; return !i || !num(i.received); };
+  // QA-2026-11b: a cancelled invoice counts for nothing, exactly like the register and the
+  // dashboard (contractTotals). It stays listed on its cycle so the desk can see it.
+  const isOpenPayout = (p) => { const i = p.invoice_id != null ? invById.get(p.invoice_id) : null; return !i || !liveInv(i) || !num(i.received); };
   const invByCycle = {}; invoices.forEach((i) => { (invByCycle[i.cycle_id] = invByCycle[i.cycle_id] || []).push(i); });
   const payByCycle = {}; payouts.forEach((p) => { (payByCycle[p.cycle_id] = payByCycle[p.cycle_id] || []).push(p); });
   const rows = cycles
@@ -1252,8 +1345,8 @@ async function loadSpine(req, contractId) {
       const pays = payByCycle[cy.id] || [];
       const sum = (arr, f) => r2(arr.reduce((s, x) => s + f(x), 0));
       const paid = sum(pays, (p) => num(p.amount));
-      const received = sum(invs, (i) => num(i.received));
-      const live = invs.filter((i) => i.status !== "cancelled");
+      const live = invs.filter(liveInv);
+      const received = sum(live, (i) => num(i.received));
       const invoiceStatus = !invs.length ? null
         : live.length && live.every((i) => i.status === "received") ? "received"
         : live.some((i) => num(i.received) > 0) ? "part"
@@ -1266,9 +1359,9 @@ async function loadSpine(req, contractId) {
         invoices: invs,
         invoice_count: invs.length,
         invoice_status: invoiceStatus,
-        gross: sum(invs, (i) => num(i.gross)),
-        tds_in: sum(invs, (i) => num(i.it_tds) + num(i.gst_tds)),
-        net: sum(invs, (i) => num(i.net)),
+        gross: sum(live, (i) => num(i.gross)),
+        tds_in: sum(live, (i) => num(i.it_tds) + num(i.gst_tds)),
+        net: sum(live, (i) => num(i.net)),
         received,
         payouts: pays,
         paid,
@@ -1276,10 +1369,11 @@ async function loadSpine(req, contractId) {
         invested_open: sum(pays.filter(isOpenPayout), (p) => num(p.amount)),
       };
     });
+  const liveInvoices = invoices.filter(liveInv);
   const totals = {
-    billed: r2(invoices.reduce((s, i) => s + num(i.gross), 0)),
-    received: r2(invoices.reduce((s, i) => s + num(i.received), 0)),
-    tds_in: r2(invoices.reduce((s, i) => s + num(i.it_tds) + num(i.gst_tds), 0)),
+    billed: r2(liveInvoices.reduce((s, i) => s + num(i.gross), 0)),
+    received: r2(liveInvoices.reduce((s, i) => s + num(i.received), 0)),
+    tds_in: r2(liveInvoices.reduce((s, i) => s + num(i.it_tds) + num(i.gst_tds), 0)),
     paid: r2(payouts.reduce((s, p) => s + num(p.amount), 0)),
     tds_out: r2(payouts.reduce((s, p) => s + num(p.tds_amount), 0)),
   };
@@ -1298,7 +1392,7 @@ async function spineMoney(req, contractId) {
     driver_paid: sp.totals.paid, tds_driver: sp.totals.tds_out,
     penalties: r2(sp.payouts.filter((p) => p.pay_type === "penalty").reduce((s, p) => s + num(p.amount), 0)),
     extras: 0,
-    receipts_verified: sp.invoices.filter((i) => num(i.received) > 0 && i.received_on).length,
+    receipts_verified: sp.invoices.filter((i) => liveInv(i) && num(i.received) > 0 && i.received_on).length,
     payouts_verified: sp.payouts.filter((p) => p.utr).length,
     source: "money spine",
   };
@@ -1390,6 +1484,25 @@ router.post("/invoices/:id/payouts", async (req, res) => {
     } else if (!(gross > 0)) {
       warning = "This invoice has no gross amount yet, so the payout could not be checked against it.";
     }
+    // QA-2026-11b: the same payment typed twice. Same invoice, amount and date to the same
+    // party, or the same UTR with the same amount anywhere, is refused with the first one
+    // named. A real second transfer of the same amount goes through with allow_duplicate.
+    if (!isTrue(b.allow_duplicate)) {
+      const partyKey = alnum(b.party_name);
+      const sameDay = await models.gov_payouts.findAll({ where: sc(req, { invoice_id: inv.id, amount, paid_on: paidOn }), transaction: t, raw: true });
+      const twin = sameDay.find((p) => (driverId && p.driver_id === driverId) || (vendorId && p.vendor_id === vendorId) || alnum(p.party_name) === partyKey);
+      if (twin) {
+        throw httpError(409, `A payout of ${amount.toFixed(2)} to ${twin.party_name || "this party"} on ${paidOn} is already recorded on this invoice (payout #${twin.id}). Tick "separate payment of the same amount" if this is a second transfer.`);
+      }
+      const utrKey = alnum(b.utr);
+      if (utrKey.length >= 4) {
+        const sameUtr = (await models.gov_payouts.findAll({ where: sc(req, { amount, utr: { [Op.ne]: null } }), attributes: ["id", "utr", "contract_id", "party_name", "paid_on"], transaction: t, raw: true }))
+          .find((p) => alnum(p.utr) === utrKey);
+        if (sameUtr) {
+          throw httpError(409, `UTR ${sameUtr.utr} with the same amount is already recorded (payout #${sameUtr.id}, ${sameUtr.party_name || "no name"}, ${sameUtr.paid_on || "no date"}). Tick "separate payment of the same amount" if the bank reference really repeats.`);
+        }
+      }
+    }
     const row = await models.gov_payouts.create({
       tenant_id: req.tenantId, contract_id: inv.contract_id, cycle_id: inv.cycle_id, invoice_id: inv.id,
       driver_id: driverId, vendor_id: vendorId, party_name: blank(b.party_name) ? null : String(b.party_name).trim().slice(0, 160),
@@ -1401,6 +1514,19 @@ router.post("/invoices/:id/payouts", async (req, res) => {
   });
   return ok(res, { payout: out.row, ...(out.warning ? { warning: out.warning } : {}) });
 });
+
+/**
+ * QA-2026-11b: is this invoice number already on the contract? Compared with case, spaces and
+ * dashes ignored ("INV-2526/014" and "inv2526014" are one number). Returns the row that holds it.
+ */
+async function invoiceNoTaken(req, contractId, invoiceNo, exceptId, transaction) {
+  const key = alnum(invoiceNo);
+  if (!key) return null;
+  const rows = await models.gov_invoices.findAll({
+    where: sc(req, { contract_id: contractId, invoice_no: { [Op.ne]: null } }), attributes: ["id", "invoice_no", "invoice_date"], transaction, raw: true,
+  });
+  return rows.find((r) => r.id !== exceptId && alnum(r.invoice_no) === key) || null;
+}
 
 // Record the invoice receipt (money landed) or edit invoice fields.
 // QA-2026-11 T4.4-T4.8: received is 0..gross (more needs allow_over_receipt),
@@ -1417,10 +1543,8 @@ router.patch("/invoices/:id", async (req, res) => {
     if ("invoice_no" in b) {
       patch.invoice_no = blank(b.invoice_no) ? null : String(b.invoice_no).trim().slice(0, 60);
       if (patch.invoice_no) {
-        const dupe = await models.gov_invoices.findOne({
-          where: sc(req, { contract_id: inv.contract_id, invoice_no: patch.invoice_no, id: { [Op.ne]: inv.id } }), transaction: t,
-        });
-        if (dupe) throw httpError(400, `Invoice ${patch.invoice_no} is already booked on this contract.`);
+        const dupe = await invoiceNoTaken(req, inv.contract_id, patch.invoice_no, inv.id, t);
+        if (dupe) throw httpError(409, `Invoice ${dupe.invoice_no} is already booked on this contract (invoice #${dupe.id}, dated ${dupe.invoice_date || "no date"}).`);
       }
     }
     if ("invoice_date" in b) patch.invoice_date = dateIn(b.invoice_date, "Invoice date");
@@ -1452,6 +1576,11 @@ router.patch("/invoices/:id", async (req, res) => {
       throw httpError(400, `Received ${patch.received.toFixed(2)} is more than the invoice gross of ${gross.toFixed(2)}. Tick "over-receipt" if the department really paid more.`);
     }
     if (!Object.keys(patch).length) throw httpError(400, "Nothing to change.");
+    // QA-2026-11b: a cancelled invoice counts for nothing on any screen, so it cannot carry
+    // money received: clear the receipt first, then cancel
+    if (patch.status === "cancelled" && v("received") > 0) {
+      throw httpError(400, `This invoice has ${v("received").toFixed(2)} received on it. Set Received to 0 first, then cancel it.`);
+    }
     const moneyMoved = ["received", "gross", "it_tds", "gst_tds", "other_ded"].some((k) => k in patch);
     if (moneyMoved && !("status" in b) && !["cancelled", "pending"].includes(inv.status)) {
       const expected = r2(gross - v("it_tds") - v("gst_tds") - v("other_ded"));
@@ -1520,8 +1649,8 @@ router.post("/contracts/:id/invoice", async (req, res) => {
     // one desk at a time per contract: the cycle lookup and create cannot race
     await models.gov_contracts.findOne({ where: { id: c.id }, transaction: t, lock: t.LOCK.UPDATE });
     if (invoiceNo) {
-      const dupe = await models.gov_invoices.findOne({ where: sc(req, { contract_id: c.id, invoice_no: invoiceNo }), transaction: t });
-      if (dupe) throw httpError(400, `Invoice ${invoiceNo} is already booked on this contract.`);
+      const dupe = await invoiceNoTaken(req, c.id, invoiceNo, null, t);
+      if (dupe) throw httpError(409, `Invoice ${dupe.invoice_no} is already booked on this contract (invoice #${dupe.id}, dated ${dupe.invoice_date || "no date"}).`);
     }
     let cycle = label ? await models.gov_cycles.findOne({ where: sc(req, { contract_id: c.id, month_label: label }), order: [["id", "ASC"]], transaction: t }) : null;
     if (cycle) {
@@ -1775,10 +1904,16 @@ router.get("/reports/collections", async (req, res) => {
     const c = cmap[i.contract_id] || {};
     // QA-2026-11 T6.14: other deductions are settled, not owed, exactly like the
     // register and recon Outstanding (contractTotals), so the two figures agree
-    const pending = r2(Math.max(0, num(i.gross) - num(i.it_tds) - num(i.gst_tds) - num(i.other_ded) - num(i.received)));
+    const pending = liveInv(i) ? r2(Math.max(0, num(i.gross) - num(i.it_tds) - num(i.gst_tds) - num(i.other_ded) - num(i.received))) : 0;
     return [i.invoice_no || "", c.gemc || "", c.dept || "", i.invoice_date || "", num(i.gross), num(i.it_tds), num(i.gst_tds), num(i.net), num(i.received), i.received_on || "", pending, i.status || ""];
   });
-  const totals = { gross: r2(invs.reduce((s, i) => s + num(i.gross), 0)), received: r2(invs.reduce((s, i) => s + num(i.received), 0)), pending: r2(rows.reduce((s, r) => s + Number(r[10] || 0), 0)), count: rows.length };
+  // QA-2026-11b: a cancelled invoice is listed (with its status) but adds nothing to the totals,
+  // so Collections, the register, the dashboard and Cycles & money give one figure
+  const liveRows = invs.filter(liveInv);
+  const totals = {
+    gross: r2(liveRows.reduce((s, i) => s + num(i.gross), 0)), received: r2(liveRows.reduce((s, i) => s + num(i.received), 0)),
+    pending: r2(rows.reduce((s, r) => s + (r[11] === "cancelled" ? 0 : Number(r[10] || 0)), 0)), count: rows.length, cancelled: invs.length - liveRows.length,
+  };
   return deliver(req, res, "gov-collections.csv", headers, rows, totals);
 });
 
@@ -1813,7 +1948,7 @@ router.get("/reports/payouts", async (req, res) => {
 router.get("/reports/pnl", async (req, res) => {
   const seq = models.gov_invoices.sequelize;
   const t = req.tenantId;
-  const [inv] = await seq.query("SELECT contract_id, ROUND(SUM(gross),2) billed, ROUND(SUM(received),2) received, ROUND(SUM(COALESCE(it_tds,0)+COALESCE(gst_tds,0)),2) tds_in FROM gov_invoices WHERE tenant_id=:t GROUP BY contract_id", { replacements: { t } });
+  const [inv] = await seq.query("SELECT contract_id, ROUND(SUM(gross),2) billed, ROUND(SUM(received),2) received, ROUND(SUM(COALESCE(it_tds,0)+COALESCE(gst_tds,0)),2) tds_in FROM gov_invoices WHERE tenant_id=:t AND status <> 'cancelled' GROUP BY contract_id", { replacements: { t } });
   const [pay] = await seq.query("SELECT contract_id, ROUND(SUM(amount),2) paid, ROUND(SUM(COALESCE(tds_amount,0)),2) tds_out FROM gov_payouts WHERE tenant_id=:t GROUP BY contract_id", { replacements: { t } });
   const payBy = Object.fromEntries(pay.map((p) => [p.contract_id, p]));
   const cmap = await govContractMap(req);
@@ -1836,13 +1971,43 @@ router.get("/reports/exposure", async (req, res) => {
   const [rowsRaw] = await seq.query(
     `SELECT p.contract_id, ROUND(SUM(p.amount),2) invested, COUNT(*) tranches
      FROM gov_payouts p LEFT JOIN gov_invoices i ON i.id = p.invoice_id
-     WHERE p.tenant_id = :t AND (i.id IS NULL OR COALESCE(i.received,0) = 0)
+     WHERE p.tenant_id = :t AND (i.id IS NULL OR i.status = 'cancelled' OR COALESCE(i.received,0) = 0)
      GROUP BY p.contract_id ORDER BY invested DESC`, { replacements: { t: req.tenantId } });
   const cmap = await govContractMap(req);
   const headers = ["Contract", "Department", "Invested (not yet collected)", "Tranches"];
   const rows = rowsRaw.map((r) => { const c = cmap[r.contract_id] || {}; return [c.gemc || "", c.dept || "", num(r.invested), Number(r.tranches)]; });
   const totals = { invested: r2(rows.reduce((s, r) => s + Number(r[2]), 0)), count: rows.length };
   return deliver(req, res, "gov-exposure.csv", headers, rows, totals);
+});
+
+// QA-2026-11b: balances by department. This is the live table that used to sit on the page
+// titled "Payment sheet (archive)", where it did not belong: it is a report over the live
+// invoices, so it is a Reports tab. Same figures as the register and the dashboard.
+router.get("/reports/departments", async (req, res) => {
+  const [contracts, departments, bills] = await Promise.all([
+    models.gov_contracts.findAll({ where: sc(req, {}), raw: true }),
+    govDepartments(req),
+    models.gov_bills.findAll({ where: sc(req, {}), raw: true }),
+  ]);
+  const D = byId(departments);
+  const totals = await contractTotals(req, contracts.map((c) => c.id));
+  const groups = new Map();
+  for (const c of contracts) {
+    const key = c.customer_id && D[c.customer_id] ? c.customer_id : 0;
+    if (!groups.has(key)) groups.set(key, { name: key ? deptLabel(D[key]) : "No department on the contract", contracts: 0, billed: 0, received: 0, outstanding: 0, oldest: 0 });
+    const g = groups.get(key), t = totals.get(c.id);
+    g.contracts += 1;
+    g.billed += t ? t.billed : 0; g.received += t ? t.received : 0; g.outstanding += t ? t.outstanding : 0;
+    for (const b of bills) {
+      if (b.contract_id !== c.id || b.status === "Paid" || !b.period_to) continue;
+      g.oldest = Math.max(g.oldest, Math.max(0, -daysUntil(b.period_to)));
+    }
+  }
+  const headers = ["Department", "Contracts", "Billed", "Received", "Outstanding", "Collected %", "Oldest unpaid bill (days)"];
+  const rows = [...groups.values()].filter((g) => g.contracts).sort((a, b) => b.outstanding - a.outstanding)
+    .map((g) => [g.name, g.contracts, r2(g.billed), r2(g.received), r2(g.outstanding), g.billed ? Math.round(((g.billed - g.outstanding) / g.billed) * 100) : 0, g.oldest || ""]);
+  const tot = { billed: r2(rows.reduce((s, r) => s + r[2], 0)), received: r2(rows.reduce((s, r) => s + r[3], 0)), outstanding: r2(rows.reduce((s, r) => s + r[4], 0)), count: rows.length };
+  return deliver(req, res, "gov-departments.csv", headers, rows, tot);
 });
 
 // ================= CONTRACT REPORTS (one contract, any period) + vendor share links =================
@@ -1983,8 +2148,10 @@ router.get("/vendors", async (req, res) => {
     govDepartments(req),
   ]);
   const D = byId(departments);
+  // QA-2026-11b: cabs, not deployments (a cab on two contracts is one cab supplied)
+  const cabs = [...new Map(vehicles.map((x) => [x.vehicle_id, x])).values()];
   const rows = vendors.map((v) => {
-    const fleet = vehicles.filter((x) => x.vendor_id === v.id);
+    const fleet = cabs.filter((x) => x.vendor_id === v.id);
     const cons = contracts.filter((c) => c.vendor_id === v.id);
     const due = num(v.pending_due);
     return {
@@ -1998,10 +2165,10 @@ router.get("/vendors", async (req, res) => {
   return ok(res, {
     vendors: filtered,
     kpis: [
-      { label: "Active vendors", val: String(vendors.length), sub: `${vehicles.length} vehicles supplied`, accent: "#1d4ed8" },
+      { label: "Active vendors", val: String(vendors.length), sub: `${cabs.length} vehicles supplied`, accent: "#1d4ed8" },
       { label: "Monthly payout", val: vendors.reduce((s, v) => s + num(v.monthly_payout), 0), money: true, sub: "to vendors & drivers", accent: "#0891b2" },
       { label: "Vendor dues", val: vendors.reduce((s, v) => s + num(v.pending_due), 0), money: true, sub: `${rows.filter((r) => num(r.pending_due) > 0).length} vendors pending`, accent: "#b45309" },
-      { label: "Own vs hired", val: `${vehicles.filter((v) => v.ownership === "own").length} / ${vehicles.filter((v) => v.ownership !== "own").length}`, sub: "own vehicles vs on hire", accent: "#7c3aed" },
+      { label: "Own vs hired", val: `${cabs.filter((v) => v.ownership === "own").length} / ${cabs.filter((v) => v.ownership !== "own").length}`, sub: "own vehicles vs on hire", accent: "#7c3aed" },
     ],
   });
 });
@@ -2016,15 +2183,27 @@ router.get("/drivers", async (req, res) => {
     govDepartments(req),
   ]);
   const V = byId(vendors), VE = byId(vehicles), C = byId(contracts), D = byId(departments);
-  let rows = drivers.map((d) => {
+  // QA-2026-11b: one card per DRIVER. The list is built from enrolments (a driver on a
+  // contract), so a driver enrolled on two contracts, or twice on one, was shown twice and
+  // counted twice. The card is his current enrolment (a running contract first, else his
+  // latest); the others are counted on the card.
+  const liveIds = new Set(contracts.filter((c) => LIVE_CONTRACT.includes(c.status)).map((c) => c.id));
+  const byDriver = new Map();
+  for (const d of drivers) { if (!byDriver.has(d.driver_id)) byDriver.set(d.driver_id, []); byDriver.get(d.driver_id).push(d); }
+  const people = [...byDriver.values()].map((list) => {
+    const cur = list.slice().sort((a, b) => (liveIds.has(b.contract_id) ? 1 : 0) - (liveIds.has(a.contract_id) ? 1 : 0) || b.id - a.id)[0];
+    return { ...cur, enrolments: list.length, otherContracts: list.filter((x) => x.id !== cur.id).map((x) => (C[x.contract_id] ? `${C[x.contract_id].gemc_no} (${C[x.contract_id].status})` : null)).filter(Boolean) };
+  });
+  let rows = people.map((d) => {
     const docs = driverDocs(d);
     const veh = VE[d.vehicle_id];
-    const con = veh ? C[veh.contract_id] : null;
+    const con = C[d.contract_id] || (veh ? C[veh.contract_id] : null);
     return {
       ...d,
       vendor: V[d.vendor_id] ? V[d.vendor_id].name : "-",
       vehicle: veh ? veh.registration_number : "Unassigned",
       client: con && D[con.customer_id] ? D[con.customer_id].name : "-",
+      contractNo: con ? con.gemc_no : null,
       docs: docs.items,
       docsMissing: docs.missing,
       // the real gate: an incomplete mandatory pack blocks the driver
@@ -2035,13 +2214,14 @@ router.get("/drivers", async (req, res) => {
   const q = (req.query.q || "").toLowerCase();
   if (q) rows = rows.filter((r) => `${r.name} ${r.phone} ${r.vendor} ${r.vehicle} ${r.client}`.toLowerCase().includes(q));
   if (req.query.blocked === "0") rows = rows.filter((r) => r.computedStatus !== "Blocked");
-  const all = drivers.map((d) => driverDocs(d).complete);
-  const licSoon = drivers.filter((d) => { const x = daysUntil(d.licence_expiry); return x != null && x <= 90; });
+  const all = people.map((d) => driverDocs(d).complete);
+  const licSoon = people.filter((d) => { const x = daysUntil(d.licence_expiry); return x != null && x <= 90; });
   return ok(res, {
     drivers: rows,
-    total: drivers.length,
+    total: people.length,
+    contractOptions: contracts.filter((c) => LIVE_CONTRACT.includes(c.status) || c.status === "Pending Approval").map((c) => ({ id: c.id, gemc_no: c.gemc_no, label: `${c.gemc_no}${D[c.customer_id] ? " · " + D[c.customer_id].name : ""}` })),
     kpis: [
-      { label: "Drivers on roll", val: String(drivers.length), sub: `across ${vendors.length} vendors`, accent: "#1d4ed8" },
+      { label: "Drivers on roll", val: String(people.length), sub: `across ${new Set(people.map((d) => d.vendor_id).filter(Boolean)).size} vendors`, accent: "#1d4ed8" },
       { label: "Active for duty", val: String(all.filter(Boolean).length), sub: "document packs complete", accent: "#15803d" },
       { label: "Blocked", val: String(all.filter((x) => !x).length), sub: "mandatory document missing", accent: "#dc2626" },
       { label: "Licence expiring ≤ 90 days", val: String(licSoon.length), sub: licSoon.map((d) => d.name).join(" · ") || "none", accent: "#b45309" },
@@ -2060,6 +2240,11 @@ router.patch("/drivers/:id", async (req, res) => {
   const enrolFields = ["doc_agreement", "doc_police_verification", "doc_affidavit", "deployment_id", "vendor_id", "contract_id"];
   const patch = {};
   for (const k of enrolFields) if (k in b) patch[k] = b[k];
+  // QA-2026-11b: moving an enrolment may not land the driver on a contract twice
+  if ("contract_id" in patch && !blank(patch.contract_id) && Number(patch.contract_id) !== Number(e.contract_id)) {
+    const clash = await enrolmentClash(req, e.driver_id, Number(patch.contract_id), e.id, isTrue(b.allow_second_contract));
+    if (clash) return fail(res, clash.code, clash.message);
+  }
   if (Object.keys(patch).length) await e.update({ ...patch, updated_at: new Date() });
 
   // master-level fields go to the Driver Master, where every workspace sees them
@@ -2075,6 +2260,108 @@ router.patch("/drivers/:id", async (req, res) => {
   return ok(res, { driver: { ...hydrated, docs: driverDocs(hydrated).items } });
 });
 
+/**
+ * QA-2026-11b: may this driver be enrolled on this contract? Refused when he is already
+ * enrolled there (409, the enrolment named), and when he is on another live contract unless
+ * the desk allows it. Returns { code, message } or null.
+ */
+async function enrolmentClash(req, driverId, contractId, exceptId, allowSecond) {
+  const c = await models.gov_contracts.findOne({ where: sc(req, { id: contractId }), attributes: ["id", "gemc_no"] });
+  if (!c) return { code: 404, message: "Contract not found" };
+  const mine = (await models.gov_driver_enrolments.findAll({ where: sc(req, { driver_id: driverId }), raw: true })).filter((x) => x.id !== exceptId);
+  const same = mine.find((x) => x.contract_id === c.id);
+  if (same) return { code: 409, message: `This driver is already enrolled on ${c.gemc_no} (enrolment #${same.id}). Open that enrolment instead of adding another.` };
+  if (!allowSecond) {
+    const otherIds = [...new Set(mine.map((x) => x.contract_id).filter(Boolean))];
+    const live = otherIds.length ? await models.gov_contracts.findAll({ where: sc(req, { id: otherIds, status: LIVE_CONTRACT }), attributes: ["id", "gemc_no"], raw: true }) : [];
+    if (live.length) return { code: 409, message: `This driver is already on a running contract: ${live.map((x) => x.gemc_no).join(", ")}. Tick "also on another contract" if he really serves both.` };
+  }
+  return null;
+}
+
+// QA-2026-11b: enrol a driver from the Driver Master on a contract. Until now only the data
+// import could do this, so a driver added on this screen never appeared in the list.
+// Body: { driver_id | phone_number, contract_id, vendor_id?, deployment_id?, allow_second_contract? }
+router.post("/drivers", async (req, res) => {
+  if (!requireTenant(req, res)) return;
+  const b = req.body || {};
+  let d = null;
+  if (!blank(b.driver_id)) d = await models.drivers.findOne({ where: sc(req, { id: Number(b.driver_id) || 0 }) });
+  else if (phone10(b.phone_number)) {
+    const n = phone10(b.phone_number);
+    d = (await models.drivers.findAll({ where: sc(req, { phone_number: { [Op.like]: `%${n.slice(-4)}` } }), limit: 200 })).find((x) => phone10(x.phone_number) === n) || null;
+  }
+  if (!d) return fail(res, 404, "That driver is not in your Driver Master: add him there first.");
+  if (blank(b.contract_id)) return fail(res, 400, "Pick the contract to enrol the driver on.");
+  const clash = await enrolmentClash(req, d.id, Number(b.contract_id) || 0, null, isTrue(b.allow_second_contract));
+  if (clash) return fail(res, clash.code, clash.message);
+  let vendorId = d.vendor_id || null, deploymentId = null;
+  if (!blank(b.vendor_id)) {
+    const v = await models.vendors.findOne({ where: sc(req, { id: Number(b.vendor_id) || 0 }), attributes: ["id"] });
+    if (!v) return fail(res, 404, "Vendor not found in the master");
+    vendorId = v.id;
+  }
+  if (!blank(b.deployment_id)) {
+    const dep = await models.gov_vehicle_deployments.findOne({ where: sc(req, { id: Number(b.deployment_id) || 0, contract_id: Number(b.contract_id) }) });
+    if (!dep) return fail(res, 404, "That vehicle is not deployed on this contract.");
+    deploymentId = dep.id;
+  }
+  const row = await models.gov_driver_enrolments.create({
+    tenant_id: req.tenantId, driver_id: d.id, contract_id: Number(b.contract_id), vendor_id: vendorId, deployment_id: deploymentId,
+    enrolled_on: dateIn(b.enrolled_on, "Enrolled on") || todayIST(),
+  });
+  return ok(res, { enrolment: row, message: `${d.name} is enrolled on the contract.` });
+});
+
+// QA-2026-11b: put a cab from the Vehicle Master on a contract (a deployment). Until now only
+// the data import could do this. One cab is on a contract once; a cab already on another
+// running contract with overlapping dates is refused unless the desk allows it.
+// Body: { vehicle_id | registration_number, contract_id, km_limit?, deployed_from?, deployed_to?, driver_id?, allow_overlap? }
+router.post("/vehicles", async (req, res) => {
+  if (!requireTenant(req, res)) return;
+  const b = req.body || {};
+  let v = null;
+  if (!blank(b.vehicle_id)) v = await models.fleet_vehicles.findOne({ where: sc(req, { id: Number(b.vehicle_id) || 0 }) });
+  else if (alnum(b.registration_number).length >= 4) {
+    const plain = alnum(b.registration_number);
+    v = await models.fleet_vehicles.findOne({
+      where: sc(req, { [Op.and]: [sequelize.where(fn("REPLACE", fn("REPLACE", fn("UPPER", col("registration_number")), " ", ""), "-", ""), plain)] }),
+    });
+  }
+  if (!v) return fail(res, 404, "That vehicle is not in your Vehicle Master: add it there first.");
+  const c = await models.gov_contracts.findOne({ where: sc(req, { id: Number(b.contract_id) || 0 }) });
+  if (!c) return fail(res, 404, "Contract not found");
+  const from = dateIn(b.deployed_from, "Deployed from"), to = dateIn(b.deployed_to, "Deployed to");
+  if (from && to && to < from) return fail(res, 400, "The deployment cannot end before it starts.");
+  const km = numIn(b.km_limit);
+  if (km != null && !(Number.isInteger(km) && km >= 0)) return fail(res, 400, "KM limit must be a whole number of zero or more.");
+  const mine = await models.gov_vehicle_deployments.findAll({ where: sc(req, { vehicle_id: v.id }), raw: true });
+  const same = mine.find((d) => d.contract_id === c.id);
+  if (same) return fail(res, 409, `${v.registration_number} is already deployed on ${c.gemc_no} (deployment #${same.id}). Open it instead of deploying the cab again.`);
+  if (!isTrue(b.allow_overlap)) {
+    const others = mine.filter((d) => d.contract_id);
+    const live = others.length ? byId(await models.gov_contracts.findAll({ where: sc(req, { id: others.map((d) => d.contract_id), status: LIVE_CONTRACT }), attributes: ["id", "gemc_no"], raw: true })) : {};
+    const overlap = (d) => (d.deployed_from || "1900-01-01") <= (to || "9999-12-31") && (from || "1900-01-01") <= (d.deployed_to || "9999-12-31");
+    const clash = others.find((d) => live[d.contract_id] && overlap(d));
+    if (clash) {
+      return fail(res, 409, `${v.registration_number} is already on running contract ${live[clash.contract_id].gemc_no} (deployment #${clash.id}, ${clash.deployed_from || "no start date"} to ${clash.deployed_to || "open"}). End that deployment first, or tick "also on another contract" if the cab really serves both.`);
+    }
+  }
+  let driverId = null;
+  if (!blank(b.driver_id)) {
+    const d = await models.drivers.findOne({ where: sc(req, { id: Number(b.driver_id) || 0 }), attributes: ["id"] });
+    if (!d) return fail(res, 404, "That driver is not in your driver master.");
+    driverId = d.id;
+  }
+  const row = await models.gov_vehicle_deployments.create({
+    tenant_id: req.tenantId, vehicle_id: v.id, contract_id: c.id, km_limit: km == null ? (c.km_included || null) : km,
+    driver_id: driverId, deployed_from: from || todayIST(), deployed_to: to,
+    // the driver's own logbook link, the same shape the import gives every deployed cab
+    log_token: "LG" + crypto.randomBytes(8).toString("hex").toUpperCase().slice(0, 12),
+  });
+  return ok(res, { deployment: row, message: `${v.registration_number} is deployed on ${c.gemc_no}.` });
+});
+
 // ---------------- vehicles ----------------
 router.get("/vehicles", async (req, res) => {
   const [vehicles, vendors, contracts, departments, drivers] = await Promise.all([
@@ -2085,7 +2372,22 @@ router.get("/vehicles", async (req, res) => {
     govDrivers(req),
   ]);
   const V = byId(vendors), C = byId(contracts), D = byId(departments);
-  let rows = vehicles.map((v) => {
+  // QA-2026-11b: one card per CAB. The list is built from deployments (a cab on a contract),
+  // so a cab that served three contracts was shown three times and counted three times. The
+  // card is the cab's current deployment (a running contract first, else its latest); its
+  // other contracts are named on the card.
+  const liveIds = new Set(contracts.filter((c) => LIVE_CONTRACT.includes(c.status)).map((c) => c.id));
+  const byCab = new Map();
+  for (const v of vehicles) { if (!byCab.has(v.vehicle_id)) byCab.set(v.vehicle_id, []); byCab.get(v.vehicle_id).push(v); }
+  const cabs = [...byCab.values()].map((list) => {
+    const cur = list.slice().sort((a, b) => (liveIds.has(b.contract_id) ? 1 : 0) - (liveIds.has(a.contract_id) ? 1 : 0) || b.id - a.id)[0];
+    return {
+      ...cur, deployments: list.length, onLiveContract: liveIds.has(cur.contract_id),
+      trips_count: list.reduce((s, x) => s + (x.trips_count || 0), 0),
+      otherContracts: list.filter((x) => x.id !== cur.id).map((x) => (C[x.contract_id] ? `${C[x.contract_id].gemc_no} (${C[x.contract_id].status})` : null)).filter(Boolean),
+    };
+  });
+  let rows = cabs.map((v) => {
     const comp = vehicleCompliance(v);
     const con = C[v.contract_id];
     const drv = drivers.find((d) => d.vehicle_id === v.id);
@@ -2106,13 +2408,15 @@ router.get("/vehicles", async (req, res) => {
   if (req.query.city && req.query.city !== "All") rows = rows.filter((r) => r.city === req.query.city);
   const q = (req.query.q || "").toLowerCase();
   if (q) rows = rows.filter((r) => `${r.registration_number} ${r.brand_model} ${r.vendor} ${r.client}`.toLowerCase().includes(q));
-  const cities = [...new Set(vehicles.map((v) => (C[v.contract_id] ? C[v.contract_id].city : null)).filter(Boolean))];
+  const cities = [...new Set(cabs.map((v) => (C[v.contract_id] ? C[v.contract_id].city : null)).filter(Boolean))];
   return ok(res, {
     vehicles: rows,
-    total: vehicles.length,
+    total: cabs.length,
     cities,
+    // for the "deploy on a contract" picker: the contracts still being served
+    contractOptions: contracts.filter((c) => LIVE_CONTRACT.includes(c.status) || c.status === "Pending Approval").map((c) => ({ id: c.id, gemc_no: c.gemc_no, label: `${c.gemc_no}${D[c.customer_id] ? " · " + D[c.customer_id].name : ""}` })),
     kpis: [
-      { label: "Total cabs", val: String(vehicles.length), sub: "all registered cabs", accent: "#1d4ed8", status: "All Vehicles" },
+      { label: "Total cabs", val: String(cabs.length), sub: `${cabs.filter((v) => v.onLiveContract).length} on running contracts`, accent: "#1d4ed8", status: "All Vehicles" },
       { label: "Available", val: String(counts["Available"]), sub: "ready to assign", accent: "#15803d", status: "Available" },
       { label: "On trip", val: String(counts["On Trip"]), sub: "currently active", accent: "#0891b2", status: "On Trip" },
       { label: "Under maintenance", val: String(counts["Under Maintenance"]), sub: "non-compliant / service bay", accent: "#dc2626", status: "Under Maintenance" },
@@ -2524,10 +2828,12 @@ router.get("/bills", async (req, res) => {
     bills: rows,
     contracts: contracts.map((c) => ({ id: c.id, gemc_no: c.gemc_no, monthly_rate: num(c.monthly_rate) })),
     kpis: [
-      { label: "Bills this cycle", val: String(rows.length), sub: "on contract billing cycles", accent: "#1d4ed8" },
+      // QA-2026-11b: these tiles count BILL PACKS (paperwork). The money lives on the invoices,
+      // so the labels no longer read like a second "billed" and "received".
+      { label: "Bills on file", val: String(rows.length), sub: "submission packs, all periods", accent: "#1d4ed8" },
       { label: "With the department", val: withDept.reduce((s, r) => s + num(r.amount), 0), money: true, sub: `${withDept.length} submitted / in query`, accent: "#0891b2" },
       { label: "Queries open", val: String(rows.filter((r) => r.status === "Query raised").length), sub: "waiting on our answer", accent: "#b45309" },
-      { label: "Paid to us", val: rows.filter((r) => r.status === "Paid").reduce((s, r) => s + (num(r.paid_amount) || num(r.amount)), 0), money: true, sub: `${rows.filter((r) => r.status === "Paid" && r.utr).length} with UTR on file`, accent: "#15803d" },
+      { label: "Bills marked paid", val: rows.filter((r) => r.status === "Paid").reduce((s, r) => s + (num(r.paid_amount) || num(r.amount)), 0), money: true, sub: `${rows.filter((r) => r.status === "Paid" && r.utr).length} with UTR · record the receipt on the invoice too`, accent: "#15803d" },
     ],
   });
 });
@@ -2554,6 +2860,16 @@ router.post("/bills", async (req, res) => {
   const gstIn = numIn(gst_pct);
   if (gstIn != null && (Number.isNaN(gstIn) || gstIn < 0 || gstIn > 28)) return fail(res, 400, "GST % must be a number from 0 to 28.");
   const amountIn = moneyIn(amount, "Bill amount");
+  // QA-2026-11b: one bill number, one bill; and one bill per contract and period unless the
+  // desk says it is a second (supplementary) bill for that period
+  const billKey = alnum(bill_no);
+  const onFile = await models.gov_bills.findAll({ where: sc(req, {}), attributes: ["id", "bill_no", "contract_id", "period_from", "period_to", "status"], raw: true });
+  const sameNo = onFile.find((x) => alnum(x.bill_no) === billKey);
+  if (sameNo) return fail(res, 409, `Bill ${sameNo.bill_no} is already on file (bill #${sameNo.id}, ${sameNo.status}). Open it instead of creating it again.`);
+  const samePeriod = onFile.find((x) => x.contract_id === c.id && String(x.period_from) === String(period_from) && String(x.period_to) === String(period_to));
+  if (samePeriod && !isTrue((req.body || {}).allow_second)) {
+    return fail(res, 409, `${c.gemc_no} already has bill ${samePeriod.bill_no} for ${period_from} to ${period_to} (bill #${samePeriod.id}). Tick "second bill for this period" if this is a supplementary bill.`);
+  }
   let zid = null;
   if (zoho_invoice_id) {
     const z = await models.zoho_invoices.findOne({ where: sc(req, { id: zoho_invoice_id }) });
@@ -2562,7 +2878,7 @@ router.post("/bills", async (req, res) => {
   }
   const b = await models.gov_bills.create({
     tenant_id: req.tenantId,
-    contract_id: c.id, bill_no,
+    contract_id: c.id, bill_no: String(bill_no).trim().slice(0, 48),
     zoho_invoice_id: zid,
     period_from, period_to,
     billing_month: (billing_month || "").trim() || monthLabel(period_to),
@@ -2696,8 +3012,30 @@ router.get("/recon", async (req, res) => {
   const billed = rows.reduce((s, r) => s + r.billed, 0);
   const received = rows.reduce((s, r) => s + r.received, 0);
   const overdue = rows.filter((r) => r.status === "Overdue").reduce((s, r) => s + r.balance, 0);
+  // QA-2026-11b: the archived payment sheet itself, by contract, so the page titled
+  // "Payment sheet (archive)" shows the archive. `recon` and `kpis` (live figures by
+  // department) stay in the answer for older callers; the screen shows them under Reports.
+  const [sheet] = await sequelize.query(
+    `SELECT l.contract_id, c.gemc_no, COUNT(*) AS n_lines, COUNT(DISTINCT IFNULL(l.source_sheet, '')) AS tabs,
+            ROUND(SUM(IFNULL(l.invoice_amount, 0)), 2) AS invoiced, ROUND(SUM(IFNULL(l.payment_received, 0)), 2) AS received,
+            ROUND(SUM(IFNULL(l.driver_payment, 0)), 2) AS paid, SUM(l.source_file = 'manual') AS typed_here
+       FROM gov_payment_lines l LEFT JOIN gov_contracts c ON c.id = l.contract_id
+      WHERE 1=1${req.tenantId == null ? "" : " AND l.tenant_id = :tid"}
+      GROUP BY l.contract_id, c.gemc_no ORDER BY invoiced DESC`, { replacements: { tid: req.tenantId } });
+  const cMap = byId(contracts);
+  const archive = sheet.map((r) => ({
+    contract_id: r.contract_id, gemc_no: r.gemc_no || "(no contract)", department: r.contract_id && cMap[r.contract_id] ? deptLabel(D[cMap[r.contract_id].customer_id]) : "-",
+    lines: Number(r.n_lines), tabs: Number(r.tabs), invoiced: num(r.invoiced), received: num(r.received), paid: num(r.paid), typed_here: Number(r.typed_here) || 0,
+  }));
+  const archiveKpis = [
+    { label: "Sheet lines", val: String(archive.reduce((s, r) => s + r.lines, 0)), sub: `${archive.length} contracts in the old sheet`, accent: "#64748b" },
+    { label: "Invoiced in the sheet", val: archive.reduce((s, r) => s + r.invoiced, 0), money: true, sub: "frozen copy, not a live total", accent: "#64748b" },
+    { label: "Received in the sheet", val: archive.reduce((s, r) => s + r.received, 0), money: true, sub: "frozen copy, not a live total", accent: "#64748b" },
+    { label: "Paid out in the sheet", val: archive.reduce((s, r) => s + r.paid, 0), money: true, sub: `${archive.filter((r) => r.tabs > 1).length} contract(s) were in two tabs of the sheet`, accent: "#64748b" },
+  ];
   return ok(res, {
     recon: rows,
+    archive, archiveKpis,
     kpis: [
       { label: "Billed to date", val: billed, money: true, sub: "all contracts", accent: "#1d4ed8" },
       { label: "Received", val: received, money: true, sub: billed ? `${Math.round((received / billed) * 100)}% collected` : "-", accent: "#15803d" },
@@ -2733,6 +3071,20 @@ function bgValues(body) {
   return v;
 }
 
+/**
+ * QA-2026-11b: is this BG or FDR number already lodged? Compared with case, spaces and
+ * dashes ignored, across the whole register. Returns the sentence to show, or null.
+ */
+async function bgNumberTaken(req, v, exceptId) {
+  const keys = [v.bg_no, v.fdr_no].map(alnum).filter((k) => k.length >= 2);
+  if (!keys.length) return null;
+  const rows = await models.gov_bank_guarantees.findAll({ where: sc(req, {}), attributes: ["id", "bg_no", "fdr_no", "contract_id", "bank"], raw: true });
+  const twin = rows.find((r) => r.id !== exceptId && [r.bg_no, r.fdr_no].map(alnum).some((k) => k && keys.includes(k)));
+  if (!twin) return null;
+  const con = twin.contract_id ? await models.gov_contracts.findOne({ where: sc(req, { id: twin.contract_id }), attributes: ["gemc_no"] }) : null;
+  return `${twin.bg_no || twin.fdr_no} is already in the register (record #${twin.id}${con ? ", contract " + con.gemc_no : ""}${twin.bank ? ", " + twin.bank : ""}). Open that record instead of lodging it again.`;
+}
+
 router.post("/contracts/:id/bg", async (req, res) => {
   if (!requireTenant(req, res)) return;
   const c = await models.gov_contracts.findOne({ where: sc(req, { id: req.params.id }) });
@@ -2743,6 +3095,9 @@ router.post("/contracts/:id/bg", async (req, res) => {
   if (v.expiry_date && v.issued_date && String(v.expiry_date) < String(v.issued_date)) {
     return fail(res, 400, "The security cannot expire before it was issued.");
   }
+  // QA-2026-11b: one guarantee, one row
+  const bgTwin = await bgNumberTaken(req, v, null);
+  if (bgTwin) return fail(res, 409, bgTwin);
   // percentage of contract is DERIVED, never typed: it is the check the
   // department itself applies (usually 3%). Where the contract carries no
   // value the percentage is meaningless, and the column cannot be null, so it
@@ -2769,6 +3124,10 @@ router.patch("/contracts/:id/bg/:bgId", async (req, res) => {
   });
   if (!row) return fail(res, 404, "Security record not found on this contract");
   const v = bgValues(req.body);
+  if ("bg_no" in v || "fdr_no" in v) {
+    const bgTwin = await bgNumberTaken(req, v, row.id);
+    if (bgTwin) return fail(res, 409, bgTwin);
+  }
   if ("amount" in v) {
     const c = await models.gov_contracts.findOne({ where: sc(req, { id: req.params.id }) });
     v.pct_of_contract = pctOfContract(v.amount, c);
@@ -2865,8 +3224,10 @@ router.get("/onboarding", async (req, res) => {
     models.gov_contracts.count({ where: sc(req, {}) }).catch(() => 0),
     models.gov_vehicle_deployments.count({ where: sc(req, {}) }).catch(() => 0),
     models.gov_driver_enrolments.count({ where: sc(req, {}) }).catch(() => 0),
-    // a bill is a legacy gov_bills row OR a money-spine invoice (gov_invoices), so Pulpit's hundreds of invoices count
-    Promise.all([models.gov_bills.count({ where: sc(req, {}) }).catch(() => 0), models.gov_invoices.count({ where: sc(req, {}) }).catch(() => 0)]).then(([a, b]) => a + b),
+    // QA-2026-11b: the step is done by an invoice OR a bill pack, but the two are the same
+    // billing seen twice (money and paperwork), so they are not added together: invoices
+    // are the count, bill packs only when there is no invoice yet
+    Promise.all([models.gov_bills.count({ where: sc(req, {}) }).catch(() => 0), models.gov_invoices.count({ where: sc(req, {}) }).catch(() => 0)]).then(([a, b]) => b || a),
     models.gov_bank_guarantees.count({ where: sc(req, {}) }).catch(() => 0),
   ]);
   const companyDone = !!(t?.legal_name && t?.address_line1 && t?.state && t?.gstin);
@@ -2886,7 +3247,7 @@ router.get("/onboarding", async (req, res) => {
     { key: "drivers", label: "Enrol drivers", done: drivers > 0, link: "/gov/drivers", count: drivers,
       detail: drivers > 0 ? `${drivers} driver(s) enrolled` : "Enrol drivers with the four mandatory documents; Active/Blocked is derived." },
     { key: "first_bill", label: "Raise a bill", done: bills > 0, link: "/gov/billing", count: bills,
-      detail: bills > 0 ? `${bills} bill(s) raised` : "Bill a contract from the logbook; submits once the supporting pack is complete." },
+      detail: bills > 0 ? `${bills} invoice(s) raised` : "Raise the first invoice on a contract; the bill pack tracks its submission." },
     { key: "bank_guarantee", label: "Bank guarantee / FD", done: bgs > 0, link: "/gov/bg", count: bgs,
       detail: bgs > 0 ? `${bgs} security instrument(s)` : "Record the EMD / performance BG or FD; expiry status is tracked for you." },
   ];

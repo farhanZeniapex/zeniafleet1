@@ -183,11 +183,15 @@ function makeTable(cols, rows, extra = {}) {
 /** Everything one contract's reports read, loaded once per request. */
 async function load(contract, { zoho = false, stints = false, masters = false } = {}) {
   const where = { tenant_id: contract.tenant_id, contract_id: contract.id };
-  const [cycles, invoices, payouts] = await Promise.all([
+  const [cycles, allInvoices, payouts] = await Promise.all([
     models.gov_cycles.findAll({ where, raw: true, order: [["id", "ASC"]] }),
     models.gov_invoices.findAll({ where, raw: true, order: [["id", "ASC"]] }),
     models.gov_payouts.findAll({ where, raw: true, order: [["id", "ASC"]] }),
   ]);
+  // QA-2026-11b: a cancelled invoice is void. The register, the dashboard and Cycles & money
+  // leave it out, so every contract report does too: one figure on every screen. A payout
+  // drawn against a cancelled invoice still shows, as money paid with no invoice behind it.
+  const invoices = allInvoices.filter((i) => i.status !== "cancelled");
   const cyById = new Map(cycles.map((c) => [c.id, c]));
   const invById = new Map(invoices.map((i) => [i.id, i]));
   const invByCycle = new Map();

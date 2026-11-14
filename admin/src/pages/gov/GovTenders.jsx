@@ -65,6 +65,7 @@ export default function GovTenders() {
       <GovHead
         crumb="Government Contracts › Tender Pipeline"
         title="Tender Pipeline"
+        hint="every bid you are chasing, from found to won or lost. A won bid becomes a contract with one click, so the contract is never typed a second time."
         sub="GeM bids · Found → Under Preparation → Submitted → Won / Lost / Dropped"
         actions={<button className="btn" onClick={() => setOpen(true)}>+ Log new bid</button>}
       />

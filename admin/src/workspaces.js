@@ -109,24 +109,32 @@ export const WORKSPACES = {
     label: "Government Contracts",
     sub: "GeM · Tenders · BG",
     icon: "wsGov",
+    // QA-2026-11b: four plain groups, one job per item. Money has ONE home: an invoice and its
+    // receipt are recorded on the contract (Cycles & money) or raised in Invoices; "Bill
+    // submission" tracks the paperwork of a bill, not money; Reports reads the live money;
+    // the last group is reference only (the old payment sheet and the Zoho mirror).
     nav: [
-      { group: "Operations", icon: "dash", items: [
+      { group: "Contracts", icon: "dash", items: [
         { label: "Dashboard", to: "/gov", key: "gov.dashboard", real: true },
-        { label: "Tender Pipeline", to: "/gov/tenders", key: "gov.tenders", real: true },
-        { label: "Contract Management", to: "/gov/contracts", key: "gov.contracts", real: true },
-        { label: "Clients & Departments", to: "/gov/departments", key: "gov.departments", real: true },
+        { label: "Tenders", to: "/gov/tenders", key: "gov.tenders", real: true },
+        { label: "Contracts", to: "/gov/contracts", key: "gov.contracts", real: true },
+        { label: "Departments", to: "/gov/departments", key: "gov.departments", real: true },
       ] },
-      { group: "Fleet & Vendors", icon: "store", items: [
-        { label: "Vendor Management", to: "/gov/vendors", key: "gov.vendors", real: true },
-        { label: "Driver Management", to: "/gov/drivers", key: "gov.drivers", real: true },
-        { label: "Vehicle Management", to: "/gov/vehicles", key: "gov.vehicles", real: true },
-        { label: "Digital Logbook", to: "/gov/logbook", key: "gov.logbook", real: true },
+      { group: "Fleet and people", icon: "store", items: [
+        { label: "Vendors", to: "/gov/vendors", key: "gov.vendors", real: true },
+        { label: "Drivers", to: "/gov/drivers", key: "gov.drivers", real: true },
+        { label: "Vehicles", to: "/gov/vehicles", key: "gov.vehicles", real: true },
+        { label: "Logbook", to: "/gov/logbook", key: "gov.logbook", real: true },
       ] },
-      { group: "Finance", icon: "invoice", items: [
+      { group: "Money", icon: "invoice", items: [
         { label: "Invoices", to: "/invoices?segment=government", key: "gov.billing", real: true },
-        { label: "Billing & Invoicing", to: "/gov/billing", key: "gov.billing", real: true },
+        { label: "Bill submission", to: "/gov/billing", key: "gov.billing", real: true },
         { label: "Reports", to: "/gov/reports", key: "gov.recon", real: true },
-        { label: "Bank Guarantee / FD", to: "/gov/bg", key: "gov.bg", real: true },
+        { label: "Bank guarantees", to: "/gov/bg", key: "gov.bg", real: true },
+      ] },
+      { group: "Archive (read only)", icon: "receipt", items: [
+        { label: "Old payment sheet", to: "/gov/recon", key: "gov.recon", real: true },
+        { label: "Zoho invoice mirror", to: "/gov/customers", key: "gov.billing", real: true },
       ] },
     ],
   },

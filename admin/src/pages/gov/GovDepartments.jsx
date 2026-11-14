@@ -11,8 +11,9 @@ export default function GovDepartments() {
   return (
     <div className="gov">
       <GovHead
-        crumb="Government Contracts › Clients & Departments"
-        title="Clients & Departments"
+        crumb="Government Contracts › Departments"
+        title="Departments"
+        hint="the government offices you bill, one row per office. Add or correct a department in the Customer Master; Outstanding here is the same figure as Reports."
         sub="Invoice name, GSTIN and the officer who signs the digital logbook"
         actions={<MasterLink to="/core/customers">Customer Master</MasterLink>}
       />

@@ -91,11 +91,13 @@ chmod 600 "$ENV"
 log "Syncing API source ($SHA)"
 PKG_CHANGED=0
 cmp -s "$WS/api/package.json" "$APP/package.json" || PKG_CHANGED=1
+[ -f "$WS/api/package-lock.json" ] && { cmp -s "$WS/api/package-lock.json" "$APP/package-lock.json" 2>/dev/null || PKG_CHANGED=1; }
+[ -d "$APP/node_modules" ] || PKG_CHANGED=1
 rsync -a --delete "$WS/api/src/" "$APP/src/"
 cp "$WS/api/package.json" "$APP/package.json"
 [ -f "$WS/api/package-lock.json" ] && cp "$WS/api/package-lock.json" "$APP/package-lock.json"
 if [ "$PKG_CHANGED" = 1 ]; then
-  npm install --omit=dev --no-audit --no-fund || rollback "npm install failed"
+  if [ -f package-lock.json ]; then npm ci --omit=dev --no-audit --no-fund || rollback "npm ci failed"; else npm install --omit=dev --no-audit --no-fund || rollback "npm install failed"; fi
 fi
 for f in src/routes/*.js src/services/notify/index.js src/lib/*.js; do
   node -e "require('./$f')" >/dev/null 2>&1 || rollback "$f does not load"

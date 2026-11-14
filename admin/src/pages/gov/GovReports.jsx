@@ -8,8 +8,10 @@ const TABS = [
   { key: "payouts", label: "Payouts", dated: true },
   { key: "pnl", label: "Contract P&L", dated: false },
   { key: "exposure", label: "Investment exposure", dated: false },
+  // QA-2026-11b: the by-department balances, moved here from the page that is now the archive
+  { key: "departments", label: "By department", dated: false },
 ];
-const isMoney = (h) => /gross|tds|net|received|pending|amount|paid|margin|billed|invested/i.test(h || "");
+const isMoney = (h) => /gross|tds|net|received|pending|amount|paid out|margin|billed|invested|outstanding/i.test(h || "") && !/%|days/i.test(h || "");
 
 export default function GovReports() {
   const [tab, setTab] = useState("collections");
@@ -46,7 +48,9 @@ export default function GovReports() {
 
   return (
     <div className="gov">
-      <GovHead crumb="Government Contracts › Reports" title="Reports" sub="collections · payouts · contract P&L · investment exposure" />
+      <GovHead crumb="Government Contracts › Reports" title="Reports"
+        hint="the totals across all contracts, read only. Every figure is added up from the invoices, receipts and payouts recorded on the contracts, so it always matches the contract pages and the dashboard."
+        sub="collections · payouts · contract P&L · investment exposure · by department" />
 
       <Tabs items={TABS.map((t) => ({ label: t.label }))} value={meta.label} onPick={(label) => setTab(TABS.find((t) => t.label === label).key)} />
 
@@ -83,5 +87,6 @@ function Totals({ tab, t }) {
   if (tab === "payouts") return <><Chip label="Paid" v={inr(t.amount)} /><Chip label="TDS" v={inr(t.tds)} /><Chip label="Rows" v={t.count || 0} /></>;
   if (tab === "pnl") return <><Chip label="Billed" v={inr(t.billed)} /><Chip label="Received" v={inr(t.received)} /><Chip label="Margin" v={inr(t.margin)} /></>;
   if (tab === "exposure") return <Chip label="Invested, not collected" v={inr(t.invested)} />;
+  if (tab === "departments") return <><Chip label="Billed" v={inr(t.billed)} /><Chip label="Received" v={inr(t.received)} /><Chip label="Outstanding" v={inr(t.outstanding)} /></>;
   return null;
 }

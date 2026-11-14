@@ -10,7 +10,7 @@ export default function GovDashboard() {
   if (loading) return <div className="empty">Loading Government Contracts…</div>;
   if (error) return <div className="error-note">{error}</div>;
 
-  const { kpis, alerts, byStatus, bars, billed, received, moneyFlow = [], pendingInvoices = [] } = data;
+  const { kpis, alerts, byStatus, bars, billed, received, moneyFlow = [], pendingInvoices = [], zohoPending = null } = data;
   const maxBar = Math.max(1, ...bars.items.map((b) => b.v));
   const maxFlow = Math.max(1, ...moneyFlow.map((m) => Math.max(m.received, m.invested)));
 
@@ -19,7 +19,8 @@ export default function GovDashboard() {
       <GovHead
         crumb="Government Contracts › Overview"
         title="Government Contracts"
-        sub={`GeM tender-to-payment · ${inrShort(billed)} billed · ${inrShort(received)} received: every figure computed from contract rows`}
+        hint="the day's picture across all government contracts. Every money figure here is read from the invoices and payouts recorded on the contracts (Cycles & money). Nothing is typed on this screen."
+        sub={`GeM tender-to-payment · ${inrShort(billed)} billed · ${inrShort(received)} received`}
       />
 
       <GovKpis items={kpis} />
@@ -38,7 +39,7 @@ export default function GovDashboard() {
           </div>
         </GovCard>
 
-        <GovCard title="Money flow: received vs paid to vendors" sub="Last 12 months from the payment ledger · dark = received from departments, grey = invested with vendors">
+        <GovCard title="Money flow: received vs paid to vendors" sub="Last 12 months, from the receipts and payouts recorded on the contracts · dark = received from departments, grey = paid to vendors">
           <div style={{ padding: "6px 18px 16px" }}>
             <svg viewBox={`0 0 ${moneyFlow.length * 56} 190`} style={{ width: "100%", height: "auto" }} role="img"
               aria-label="Monthly received versus invested amounts">
@@ -52,7 +53,7 @@ export default function GovDashboard() {
                       <title>{`${m.label}: received ${inrShort(m.received)}`}</title>
                     </rect>
                     <rect x="29" y={150 - ih} width="17" height={ih} rx="4" fill="var(--line-strong)">
-                      <title>{`${m.label}: invested ${inrShort(m.invested)}`}</title>
+                      <title>{`${m.label}: paid to vendors ${inrShort(m.invested)}`}</title>
                     </rect>
                     <text x="27" y="168" textAnchor="middle" style={{ font: "700 10px sans-serif", fill: "var(--text-3)" }}>{m.label}</text>
                     {(m.received > 0) && rh > 18 && (
@@ -68,7 +69,9 @@ export default function GovDashboard() {
       </div>
 
       <div className="ggrid-2">
-        <GovCard title="Invoices pending to receive" sub="Unpaid balances in the accounting book: oldest first · tap a row to open Customers & Invoices">
+        {/* QA-2026-11b: this list is the Zoho mirror, labelled as such. The live receivable is the
+            Outstanding tile above; the Zoho figure is shown here, with its list, not as a second tile. */}
+        <GovCard title="Unpaid in the Zoho book (mirror, for cross-checking)" sub={`${zohoPending ? `${inrShort(zohoPending.total)} on ${zohoPending.count} invoices in Zoho · ` : ""}the live figure is Outstanding above · oldest first · tap a row to open the Zoho mirror`}>
           <GovTable
             cols={["Invoice", "Department", "Age", { label: "Pending", num: true }]}
             rows={pendingInvoices.map((z) => ({
@@ -80,13 +83,13 @@ export default function GovDashboard() {
               ],
             }))}
             onRow={() => nav("/gov/customers")}
-            empty="Nothing pending: every government invoice is settled."
+            empty="Nothing unpaid in the Zoho book."
           />
         </GovCard>
       </div>
 
       <div className="ggrid-2">
-        <GovCard title={bars.title} sub="Sum of monthly rate across running contracts">
+        <GovCard title={bars.title} sub="What the running contracts bill per month at their agreed rate (an estimate, not invoices)">
           <div className="gbars">
             {bars.items.map((b) => (
               <div key={b.name} className="gbar">
@@ -97,7 +100,7 @@ export default function GovDashboard() {
           </div>
         </GovCard>
 
-        <GovCard title="Bills by status" sub="This billing period">
+        <GovCard title="Bill submission by status" sub="Paperwork tracking of every bill pack · the money is in Outstanding above">
           <GovTable
             cols={["Status", { label: "Bills", num: true }, { label: "Value", num: true }]}
             rows={byStatus.map((r) => ({ cells: [<Pill>{r.status}</Pill>, r.count, inrShort(r.value)] }))}

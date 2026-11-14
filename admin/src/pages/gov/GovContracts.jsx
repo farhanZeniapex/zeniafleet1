@@ -32,6 +32,7 @@ function ContractList() {
       <GovHead
         crumb="Government Contracts › Contract Management"
         title="Contract Management"
+        hint="the register of every government contract. Open one to see and record everything about it: its money (Cycles & money), terms, fleet, vendors, documents and security."
         sub="GeM contract register: keyed by GEMC number · the billing cycle drives the billing engine"
         actions={<button className="btn" onClick={() => setAdding(true)}>+ New contract</button>}
       />
@@ -88,6 +89,7 @@ function NewContract({ departments, vendors, onDone, onClose }) {
     gemc_no: "", department_search: "", department_name: "", city: "",
     vehicle_spec: "", km_included: "", monthly_rate: "", billing_cycle: "",
     cycle_day: "", start_date: "", end_date: "", vendor_id: "", vendor_name: "", status: "Running",
+    allow_similar_department: false, // QA-2026-11b: only after the API has named a near-identical department
   });
   const [newDept, setNewDept] = useState(false); // the small +Add flips search ↔ new-name
   const [busy, setBusy] = useState(false);
@@ -169,6 +171,12 @@ function NewContract({ departments, vendors, onDone, onClose }) {
           <label>End<input className="input" type="date" value={v.end_date} onChange={set("end_date")} /></label>
         </div>
         {err && <div className="error-note" style={{ marginTop: 8 }}>{err}</div>}
+        {/* QA-2026-11b: shown once the API has named a department with nearly the same name */}
+        {(/nearly the same name/i.test(err) || v.allow_similar_department) && (
+          <label className="gmuted" style={{ fontSize: 12, display: "block", marginTop: 6 }}>
+            <input type="checkbox" checked={v.allow_similar_department} onChange={(e) => setV({ ...v, allow_similar_department: e.target.checked })} /> add as a separate department (it is a different office)
+          </label>
+        )}
         <div className="gmodal__foot">
           <button className="btn ghost" onClick={onClose}>Cancel</button>
           <button className="btn" disabled={busy || !v.gemc_no.trim()} onClick={save}>
@@ -198,6 +206,7 @@ function ContractDetail({ id }) {
       <GovHead
         crumb="Government Contracts › Contract Management › Detail"
         title={c.name || c.gemc_no}
+        hint="everything about this one contract. Record invoices, receipts and payouts in Cycles & money just below: that is the only place its money is kept. The two sections at the bottom are reference copies and start closed."
         sub={`${c.department} · ${c.city || "-"}`}
         onBack={() => nav("/gov/contracts")}
         actions={<Pill>{c.status}</Pill>}
@@ -302,7 +311,7 @@ function ContractDetail({ id }) {
 
       <GovCard
         title="Vendors on this contract"
-        sub="Cabs change hands over a contract's life: the money follows the vendor · totals from the payment sheet"
+        sub="Cabs change hands over a contract's life · these totals are from the old payment sheet (archive); payouts recorded since then are in Cycles & money"
       >
         <GovTable
           cols={["Vendor / driver", "Vehicle(s)", "Seen (first to last)", { label: "Lines", num: true }, { label: "Agreed Σ", num: true }, { label: "Paid Σ", num: true }, { label: "TDS", num: true }, "Bank ✓"]}
@@ -323,7 +332,13 @@ function ContractDetail({ id }) {
         <VendorStints contractId={c.id} stints={vendorStints} options={vendorOptions} vehicles={vehicleOptions} onChange={reload} />
       </GovCard>
 
-      <GovCard title="Invoices on this contract" sub="Raised in Invoices, the accounting book (Zoho) and Zenia billing runs, joined on the GEMC number · the live money per cycle is in Cycles & money above">
+      {/* QA-2026-11b: these are other records of the SAME invoices already listed in Cycles &
+          money (the document raised in Invoices, its Zoho mirror, its bill pack). They are kept
+          for cross-checking, labelled as reference and closed until asked for, so the page no
+          longer shows each invoice three times. */}
+      <GovCard title="Reference: other records of the same invoices" sub="The invoice documents, the Zoho mirror and the bill packs for this contract · not a second set of money: every invoice here is already counted once in Cycles & money above">
+        <details>
+          <summary style={{ cursor: "pointer", padding: "8px 18px", fontSize: 13 }}>Show {raised.length} invoice document(s), {zoho.length} Zoho mirror row(s), {bills.length} bill pack(s)</summary>
           {!!raised.length && (
             <>
               <div style={{ padding: "10px 18px 6px" }} className="gmuted">Raised in Invoices</div>
@@ -379,6 +394,7 @@ function ContractDetail({ id }) {
               />
             </>
           )}
+        </details>
         </GovCard>
 
       {exposure && (exposure.invested > 0 || exposure.held > 0 || exposure.cycles.length > 0) && (
@@ -437,12 +453,17 @@ function ContractDetail({ id }) {
         </GovCard>
       )}
 
+      {/* QA-2026-11b: the archive, labelled and closed. Its lines were copied once into Cycles &
+          money; a line added here does not reach any live total, so the button says what it is for. */}
       <GovCard
-        title="Tender ledger: invoice to receipt to driver payout"
-        sub="Every line from the vendor payment sheet · ✓ = matched to the bank statement / payment report · ↳ = split payment of the invoice above"
+        title="Archive: old payment sheet for this contract (read only reference)"
+        sub="The accountant's sheet as imported · it is not used in any total · new invoices, receipts and payouts go in Cycles & money at the top of this page"
       >
-        <div style={{ padding: "0 18px 10px" }}>
-          <button className="btn small" onClick={() => setLineModal({})}>+ Add invoice / payment line</button>
+        <details>
+          <summary style={{ cursor: "pointer", padding: "8px 18px", fontSize: 13 }}>Show the {payments.length} sheet line(s)</summary>
+        <div style={{ padding: "0 18px 10px", display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+          <button className="btn ghost small" onClick={() => setLineModal({})}>+ Add a line to the archive sheet</button>
+          <span className="gmuted" style={{ fontSize: 12 }}>Only to complete the old sheet. It will not change Billed, Received or Paid out.</span>
         </div>
         <GovTable
           cols={["Invoice", { label: "Invoiced", num: true }, { label: "TDS by buyer", num: true }, { label: "Received", num: true }, "Received on", "Driver · Vehicle", { label: "Agreed", num: true }, { label: "Paid out", num: true }, { label: "TDS from vendor", num: true }, "Paid on", "Cycle", { label: "Margin", num: true }, "Verified", ""]}
@@ -521,6 +542,7 @@ function ContractDetail({ id }) {
           }))}
           empty="No payment lines imported for this contract."
         />
+        </details>
       </GovCard>
 
       {bgModal && (
@@ -1341,7 +1363,7 @@ function Attendance({ cycleId }) {
 }
 
 function PayoutForm({ invoice, onDone }) {
-  const [v, setV] = useState({ pay_type: "salary_advance", amount: "", tds_pct: 1, paid_on: todayLocal(), party_name: "", utr: "", allow_over_gross: false });
+  const [v, setV] = useState({ pay_type: "salary_advance", amount: "", tds_pct: 1, paid_on: todayLocal(), party_name: "", utr: "", allow_over_gross: false, allow_duplicate: false });
   const [busy, setBusy] = useState(false); const [err, setErr] = useState(""); const [warn, setWarn] = useState("");
   const set = (k) => (e) => setV({ ...v, [k]: e.target.value });
   const pct = Number(v.tds_pct);
@@ -1372,6 +1394,8 @@ function PayoutForm({ invoice, onDone }) {
       <div style={{ gridColumn: "1 / -1", display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
         <span className="gmuted" style={{ fontSize: 12 }}>net to driver {inr(net)} after {pctOk ? pct : 0}% TDS · invoice gross {inr(invoice.gross)}</span>
         <label className="gmuted" style={{ fontSize: 12 }}><input type="checkbox" checked={v.allow_over_gross} onChange={(e) => setV({ ...v, allow_over_gross: e.target.checked })} /> allow more than the invoice</label>
+        {/* QA-2026-11b: the API refuses the same payout typed twice; this is the way through for a real second transfer */}
+        <label className="gmuted" style={{ fontSize: 12 }}><input type="checkbox" checked={v.allow_duplicate} onChange={(e) => setV({ ...v, allow_duplicate: e.target.checked })} /> separate payment of the same amount</label>
         <button className="btn small" style={{ marginLeft: "auto" }} onClick={go} disabled={busy}>{busy ? "Saving…" : "Save payout"}</button>
       </div>
     </div>

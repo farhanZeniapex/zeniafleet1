@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../../api.js";
 import { useAsync } from "../../components/bits.jsx";
@@ -14,6 +14,7 @@ export default function GovVendors() {
   const [adding, setAdding] = useState(false);
   const [toast, setToast] = useState("");
   const { loading, data, error, reload } = useAsync(() => api(`/gov/vendors${duesOnly ? "?dues=1" : ""}`), [duesOnly]);
+  const confirmedRef = useRef(""); // QA-2026-11b: the same-name question is asked once per name
 
   const cities = useMemo(
     () => [...new Set((data?.vendors || []).map((v) => v.city).filter(Boolean))].sort(),
@@ -39,6 +40,7 @@ export default function GovVendors() {
       <GovHead
         crumb="Government Contracts › Vendor Management"
         title="Vendor Management"
+        hint="the cab owners and suppliers who work your government contracts. A vendor is added once, in the Vendor Master; this screen checks for an existing one before it saves."
         sub="Sub-vendors & owner-drivers supplying vehicles onto GeM contracts"
         actions={
           <>
@@ -117,6 +119,18 @@ export default function GovVendors() {
           initial={{ vendor_type: "cab_supplier", is_driver: "" }}
           onClose={() => setAdding(false)}
           onSaved={async (f) => {
+            // QA-2026-11b: is he already in the master? Same phone, PAN or GSTIN stops the save
+            // and names the existing vendor; the same name alone asks once, then lets it through.
+            const q = new URLSearchParams({ kind: "vendor", name: f.name || "", phone: f.phone || "", pan: f.pan || "", gstin: f.gstin || "" });
+            const dup = await api(`/gov/lookup/duplicates?${q}`);
+            const hit = (dup.blocking || [])[0];
+            if (hit) throw new Error(`${hit.name}${hit.sub ? " (" + hit.sub + ")" : ""} is already in the Vendor Master with the ${hit.why} (vendor #${hit.id}). Open him there instead of adding him again.`);
+            const like = (dup.similar || [])[0];
+            const askKey = `${f.name}|${like ? like.id : ""}`;
+            if (like && confirmedRef.current !== askKey) {
+              confirmedRef.current = askKey;
+              throw new Error(`A vendor named ${like.name}${like.sub ? " (" + like.sub + ")" : ""} is already in the master (vendor #${like.id}). If this is a different person, press Save again.`);
+            }
             const res = await api("/core/vendors", { method: "POST", body: { ...f, is_driver: f.is_driver === "1" } });
             setAdding(false);
             say(`${res.vendor.name} added to the Vendor Master: open him to attach a cab and driver`);

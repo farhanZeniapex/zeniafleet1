@@ -23,6 +23,7 @@ function FleetLog() {
       <GovHead
         crumb="Government Contracts › Digital Logbook"
         title="Digital Logbook"
+        hint="the daily duty record of each deployed cab: kilometres, photos and the officer's signature. Attendance for a billing cycle is counted from here."
         sub="Daily KM · photos · officer signature: the evidence pack a GeM bill cannot be submitted without"
       />
       <GovKpis items={data.kpis} />
@@ -96,6 +97,7 @@ function VehicleLog({ vehicleId }) {
       <GovHead
         crumb="Government Contracts › Digital Logbook › Vehicle"
         title={`Daily logbook: ${vehicle.registration_number}`}
+        hint="one cab's day-by-day duty on its contract. One line per day: a day that is already there is opened and corrected, never added again."
         sub={`${driver} · ${contract ? contract.department : "-"}`}
         onBack={() => nav("/gov/logbook")}
         actions={<>

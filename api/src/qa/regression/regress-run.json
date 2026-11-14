@@ -1,0 +1,682 @@
+[
+ {
+  "step": "0 login",
+  "pass": true,
+  "evidence": "status 200"
+ },
+ {
+  "step": "1.1 create contract",
+  "pass": true,
+  "evidence": "status 200 id 261 QA-TEST-GEMC-B-445268"
+ },
+ {
+  "step": "1.2 duplicate GEMC refused",
+  "pass": true,
+  "evidence": "status 409 QA-TEST-GEMC-B-445268 is already on the register (contract #261, Running). Open that contract instead of adding it again."
+ },
+ {
+  "step": "1.2b same GEMC, different case/spacing refused",
+  "pass": true,
+  "evidence": "status 409 QA-TEST-GEMC-B-445268 is already on the register (contract #261, Running). Open that contract instead of adding it again."
+ },
+ {
+  "step": "1.2c same department typed with other case and dots reuses the department",
+  "pass": true,
+  "evidence": "status 200 dept 1000362 (first 1000362) "
+ },
+ {
+  "step": "1.2d department that differs only by an abbreviation is refused (409) with the existing one named",
+  "pass": true,
+  "evidence": "status 409 A department with nearly the same name is already on file: QA-TEST Dept B 445268 (#1000362). Pick it from the list, or tick \"add as a separate department\" if this really is a different office."
+ },
+ {
+  "step": "1.2e duplicate lookup finds the department",
+  "pass": true,
+  "evidence": "status 200 {\"ok\":true,\"blocking\":[{\"id\":1000362,\"name\":\"QA-TEST Dept B 445268\",\"sub\":\"\",\"why\":\"same name\"}],\"similar\":[]}"
+ },
+ {
+  "step": "1.3 tenure / EMD / billing day",
+  "pass": true,
+  "evidence": "status 200 cycle_day 16 emd 50000"
+ },
+ {
+  "step": "1.4 billing day 31 refused",
+  "pass": true,
+  "evidence": "status 400 Billing day must be a whole number from 1 to 28."
+ },
+ {
+  "step": "1.5 bad EMD date refused",
+  "pass": true,
+  "evidence": "status 400"
+ },
+ {
+  "step": "2.1 add penalty clause",
+  "pass": true,
+  "evidence": "status 200 id 28"
+ },
+ {
+  "step": "2.2 150 percent clause refused",
+  "pass": true,
+  "evidence": "status 400"
+ },
+ {
+  "step": "2.3 waive clause",
+  "pass": true,
+  "evidence": "status 200"
+ },
+ {
+  "step": "2.4 terms read",
+  "pass": true,
+  "evidence": "terms 1 preview {\"period_from\":\"2026-10-16\",\"period_to\":\"2026-11-15\",\"month_label\":\"November 2026\"}"
+ },
+ {
+  "step": "2.5 delete clause",
+  "pass": true,
+  "evidence": "status 200"
+ },
+ {
+  "step": "3.1 cycle preview (16th to 15th, END-month label)",
+  "pass": true,
+  "evidence": "{\"ok\":true,\"cycle_day\":16,\"period_from\":\"2026-10-16\",\"period_to\":\"2026-11-15\",\"month_label\":\"November 2026\"}"
+ },
+ {
+  "step": "3.2 cycle preview bad date",
+  "pass": true,
+  "evidence": "status 400"
+ },
+ {
+  "step": "4.1 raise invoice",
+  "pass": true,
+  "evidence": "status 200 inv 927 cycle 831 November 2026 net 96000"
+ },
+ {
+  "step": "4.2 second invoice on the cycle refused",
+  "pass": true,
+  "evidence": "status 400 November 2026 already has invoice QA-TEST-INV-445268-1. Tick \"second invoice for this month\" to add another to the same cycle."
+ },
+ {
+  "step": "4.3 second invoice with the tick",
+  "pass": true,
+  "evidence": "status 200 inv 928 cycle 831"
+ },
+ {
+  "step": "4.4 duplicate invoice number refused",
+  "pass": true,
+  "evidence": "status 409 Invoice QA-TEST-INV-445268-1 is already booked on this contract (invoice #927, dated 2026-11-10)."
+ },
+ {
+  "step": "4.4b same invoice number in lower case refused",
+  "pass": true,
+  "evidence": "status 409 Invoice QA-TEST-INV-445268-1 is already booked on this contract (invoice #927, dated 2026-11-10)."
+ },
+ {
+  "step": "4.5 gross 0 refused",
+  "pass": true,
+  "evidence": "status 400"
+ },
+ {
+  "step": "4.5 gross -5000 refused",
+  "pass": true,
+  "evidence": "status 400"
+ },
+ {
+  "step": "4.5 gross abc refused",
+  "pass": true,
+  "evidence": "status 400"
+ },
+ {
+  "step": "4.6 no orphan cycle left by refusals",
+  "pass": true,
+  "evidence": "cycles on contract 1"
+ },
+ {
+  "step": "5.1 payout salary_advance",
+  "pass": true,
+  "evidence": "status 200 id 2026 tds 100 net 9900"
+ },
+ {
+  "step": "5.1 payout salary",
+  "pass": true,
+  "evidence": "status 200 id 2027 tds 110 net 10890"
+ },
+ {
+  "step": "5.1 payout pf",
+  "pass": true,
+  "evidence": "status 200 id 2028 tds 120 net 11880"
+ },
+ {
+  "step": "5.1 payout core",
+  "pass": true,
+  "evidence": "status 200 id 2029 tds 130 net 12870"
+ },
+ {
+  "step": "5.1 payout penalty",
+  "pass": true,
+  "evidence": "status 200 id 2030 tds 140 net 13860"
+ },
+ {
+  "step": "5.2 unknown payout type refused",
+  "pass": true,
+  "evidence": "status 400"
+ },
+ {
+  "step": "5.3 payouts above invoice gross refused",
+  "pass": true,
+  "evidence": "status 400 Payouts on this invoice would reach 120000.00, more than its gross of 100000.00. Tick \"allow more than the invoice\" if that is right."
+ },
+ {
+  "step": "5.4 TDS 150 percent refused",
+  "pass": true,
+  "evidence": "status 400"
+ },
+ {
+  "step": "5.5 same payout typed twice (same party, amount, date, UTR) is stopped or warned",
+  "pass": true,
+  "evidence": "status 409 A payout of 10000.00 to QA-TEST Vendor 445268 on 2026-11-12 is already recorded on this invoice (payout #2026). Tick \"separate payment of the same amount\" if this is a second transfer."
+ },
+ {
+  "step": "5.6 a real second transfer of the same amount goes through with the tick",
+  "pass": true,
+  "evidence": "status 200 "
+ },
+ {
+  "step": "6.1 part receipt",
+  "pass": true,
+  "evidence": "status 200 inv status part"
+ },
+ {
+  "step": "6.2 full receipt",
+  "pass": true,
+  "evidence": "status 200 inv status received"
+ },
+ {
+  "step": "6.3 over-receipt refused",
+  "pass": true,
+  "evidence": "status 400"
+ },
+ {
+  "step": "6.4 negative receipt refused",
+  "pass": true,
+  "evidence": "status 400"
+ },
+ {
+  "step": "7.1 Cycles & money totals equal SQL",
+  "pass": true,
+  "evidence": "api {\"billed\":105000,\"received\":96000,\"tds_in\":4200,\"paid\":60000,\"tds_out\":600,\"margin\":36000,\"invested_open\":0,\"cycles_with_several_invoices\":1} sql {\"billed\":\"105000.00\",\"received\":\"96000.00\",\"paid\":\"60000.00\"}"
+ },
+ {
+  "step": "7.2 money card: no duplicate rows",
+  "pass": true,
+  "evidence": "none"
+ },
+ {
+  "step": "7.3 contract page header equals money card",
+  "pass": true,
+  "evidence": "billed 105000 received 96000 money.invoiced 105000"
+ },
+ {
+  "step": "7.4 contract page: no duplicate rows in any list",
+  "pass": true,
+  "evidence": "none"
+ },
+ {
+  "step": "7.5 an invoice with money received cannot be cancelled",
+  "pass": true,
+  "evidence": "status 400 This invoice has 96000.00 received on it. Set Received to 0 first, then cancel it."
+ },
+ {
+  "step": "7.6 cancel the second invoice (nothing received on it)",
+  "pass": true,
+  "evidence": "status 200"
+ },
+ {
+  "step": "7.7 after a cancel, Billed is one figure on the card, header, register, Collections and the contract report",
+  "pass": true,
+  "evidence": "{\"sql\":100000,\"card\":100000,\"header\":100000,\"money_block\":100000,\"register\":100000,\"collections\":100000,\"contract_report\":100000}"
+ },
+ {
+  "step": "8.1 create bill",
+  "pass": true,
+  "evidence": "status 200 id 18 gst 5"
+ },
+ {
+  "step": "8.1b same bill number again refused",
+  "pass": true,
+  "evidence": "status 409 Bill QA-TEST-BILL-445268 is already on file (bill #18, Created). Open it instead of creating it again."
+ },
+ {
+  "step": "8.1c second bill for the same contract and period refused without the tick",
+  "pass": true,
+  "evidence": "status 409 QA-TEST-GEMC-B-445268 already has bill QA-TEST-BILL-445268 for 2026-10-16 to 2026-11-15 (bill #18). Tick \"second bill for this period\" if this is a supplementary bill."
+ },
+ {
+  "step": "8.2 submit without the pack refused",
+  "pass": true,
+  "evidence": "status 400 Supporting pack incomplete: Signed logbook, PF challan, Salary bank statement, GST invoice missing. The vendor's signed logbook and the rest gate submission."
+ },
+ {
+  "step": "8.3 submit with the pack",
+  "pass": true,
+  "evidence": "status 200 Submitted"
+ },
+ {
+  "step": "8.4 query raised",
+  "pass": true,
+  "evidence": "status 200"
+ },
+ {
+  "step": "8.5 solved",
+  "pass": true,
+  "evidence": "status 200"
+ },
+ {
+  "step": "8.6 Paid without UTR refused",
+  "pass": true,
+  "evidence": "status 400"
+ },
+ {
+  "step": "8.7 Paid with UTR",
+  "pass": true,
+  "evidence": "status 200 paid 100000"
+ },
+ {
+  "step": "8.8 bills list: no duplicate rows",
+  "pass": true,
+  "evidence": "10 bills; no duplicates"
+ },
+ {
+  "step": "8.9 a Paid bill does not add to Received (invoice is the money record)",
+  "pass": true,
+  "evidence": "received still 96000"
+ },
+ {
+  "step": "9.1 create tender",
+  "pass": true,
+  "evidence": "status 200 id 19"
+ },
+ {
+  "step": "9.1b same bid number again refused",
+  "pass": true,
+  "evidence": "status 409 Bid QA-TEST-BID-445268 is already in the pipeline (tender #19, stage Found). Open it instead of logging it again."
+ },
+ {
+  "step": "9.2 unknown stage refused",
+  "pass": true,
+  "evidence": "status 400"
+ },
+ {
+  "step": "9.3 stage Won",
+  "pass": true,
+  "evidence": "status 200"
+ },
+ {
+  "step": "9.4 convert to contract",
+  "pass": true,
+  "evidence": "status 200 contract 263 rate 60000 dept 1000362 (first contract dept 1000362)"
+ },
+ {
+  "step": "9.5 second convert refused",
+  "pass": true,
+  "evidence": "status 400 This bid is already contract QA-TEST-GEMC-CONV-445268."
+ },
+ {
+  "step": "9.6 tenders list: no duplicate rows",
+  "pass": true,
+  "evidence": "18 tenders"
+ },
+ {
+  "step": "10.1 lodge BG",
+  "pass": true,
+  "evidence": "status 200 id 22 pct 3"
+ },
+ {
+  "step": "10.1b same BG number again refused",
+  "pass": true,
+  "evidence": "status 409 QA-TEST-BG-445268 is already in the register (record #22, contract QA-TEST-GEMC-B-445268, QA-TEST Bank). Open that record instead of lodging it again."
+ },
+ {
+  "step": "10.2 edit BG",
+  "pass": true,
+  "evidence": "status 200"
+ },
+ {
+  "step": "10.3 BG register",
+  "pass": true,
+  "evidence": "row Active; no duplicates"
+ },
+ {
+  "step": "11.1 QA-TEST vehicle in the master",
+  "pass": true,
+  "evidence": "status 200 id 1930 "
+ },
+ {
+  "step": "11.1b same registration, different spacing refused (409)",
+  "pass": true,
+  "evidence": "status 409 QA99TE5268 is already in the master (vehicle #1930): same registration, different spacing"
+ },
+ {
+  "step": "11.2 QA-TEST driver in the master",
+  "pass": true,
+  "evidence": "status 200 id 1100 "
+ },
+ {
+  "step": "11.3 deploy the cab on the contract (found by registration, any spacing)",
+  "pass": true,
+  "evidence": "status 200 deployment 156 QA99TE5268 is deployed on QA-TEST-GEMC-B-445268."
+ },
+ {
+  "step": "11.3b same cab on the same contract again refused (409)",
+  "pass": true,
+  "evidence": "status 409 QA99TE5268 is already deployed on QA-TEST-GEMC-B-445268 (deployment #156). Open it instead of deploying the cab again."
+ },
+ {
+  "step": "11.3c same cab on a second running contract refused (409)",
+  "pass": true,
+  "evidence": "status 409 QA99TE5268 is already on running contract QA-TEST-GEMC-B-445268 (deployment #156, 2026-10-16 to open). End that deployment first, or tick \"also on another contract\" if the cab really serves both."
+ },
+ {
+  "step": "11.3d ... and allowed with the tick",
+  "pass": true,
+  "evidence": "status 200"
+ },
+ {
+  "step": "11.3e enrol the driver on the contract",
+  "pass": true,
+  "evidence": "status 200 enrolment 123 QA-TEST Driver 445268 is enrolled on the contract."
+ },
+ {
+  "step": "11.3f same driver on the same contract again refused (409)",
+  "pass": true,
+  "evidence": "status 409 This driver is already enrolled on QA-TEST-GEMC-B-445268 (enrolment #123). Open that enrolment instead of adding another."
+ },
+ {
+  "step": "11.3g same driver (found by phone) on a second running contract refused (409)",
+  "pass": true,
+  "evidence": "status 409 This driver is already on a running contract: QA-TEST-GEMC-B-445268. Tick \"also on another contract\" if he really serves both."
+ },
+ {
+  "step": "11.3h a cab on two contracts is ONE card on Vehicles, and the count is cabs",
+  "pass": true,
+  "evidence": "cards for the cab 1, deployments 2, total 41 sql distinct 41"
+ },
+ {
+  "step": "11.3i Drivers lists each driver once, and the count is people",
+  "pass": true,
+  "evidence": "cards 1, total 37 sql distinct 37"
+ },
+ {
+  "step": "11.4 logbook day",
+  "pass": true,
+  "evidence": "status 200 id 86 km 80"
+ },
+ {
+  "step": "11.5 same day again refused (409)",
+  "pass": true,
+  "evidence": "status 409 That day is already in this vehicle's logbook: open it to edit."
+ },
+ {
+  "step": "11.6 closing below opening refused",
+  "pass": true,
+  "evidence": "status 400"
+ },
+ {
+  "step": "11.7 edit logbook day",
+  "pass": true,
+  "evidence": "status 200 km 80"
+ },
+ {
+  "step": "11.8 vehicle logbook",
+  "pass": true,
+  "evidence": "days 3 used 160"
+ },
+ {
+  "step": "11.9 printed sheet",
+  "pass": true,
+  "evidence": "status 200"
+ },
+ {
+  "step": "11.10 logbook list: no duplicate rows",
+  "pass": true,
+  "evidence": "none"
+ },
+ {
+  "step": "11.11 attendance from the logbook (2 duty days of 3 logged, 31-day cycle)",
+  "pass": true,
+  "evidence": "{\"deployment_id\":156,\"driver_id\":1100,\"vehicle_id\":1930,\"present_days\":2,\"logged_days\":3,\"total_days\":31} total_days 31"
+ },
+ {
+  "step": "12.1 Collections report equals SQL",
+  "pass": true,
+  "evidence": "api {\"gross\":52674160.96,\"received\":46637946.01,\"pending\":4651027.91,\"count\":776,\"cancelled\":5} sql {\"gross\":\"52674160.96\",\"received\":\"46637946.01\",\"pending\":\"4651027.91\",\"n\":776}"
+ },
+ {
+  "step": "12.2 Collections CSV",
+  "pass": true,
+  "evidence": "lines 777 rows 776"
+ },
+ {
+  "step": "12.2b Collections: no identical rows",
+  "pass": false,
+  "evidence": "rows: 38 identical rows"
+ },
+ {
+  "step": "12.3 Payouts report equals SQL",
+  "pass": true,
+  "evidence": "api {\"amount\":42004477.33,\"tds\":285976.33,\"count\":1747} sql {\"amount\":\"42004477.33\",\"tds\":\"285976.33\",\"n\":1747}"
+ },
+ {
+  "step": "12.4 Payouts CSV",
+  "pass": true,
+  "evidence": "lines 1748"
+ },
+ {
+  "step": "12.5 Payouts with a date filter equals SQL",
+  "pass": true,
+  "evidence": "api 2955533.33/48 sql 2955533.33/48 undated_excluded 3"
+ },
+ {
+  "step": "12.6 Contract P&L equals SQL",
+  "pass": true,
+  "evidence": "api {\"billed\":52674160.96,\"received\":46637946.01,\"paid\":42004477.33,\"margin\":4633468.68,\"count\":61} sql {\"billed\":\"52674160.96\",\"received\":\"46637946.01\",\"paid\":\"42004477.33\",\"n\":61}"
+ },
+ {
+  "step": "12.7 P&L CSV",
+  "pass": true,
+  "evidence": "lines 62"
+ },
+ {
+  "step": "12.8 Exposure report equals SQL",
+  "pass": true,
+  "evidence": "api {\"invested\":4404609.33,\"count\":17} sql {\"invested\":\"4404609.33\",\"n\":17}"
+ },
+ {
+  "step": "12.9 Exposure CSV",
+  "pass": true,
+  "evidence": "lines 18"
+ },
+ {
+  "step": "12.10 By department report equals SQL, JSON and CSV",
+  "pass": true,
+  "evidence": "api {\"billed\":52674160.96,\"received\":46637946.01,\"outstanding\":4651027.91,\"count\":41} sql {\"billed\":\"52674160.96\",\"outstanding\":\"4651027.91\"}"
+ },
+ {
+  "step": "13.1 contract report pickers",
+  "pass": true,
+  "evidence": "types invoiced,collections,pending,overdue,in-vs-out,payouts,vendor-statement,margin,tds vendors [\"QA-TEST Vendor 445268\"]"
+ },
+ {
+  "step": "13.2 nine contract reports, JSON and CSV",
+  "pass": true,
+  "evidence": "invoiced:200/200 collections:200/200 pending:200/200 overdue:200/200 in-vs-out:200/200 payouts:200/200 vendor-statement:200/200 margin:200/200 tds:200/200"
+ },
+ {
+  "step": "13.3 contract Invoiced report equals SQL",
+  "pass": true,
+  "evidence": "totals {\"gross\":100000,\"count\":1} sql billed 100000.00"
+ },
+ {
+  "step": "13.4 make a vendor statement link",
+  "pass": true,
+  "evidence": "status 200 "
+ },
+ {
+  "step": "13.5 public link opens",
+  "pass": true,
+  "evidence": "status 200"
+ },
+ {
+  "step": "13.6 links list",
+  "pass": true,
+  "evidence": "1 link(s)"
+ },
+ {
+  "step": "13.7 stop the link",
+  "pass": true,
+  "evidence": "status 200 public now 404"
+ },
+ {
+  "step": "14.1 Dashboard Billed / Outstanding equal SQL",
+  "pass": true,
+  "evidence": "api billed 52674160.96 outstanding 4651027.91 sql {\"billed\":\"52674160.96\",\"received\":\"46637946.01\",\"outstanding\":\"4651027.91\"}"
+ },
+ {
+  "step": "14.2 Dashboard running contracts equals SQL",
+  "pass": true,
+  "evidence": "api 27 sql 27"
+ },
+ {
+  "step": "14.3 Dashboard: one receivable tile, and 'Paid to vendors' equals SQL (no tile from the archived sheet or the Zoho mirror)",
+  "pass": true,
+  "evidence": "Billed to date=52674161 | Outstanding=4651028 | Vendor dues=15450 | Paid to vendors=42004477"
+ },
+ {
+  "step": "14.3b Dashboard 'Vehicles on duty' counts cabs on running contracts, each once",
+  "pass": true,
+  "evidence": "api 12 sql 12"
+ },
+ {
+  "step": "14.3c Dashboard money flow (12 months received) equals SQL on the live invoices",
+  "pass": true,
+  "evidence": "api 4388760 sql 4388760"
+ },
+ {
+  "step": "14.4 Dashboard 'Bills by status' shows every bill",
+  "pass": true,
+  "evidence": "dashboard shows 10 of 10 bills"
+ },
+ {
+  "step": "14.5b Archive page shows the old sheet itself and equals SQL",
+  "pass": true,
+  "evidence": "lines 1735 sql 1735 invoiced 50873160.96 sql 50873160.96"
+ },
+ {
+  "step": "14.5 Recon totals equal SQL",
+  "pass": true,
+  "evidence": "api {\"Billed to date\":52674160.95999999,\"Received\":46637946.01,\"Outstanding\":4651027.909999999,\"Overdue 60+\":0}"
+ },
+ {
+  "step": "14.6 list /contracts: 200 and no duplicate rows",
+  "pass": true,
+  "evidence": "status 200"
+ },
+ {
+  "step": "14.6 list /contracts?tab=All: 200 and no duplicate rows",
+  "pass": true,
+  "evidence": "status 200"
+ },
+ {
+  "step": "14.6 list /departments: 200 and no duplicate rows",
+  "pass": true,
+  "evidence": "status 200"
+ },
+ {
+  "step": "14.6 list /vendors: 200 and no duplicate rows",
+  "pass": true,
+  "evidence": "status 200"
+ },
+ {
+  "step": "14.6 list /drivers: 200 and no duplicate rows",
+  "pass": true,
+  "evidence": "status 200"
+ },
+ {
+  "step": "14.6 list /vehicles: 200 and no duplicate rows",
+  "pass": true,
+  "evidence": "status 200"
+ },
+ {
+  "step": "14.6 list /onboarding: 200 and no duplicate rows",
+  "pass": true,
+  "evidence": "status 200"
+ },
+ {
+  "step": "14.6 list /logbook/options: 200 and no duplicate rows",
+  "pass": true,
+  "evidence": "status 200"
+ },
+ {
+  "step": "14.7 register row equals money card",
+  "pass": true,
+  "evidence": "billed 100000"
+ },
+ {
+  "step": "14.8 register total billed equals Dashboard (no contract counted twice)",
+  "pass": true,
+  "evidence": "register 52674160.96 sql 52674160.96"
+ },
+ {
+  "step": "14.9 Departments outstanding + contracts with no department = Dashboard outstanding",
+  "pass": true,
+  "evidence": "departments 4651027.91 + no-department 0.00 vs 4651027.91"
+ },
+ {
+  "step": "15.1 vendor stint, and the same stint twice returns the first",
+  "pass": true,
+  "evidence": "stint 42 again 42"
+ },
+ {
+  "step": "15.1b same stint typed with different case/spacing is not added twice",
+  "pass": true,
+  "evidence": "first 42 now 42"
+ },
+ {
+  "step": "15.2 archive sheet line add",
+  "pass": true,
+  "evidence": "status 200 id 9184"
+ },
+ {
+  "step": "15.3 an archive line does not change the live totals",
+  "pass": true,
+  "evidence": "billed 100000"
+ },
+ {
+  "step": "15.4 archive line delete",
+  "pass": true,
+  "evidence": "status 200"
+ },
+ {
+  "step": "15.5 stint delete",
+  "pass": true,
+  "evidence": "status 200"
+ },
+ {
+  "step": "15.6 lookup finds the cab whatever the spacing",
+  "pass": true,
+  "evidence": "results 1"
+ },
+ {
+  "step": "15.7 bare path answers JSON 404",
+  "pass": true,
+  "evidence": "status 404"
+ },
+ {
+  "step": "16.0 duplicate lookup finds a driver by phone",
+  "pass": true,
+  "evidence": "status 200 {\"ok\":true,\"blocking\":[{\"id\":1100,\"name\":\"QA-TEST Driver 445268\",\"sub\":\"9044526811\",\"why\":\"same phone number\"}],\"similar\":[]}"
+ },
+ {
+  "step": "16.1 moving an enrolment onto a contract where the driver is already enrolled is refused",
+  "pass": true,
+  "evidence": "status 409 This driver is already enrolled on QA-TEST-GEMC-B-445268 (enrolment #123). Open that enrolment instead of adding another."
+ }
+]

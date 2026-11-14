@@ -49,8 +49,25 @@ async function run() {
     groups.get(key).rows.push(r);
   }
 
+  // QA-2026-11b: the old workbook had a second tab repeating contracts already in
+  // the first tab; importing both doubled their money. For a contract found in
+  // more than one tab of a file, only the tab with the most lines is used.
+  const tabCount = new Map();
+  for (const r of rows) {
+    if (!r.contract_id) continue;
+    const k = `${r.tenant_id}|${r.contract_id}|${r.source_file || ""}`;
+    if (!tabCount.has(k)) tabCount.set(k, new Map());
+    const m = tabCount.get(k); const sh = r.source_sheet || "";
+    m.set(sh, (m.get(sh) || 0) + 1);
+  }
+  const mainTab = new Map();
+  for (const [k, m] of tabCount) mainTab.set(k, [...m.entries()].sort((a, b) => b[1] - a[1])[0][0]);
+  let skippedTabs = 0;
+
   let nCycles = 0, nInv = 0, nPay = 0;
   for (const g of groups.values()) {
+    const first = g.rows[0];
+    if ((first.source_sheet || "") !== mainTab.get(`${g.tenant_id}|${g.contract_id}|${first.source_file || ""}`)) { skippedTabs++; continue; }
     // representative row for cycle period / label
     const label = g.rows.find((r) => r.pay_month)?.pay_month || null;
     const pf = g.rows.find((r) => r.pay_period_from)?.pay_period_from || null;
@@ -121,6 +138,7 @@ async function run() {
   }
 
   console.log(`  ~ built ${nCycles} cycles, ${nInv} invoices, ${nPay} payouts from gov_payment_lines`);
+  if (skippedTabs) console.log(`  ! skipped ${skippedTabs} line group(s) from a repeated tab (see repair/qa-2026-11-gov-second-tab.js)`);
   console.log("[migrate-gov-money-spine] done");
   await sequelize.close();
 }
