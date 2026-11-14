@@ -21,7 +21,7 @@ jobs:
   repairs:
     runs-on: [self-hosted, zf-prod]
     timeout-minutes: 30
-    environment: production
+    environment: production-data
     steps:
       - uses: actions/checkout@v4
       - name: Repairs
