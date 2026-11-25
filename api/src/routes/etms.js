@@ -2584,7 +2584,14 @@ router.post("/trips/:id/end", async (req, res) => {
 });
 
 /** Reset / Reopen a trip for live testing simulation */
+// QA-2026-11c: demo and test helpers (reset a trip to a scripted state, fake GPS)
+// must never touch real trips. Off on production unless ETMS_TEST_TOOLS=1.
+const testToolsOff = (res) => {
+  if (process.env.NODE_ENV === "production" && process.env.ETMS_TEST_TOOLS !== "1") { fail(res, 403, "Test tools are switched off on this server"); return true; }
+  return false;
+};
 router.post("/trips/:id/reset-test", async (req, res) => {
+  if (testToolsOff(res)) return;
   try {
     const trip = await models.etms_trips.findOne({ where: sc(req, { id: Number(req.params.id) }) });
     if (!trip) return fail(res, 404, "Trip not found");
@@ -2606,6 +2613,8 @@ router.post("/trips/:id/cancel", async (req, res) => {
   try {
     const trip = await models.etms_trips.findOne({ where: sc(req, { id: Number(req.params.id) }) });
     if (!trip) return fail(res, 404, "Trip not found");
+    // QA-2026-11c: a finished or billed trip cannot be cancelled (it would leave the invoice and payouts behind)
+    if (["completed", "billed", "cancelled"].includes(trip.status)) return fail(res, 409, `This trip is ${trip.status} and cannot be cancelled`);
     await trip.update({ status: "cancelled", updated_at: new Date() });
     await models.etms_trip_stops.update({ boarding_status: "cancelled", updated_at: new Date() }, { where: sc(req, { trip_id: trip.id }) });
     await models.etms_rosters.update({ trip_id: null, status: "booked", updated_at: new Date() }, { where: sc(req, { trip_id: trip.id }) });
@@ -2663,6 +2672,7 @@ router.post("/trips/cancel-day", async (req, res) => {
 
 /** Live GPS Simulation: advances vehicle along next stop sequence, logging GPS ping */
 router.post("/trips/:id/simulate-gps", async (req, res) => {
+  if (testToolsOff(res)) return;
   try {
     const trip = await models.etms_trips.findOne({
       where: sc(req, { id: Number(req.params.id) }),

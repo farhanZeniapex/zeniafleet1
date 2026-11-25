@@ -4,3 +4,5 @@
 src/services/corp-schema.js
 src/migrate-etms.js
 src/migrate-auth.js
+src/migrate-tenant-retail-fares.js
+src/migrate-etms-route-studio.js
