@@ -22,6 +22,8 @@ Rules:
   dry run first, then apply.
 - Undo a bad deploy: revert the commit on `main` (the revert deploys), or run
   `deploy/prod-rollback.sh` on the box for an immediate restore.
+- Check live data without changing it: Actions > **Production audit (read only)**.
+- First-time server hookup (owner only): `bash deploy/github-runner/connect-box.sh`.
 - Launch QA and fix reports: `docs/qa-2026-11/`.
 
 ## Local stack

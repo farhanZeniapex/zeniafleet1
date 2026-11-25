@@ -59,7 +59,9 @@ export function GovKpis({ items = [], onPick }) {
   );
 }
 
-export function GovHead({ crumb, title, sub, actions, onBack }) {
+// QA-2026-11b: `hint` is the one plain line under the title that says what the screen is for
+// and, where it matters, where the figure on it comes from.
+export function GovHead({ crumb, title, sub, hint, actions, onBack }) {
   return (
     <div className="ghead">
       {crumb && <div className="gcrumb">{crumb}</div>}
@@ -67,6 +69,11 @@ export function GovHead({ crumb, title, sub, actions, onBack }) {
         <div>
           {onBack && <button className="btn ghost small" style={{ marginBottom: 8 }} onClick={onBack}>‹ Back</button>}
           <h1>{title}</h1>
+          {hint && (
+            <div className="ghint" style={{ margin: "4px 0 2px", padding: "2px 0 2px 10px", borderLeft: "3px solid var(--line-strong, #cbd5e1)", fontSize: 13, color: "var(--text-2, #475569)", maxWidth: 860 }}>
+              <b style={{ fontWeight: 600 }}>What this screen is for: </b>{hint}
+            </div>
+          )}
           {sub && <div className="sub">{sub}</div>}
         </div>
         {actions && <div className="ghead__actions">{actions}</div>}

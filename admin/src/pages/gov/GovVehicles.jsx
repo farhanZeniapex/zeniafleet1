@@ -31,6 +31,7 @@ export default function GovVehicles() {
       <GovHead
         crumb="Government Contracts › Vehicle Management"
         title="Vehicle Management"
+        hint="the cabs deployed on your government contracts, one card per cab, with their statutory documents. A new cab is saved to the Vehicle Master and, when you pick a contract, deployed on it."
         sub="Fleet & statutory documents: status is derived from insurance, permit, fitness and PUC dates"
         actions={<><MasterLink to="/core/vehicles">Vehicle Master</MasterLink><button className="btn" onClick={() => setAdding(true)}>+ New vehicle</button></>}
       />
@@ -73,9 +74,14 @@ export default function GovVehicles() {
                 <span>Ownership<b>{v.ownership === "own" ? "Own" : "Vendor"}</b></span>
                 <span>Vendor<b>{v.vendor}</b></span>
                 <span>Client<b>{v.client}</b></span>
+                <span>Contract<b className="mono">{v.contractNo || "-"}</b></span>
                 <span>Driver<b>{v.driver}</b></span>
                 <span>Seats<b>{v.seats || "-"}</b></span>
               </div>
+              {/* QA-2026-11b: one card per cab; its other contracts are named, not repeated as cards */}
+              {v.otherContracts && v.otherContracts.length > 0 && (
+                <div className="gmuted" style={{ fontSize: 12, padding: "0 14px 6px" }}>Also served: {v.otherContracts.join(", ")}</div>
+              )}
               <div className="gcard2__util">
                 <div className="gcard2__utilrow"><span>{v.trips_count} trips</span><span className="mono">{(v.km_limit || 0).toLocaleString("en-IN")} km/mo</span></div>
                 <Meter pct={Math.min(100, v.trips_count / 2.5)} />
@@ -109,15 +115,28 @@ export default function GovVehicles() {
             ["permit_expiry", "Permit expiry", "date"],
             ["fitness_expiry", "Fitness expiry", "date"],
             ["puc_expiry", "PUC expiry", "date"],
+            ["contract_id", "Deploy on contract", "select", false, [["", "- Not yet -"], ...((data?.contractOptions) || []).map((c) => [c.id, c.label])]],
           ]}
-          initial={{ ownership: "vendor", vendor_id: "", home_city: me.data?.tenant?.city || "", vehicle_class: "" }}
+          initial={{ ownership: "vendor", vendor_id: "", home_city: me.data?.tenant?.city || "", vehicle_class: "", contract_id: "" }}
           onClose={() => setAdding(false)}
           onSaved={async (f) => {
             const picked = ((refs.data?.vendors) || []).find((v) => String(v.id) === String(f.vendor_id));
-            const res = await api("/core/vehicles", { method: "POST", body: { ...f, vendor_id: f.vendor_id || null, vendor: picked ? picked.name : "In-house" } });
+            // QA-2026-11b: the Vehicle Master refuses a registration it already holds. When a
+            // contract is picked, that is not an error here: the existing cab is deployed on the
+            // contract instead of being added a second time.
+            const { contract_id, ...master } = f;
+            let res = null;
+            try {
+              res = await api("/core/vehicles", { method: "POST", body: { ...master, vendor_id: f.vendor_id || null, vendor: picked ? picked.name : "In-house" } });
+            } catch (e) {
+              if (!(contract_id && /already in the master/i.test(e.message))) throw e;
+            }
             // a vendor's first cab becomes his default: nothing to choose between yet
             if (picked && !picked.default_vehicle_id && res?.vehicle?.id) {
               await api(`/core/vendors/${picked.id}`, { method: "PATCH", body: { default_vehicle_id: res.vehicle.id } }).catch(() => {});
+            }
+            if (contract_id) {
+              await api("/gov/vehicles", { method: "POST", body: { ...(res?.vehicle?.id ? { vehicle_id: res.vehicle.id } : { registration_number: f.registration_number }), contract_id } });
             }
             setAdding(false); reload();
           }}

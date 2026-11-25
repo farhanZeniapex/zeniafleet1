@@ -1,0 +1,40 @@
+name: Production audit (read only)
+
+# Manual only. Runs a READ-ONLY report on the live database from the deployed
+# code and prints it in the run log. Nothing is written. Use it to see
+# duplicates and data problems on production before deciding on any repair.
+on:
+  workflow_dispatch:
+    inputs:
+      report:
+        description: "Which report"
+        type: choice
+        options:
+          - gov-duplicates
+        default: gov-duplicates
+      tenant_id:
+        description: "Tenant id (blank = all tenants)"
+        type: string
+        default: "1"
+
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    runs-on: [self-hosted, zf-prod]
+    timeout-minutes: 15
+    steps:
+      - name: Run report
+        env:
+          REPORT: ${{ inputs.report }}
+          TENANT_ID: ${{ inputs.tenant_id }}
+        run: |
+          cd /home/ubuntu/pulpit-newbox-final/backend/api
+          case "$REPORT" in
+            gov-duplicates) f=src/audit/gov-duplicates.js ;;
+            *) echo "unknown report"; exit 1 ;;
+          esac
+          [ -f "$f" ] || { echo "::error::$f is not on the server yet: deploy first"; exit 1; }
+          node "$f"

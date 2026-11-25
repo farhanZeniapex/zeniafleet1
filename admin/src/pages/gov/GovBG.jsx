@@ -17,6 +17,7 @@ export default function GovBG() {
       <GovHead
         crumb="Government Contracts › Bank Guarantee / FD"
         title="Bank Guarantee / FD"
+        hint="every bank guarantee and fixed deposit locked up as contract security, nearest expiry first. Lodge or edit one from its contract; this list is for watching dates."
         sub="Performance security per contract: nearest expiry first, so nothing lapses unnoticed"
       />
       <div className="gconsumer">

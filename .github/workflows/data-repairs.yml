@@ -12,6 +12,10 @@ on:
         type: choice
         options: [dry-run, apply]
         default: dry-run
+      remove_second_tab:
+        description: "With apply only: also remove government money imported twice from the old sheet's second tab (accountant must agree first)"
+        type: boolean
+        default: false
 
 concurrency:
   group: deploy-prod
@@ -21,8 +25,8 @@ jobs:
   repairs:
     runs-on: [self-hosted, zf-prod]
     timeout-minutes: 30
-    environment: production
+    environment: production-data
     steps:
       - uses: actions/checkout@v4
       - name: Repairs
-        run: bash deploy/prod-repairs.sh "${{ inputs.mode }}"
+        run: bash deploy/prod-repairs.sh "${{ inputs.mode }}" "${{ inputs.remove_second_tab && 'yes' || 'no' }}"

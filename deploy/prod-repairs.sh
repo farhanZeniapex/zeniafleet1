@@ -31,4 +31,8 @@ run qa-2026-11-retail
 run qa-2026-11-etms-rental
 run qa-2026-11-notify --preserve-manual-gate --purge-orphans
 run qa-2026-11-core
+run qa-2026-11-gov-dedupe
+# Money imported twice from the old workbook's second tab. Always shown as a dry run;
+# removed only when the owner ticks "second tab" on an apply run.
+if [ "${2:-no}" = "yes" ] && [ "$MODE" = "apply" ]; then run qa-2026-11-gov-second-tab; else FLAG="" run qa-2026-11-gov-second-tab; fi
 echo; echo "Saved on the box in $OUT"

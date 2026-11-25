@@ -37,8 +37,9 @@ export default function GovBilling() {
   return (
     <div className="gov">
       <GovHead
-        crumb="Government Contracts › Billing & Invoicing"
-        title="Billing & Invoicing"
+        crumb="Government Contracts › Money › Bill submission"
+        title="Bill submission"
+        hint="tracking the paperwork of each bill: the supporting pack, the day it went to the department, their queries, and the UTR when it is paid. It does not add to Billed or Received: record the invoice and its receipt on the contract (Cycles & money)."
         sub="Created → Submitted → Query raised → Solved → Paid · the pack gates submission · Paid is only Paid with the UTR"
         actions={<button className="btn" onClick={() => setCreating(true)}>+ New bill</button>}
       />
@@ -120,7 +121,7 @@ export default function GovBilling() {
 }
 
 function NewBill({ contracts, onDone, onClose }) {
-  const [v, setV] = useState({ contract_id: "", bill_no: "", period_from: "", period_to: "", billing_month: "", amount: "", gst_pct: 5 });
+  const [v, setV] = useState({ contract_id: "", bill_no: "", period_from: "", period_to: "", billing_month: "", amount: "", gst_pct: 5, allow_second: false });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const set = (k) => (e) => setV({ ...v, [k]: e.target.value });
@@ -160,6 +161,10 @@ function NewBill({ contracts, onDone, onClose }) {
           <label>Billing month<input className="input" placeholder="auto from period end" value={v.billing_month} onChange={set("billing_month")} /></label>
           <label>Amount (₹)<input className="input" type="number" value={v.amount} onChange={set("amount")} /></label>
         </div>
+        {/* QA-2026-11b: one bill per contract and period, unless the desk says it is a supplementary one */}
+        <label className="gmuted" style={{ fontSize: 12, display: "block", marginTop: 8 }}>
+          <input type="checkbox" checked={v.allow_second} onChange={(e) => setV({ ...v, allow_second: e.target.checked })} /> second bill for this period (supplementary)
+        </label>
         {err && <div className="error-note" style={{ marginTop: 8 }}>{err}</div>}
         <div className="gmodal__foot">
           <button className="btn ghost" onClick={onClose}>Cancel</button>

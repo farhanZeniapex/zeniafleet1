@@ -27,6 +27,7 @@ export default function GovDrivers() {
       <GovHead
         crumb="Government Contracts › Driver Management"
         title="Driver Management"
+        hint="the drivers enrolled on your government contracts, one card per driver, with the documents each contract needs. A new driver is saved to the Driver Master and, when you pick a contract, enrolled on it."
         sub="A driver is Blocked automatically while any mandatory document is missing: tap a document to correct it"
         actions={<button className="btn" onClick={() => setAdding(true)}>+ New driver</button>}
       />
@@ -67,12 +68,17 @@ export default function GovDrivers() {
                   <span>Vendor<b>{d.vendor}</b></span>
                   <span>Vehicle<b className="mono">{d.vehicle}</b></span>
                   <span>Client<b>{d.client}</b></span>
+                  <span>Contract<b className="mono">{d.contractNo || "-"}</b></span>
                   <span>Trips<b>{d.trips_count} · ★{d.rating}</b></span>
                 </div>
                 <div className={`gcard2__lic${d.licenceDays != null && d.licenceDays <= 90 ? " gwarn" : ""}`}>
                   Licence {dmy(d.licence_expiry)}
                   {d.licenceDays != null && d.licenceDays <= 90 ? ` · ${d.licenceDays}d left` : ""}
                 </div>
+                {/* QA-2026-11b: one card per driver; his other enrolments are named, not repeated as cards */}
+                {d.otherContracts && d.otherContracts.length > 0 && (
+                  <div className="gmuted" style={{ fontSize: 12, padding: "0 14px 6px" }}>Also enrolled on: {d.otherContracts.join(", ")}</div>
+                )}
                 <div className="gpackrow">
                   <span className={d.docsMissing.length ? "gwarn" : "gok"}>
                     {d.docs.filter((x) => x.on).length}/4 documents
@@ -100,12 +106,27 @@ export default function GovDrivers() {
             ["dl_expiry", "DL expiry", "date"],
             ["home_city", "City", "text"],
             ["vendor_id", "Vendor", "select", false, [["", "- In-house -"], ...((vendors.data?.vendors) || []).map((v) => [v.id, v.name])]],
+            ["contract_id", "Enrol on contract", "select", false, [["", "- Not yet -"], ...((data?.contractOptions) || []).map((c) => [c.id, c.label])]],
           ]}
-          initial={{ home_city: me.data?.tenant?.city || "", vendor_id: "" }}
+          initial={{ home_city: me.data?.tenant?.city || "", vendor_id: "", contract_id: "" }}
           onClose={() => setAdding(false)}
           onSaved={async (f) => {
             const picked = ((vendors.data?.vendors) || []).find((v) => String(v.id) === String(f.vendor_id));
-            await api("/core/drivers", { method: "POST", body: { ...f, vendor_id: f.vendor_id || null, vendor: picked ? picked.name : "In-house" } });
+            // QA-2026-11b: is he already in the Driver Master? Then he is enrolled on the contract
+            // (when one is picked) instead of being added a second time.
+            const q = new URLSearchParams({ kind: "driver", name: f.name || "", phone: f.phone_number || "", licence: f.licence_number || "" });
+            const dup = await api(`/gov/lookup/duplicates?${q}`);
+            const hit = (dup.blocking || [])[0];
+            let driverId = null;
+            if (hit) {
+              if (!f.contract_id) throw new Error(`${hit.name}${hit.sub ? " (" + hit.sub + ")" : ""} is already in the Driver Master with the ${hit.why} (driver #${hit.id}). Pick a contract to enrol him, or open him in the Driver Master.`);
+              driverId = hit.id;
+            } else {
+              const { contract_id, ...master } = f;
+              const res = await api("/core/drivers", { method: "POST", body: { ...master, vendor_id: f.vendor_id || null, vendor: picked ? picked.name : "In-house" } });
+              driverId = res?.driver?.id || null;
+            }
+            if (f.contract_id && driverId) await api("/gov/drivers", { method: "POST", body: { driver_id: driverId, contract_id: f.contract_id, vendor_id: f.vendor_id || null } });
             setAdding(false); reload();
           }}
         />
