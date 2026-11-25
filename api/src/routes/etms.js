@@ -41,6 +41,9 @@ const fail = (res, code, message) => {
 const sc = (req, where = {}) => (req.tenantId == null ? where : { ...where, tenant_id: req.tenantId });
 
 // QA-2026-11 P2: every :id in this router must be a positive integer (was a 500 "Unknown column NaN")
+// QA-2026-11c: boarding OTPs are shown only when ETMS_TEST_TOOLS=1 (demo and test
+// servers). Otherwise the passenger alone sees their own code, and nobody sees anyone else's.
+const showDemoOtp = () => process.env.ETMS_TEST_TOOLS === "1"; // opt-in on any server, never by default
 router.param("id", (req, res, next, v) => (/^\d+$/.test(String(v)) ? next() : res.status(400).json({ ok: false, code: "BAD_ID", message: "The id in the address is not valid" })));
 
 /** A thrown 4xx that the route catch blocks turn into a JSON answer. */
@@ -2166,7 +2169,9 @@ router.get("/driver/active-trip", async (req, res) => {
     out.etms_trip_stops = (out.etms_trip_stops || []).sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0)).map((st) => ({
       ...st,
       is_mid_route: !!(st.no_show_reason && String(st.no_show_reason).toLowerCase().includes("mid-route")),
-      demo_otp: st.otp_code || null,
+      demo_otp: showDemoOtp() ? st.otp_code || null : undefined,
+      otp_issued: !!st.otp_code,
+      otp_code: showDemoOtp() ? st.otp_code : undefined, // QA-2026-11c
     }));
     ok(res, { trip: out });
   } catch (e) { failE(res, e); }
@@ -2419,7 +2424,7 @@ router.get("/commute/my-ride", async (req, res) => {
         boarding_status: stop.boarding_status,
         is_mid_route: !!(stop.no_show_reason && String(stop.no_show_reason).toLowerCase().includes("mid-route")),
         no_show_reason: stop.no_show_reason,
-        otp_code: stop.otp_code || "4821",
+        otp_code: stop.otp_code || null, // QA-2026-11c: the passenger's own code, no made-up fallback
         point_addr: stop.point_addr,
         lat: stop.lat,
         lng: stop.lng,
@@ -2443,7 +2448,7 @@ router.get("/commute/my-ride", async (req, res) => {
         passenger_phone: s.etms_employee?.phone || "",
         department: s.etms_employee?.department || "Staff",
         gender: s.etms_employee?.gender || "M",
-        otp_code: s.otp_code || "",
+        otp_code: showDemoOtp() ? s.otp_code || "" : undefined, // QA-2026-11c: never other passengers' codes on production
       })),
       co_passengers: coPassengers,
       driver_gps: driverGps,
@@ -2584,7 +2589,14 @@ router.post("/trips/:id/end", async (req, res) => {
 });
 
 /** Reset / Reopen a trip for live testing simulation */
+// QA-2026-11c: demo and test helpers (reset a trip to a scripted state, fake GPS)
+// must never touch real trips. Off on production unless ETMS_TEST_TOOLS=1.
+const testToolsOff = (res) => {
+  if (process.env.NODE_ENV === "production" && process.env.ETMS_TEST_TOOLS !== "1") { fail(res, 403, "Test tools are switched off on this server"); return true; }
+  return false;
+};
 router.post("/trips/:id/reset-test", async (req, res) => {
+  if (testToolsOff(res)) return;
   try {
     const trip = await models.etms_trips.findOne({ where: sc(req, { id: Number(req.params.id) }) });
     if (!trip) return fail(res, 404, "Trip not found");
@@ -2606,6 +2618,8 @@ router.post("/trips/:id/cancel", async (req, res) => {
   try {
     const trip = await models.etms_trips.findOne({ where: sc(req, { id: Number(req.params.id) }) });
     if (!trip) return fail(res, 404, "Trip not found");
+    // QA-2026-11c: a finished or billed trip cannot be cancelled (it would leave the invoice and payouts behind)
+    if (["completed", "billed", "cancelled"].includes(trip.status)) return fail(res, 409, `This trip is ${trip.status} and cannot be cancelled`);
     await trip.update({ status: "cancelled", updated_at: new Date() });
     await models.etms_trip_stops.update({ boarding_status: "cancelled", updated_at: new Date() }, { where: sc(req, { trip_id: trip.id }) });
     await models.etms_rosters.update({ trip_id: null, status: "booked", updated_at: new Date() }, { where: sc(req, { trip_id: trip.id }) });
@@ -2663,6 +2677,7 @@ router.post("/trips/cancel-day", async (req, res) => {
 
 /** Live GPS Simulation: advances vehicle along next stop sequence, logging GPS ping */
 router.post("/trips/:id/simulate-gps", async (req, res) => {
+  if (testToolsOff(res)) return;
   try {
     const trip = await models.etms_trips.findOne({
       where: sc(req, { id: Number(req.params.id) }),
@@ -3043,7 +3058,8 @@ router.get("/trips/:id", async (req, res) => {
     out.etms_trip_stops = (out.etms_trip_stops || []).map((st) => ({
       ...st,
       otp_issued: !!st.otp_code,
-      demo_otp: st.otp_code || null,
+      demo_otp: showDemoOtp() ? st.otp_code || null : undefined,
+      otp_code: showDemoOtp() ? st.otp_code : undefined, // QA-2026-11c
     }));
     ok(res, { trip: out });
   } catch (e) { failE(res, e); }

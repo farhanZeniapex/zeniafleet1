@@ -22,7 +22,7 @@ module.exports = (sequelize, DataTypes) => {
     lng: { type: DataTypes.DECIMAL(10, 7), allowNull: true },
     eta: { type: DataTypes.DATE, allowNull: true },
     // pending | boarded | no_show | dropped
-    boarding_status: { type: DataTypes.STRING(10), allowNull: false, defaultValue: "pending" },
+    boarding_status: { type: DataTypes.STRING(32), allowNull: false, defaultValue: "pending" }, // QA-2026-11c: rescue statuses are longer than 10
     board_at: { type: DataTypes.DATE, allowNull: true },
     board_gps_lat: { type: DataTypes.DECIMAL(10, 7), allowNull: true },
     board_gps_lng: { type: DataTypes.DECIMAL(10, 7), allowNull: true },
