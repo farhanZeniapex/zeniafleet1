@@ -1256,10 +1256,10 @@ export default function UnifiedFleetTvWall() {
         .leaflet-tooltip-right::before { border-right-color: rgba(9, 13, 22, 0.96) !important; }
         @keyframes zfTvFlowForward {
           0% {
-            stroke-dashoffset: 48;
+            stroke-dashoffset: 0;
           }
           100% {
-            stroke-dashoffset: 0;
+            stroke-dashoffset: -48;
           }
         }
         .zf-tv-flow-line {
