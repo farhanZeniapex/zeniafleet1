@@ -1,13 +1,18 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
-import { useSearchParams, Link } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import * as XLSX from "xlsx";
 import { api } from "../../api.js";
 import { useAsync, Modal } from "../../components/bits.jsx";
-import { useCustomer, statusPill } from "./_shared.jsx";
+import { useCustomer } from "./_shared.jsx";
 import EtmsRouteMakingMap from "./EtmsRouteMakingMap.jsx";
 import "./etms.css";
 
 const today = () => new Date().toISOString().slice(0, 10);
+
+const cleanName = (n) => {
+  if (!n) return "Corridor";
+  return String(n).replace(/\s*\(Auto-Optimized VRP\)/gi, "").trim();
+};
 
 const formatTime12 = (t) => {
   if (!t) return "-";
@@ -34,16 +39,25 @@ export default function EtmsRouteMaking() {
   const [date, setDate] = useState(searchParams.get("date") || today());
   const [direction, setDirection] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
+  const [leftTab, setLeftTab] = useState("corridors"); // 'corridors' | 'unassigned'
   const [filterType, setFilterType] = useState("all"); // 'all' | 'escort' | 'capacity' | 'pending'
   const [selectedCorridorId, setSelectedCorridorId] = useState(null);
   const [selectedStopId, setSelectedStopId] = useState(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
-  // Modals state
-  const [dragLocationModal, setDragLocationModal] = useState(null); // { stop, lat, lng, isPermanent: false }
+  // Drag and drop states
+  const [draggedStopIdx, setDraggedStopIdx] = useState(null);
+  const [dragOverStopIdx, setDragOverStopIdx] = useState(null);
+  const [draggedEmployee, setDraggedEmployee] = useState(null);
+
+  // Modals
+  const [dragLocationModal, setDragLocationModal] = useState(null);
   const [transferModalStop, setTransferModalStop] = useState(null);
   const [insertStopModalOpen, setInsertStopModalOpen] = useState(false);
+  const [assignCabModalOpen, setAssignCabModalOpen] = useState(false);
+  const [assignForm, setAssignForm] = useState({ vehicle_id: "", driver_id: "" });
   const [newStopForm, setNewStopForm] = useState({ employee_id: "", seq: 1, point_addr: "", lat: 23.0338, lng: 72.5126, is_permanent: false });
+
   const [busyAction, setBusyAction] = useState(false);
   const [toastMsg, setToastMsg] = useState("");
 
@@ -52,7 +66,7 @@ export default function EtmsRouteMaking() {
     setTimeout(() => setToastMsg(""), 4500);
   };
 
-  // Fetch Sites
+  // Data queries
   const sitesQ = useAsync(
     () => (cust.customerId ? api(`/etms/sites?customer_id=${cust.customerId}`) : Promise.resolve({ sites: [] })),
     [cust.customerId]
@@ -66,28 +80,31 @@ export default function EtmsRouteMaking() {
     }
   }, [sites, selectedSiteId]);
 
-  // Fetch Live Tower & Trips
   const towerQ = useAsync(() => api("/etms/tower/live"), []);
   const tripsQ = useAsync(
     () => (selectedSiteId ? api(`/etms/trips?site_id=${selectedSiteId}${date ? `&ride_date=${date}` : ""}`) : Promise.resolve({ trips: [] })),
     [selectedSiteId, date]
   );
   const employeesQ = useAsync(
-    () => (cust.customerId ? api(`/etms/employees?customer_id=${cust.customerId}&limit=200`) : Promise.resolve({ rows: [] })),
+    () => (cust.customerId ? api(`/etms/employees?customer_id=${cust.customerId}&limit=300`) : Promise.resolve({ rows: [] })),
     [cust.customerId]
   );
+  const compQ = useAsync(() => api("/etms/compliance/fleet"), []);
 
   const rawTrips = tripsQ.data?.trips || [];
   const rawCorridors = towerQ.data?.corridors || [];
   const allEmployees = employeesQ.data?.rows || employeesQ.data?.employees || [];
+  const complianceData = compQ.data || {};
+  const driversList = complianceData.drivers || [];
+  const vehiclesList = complianceData.vehicles || [];
 
-  // Unified Corridors List
+  // Unified Clean Corridors List
   const corridors = useMemo(() => {
     if (rawTrips.length > 0) {
       return rawTrips.map((t, idx) => {
         const stops = [...(t.etms_trip_stops || [])].sort((a, b) => (Number(a.seq) || 0) - (Number(b.seq) || 0));
         const firstStop = stops[0]?.point_addr || "";
-        let corridorName = t.notes && !t.notes.startsWith("{") ? t.notes : null;
+        let corridorName = t.notes && !t.notes.startsWith("{") ? cleanName(t.notes) : null;
         if (!corridorName) {
           if (firstStop.toLowerCase().includes("gandhinagar")) corridorName = "Gandhinagar City Corridor";
           else if (firstStop.toLowerCase().includes("ahmedabad") || firstStop.toLowerCase().includes("bopal")) corridorName = "Ahmedabad Main Corridor";
@@ -97,17 +114,19 @@ export default function EtmsRouteMaking() {
           id: t.id,
           trip_id: t.id,
           trip_code: t.trip_code || `ETMS-R${t.id}`,
-          name: corridorName,
+          name: cleanName(corridorName),
           direction: t.direction || "logout",
           status: t.status || "planned",
           distance_km: t.distance_km || 25.4,
           duration_mins: t.duration_mins || 55,
           vehicle: t.fleet_vehicle ? {
+            id: t.fleet_vehicle.id,
             registration_number: t.fleet_vehicle.registration_number,
             model: t.fleet_vehicle.brand_model,
             seats: t.fleet_vehicle.seats || 6,
           } : null,
           driver: t.driver ? {
+            id: t.driver.id,
             name: t.driver.name,
             phone: t.driver.phone_number,
           } : null,
@@ -133,10 +152,10 @@ export default function EtmsRouteMaking() {
         };
       });
     }
-    return rawCorridors;
+    return rawCorridors.map((c) => ({ ...c, name: cleanName(c.name) }));
   }, [rawTrips, rawCorridors, sites]);
 
-  // Auto-select first corridor if none selected
+  // Auto-select first corridor
   useEffect(() => {
     if (corridors.length > 0 && !selectedCorridorId) {
       setSelectedCorridorId(corridors[0].id);
@@ -147,7 +166,19 @@ export default function EtmsRouteMaking() {
     return corridors.find((c) => c.id === selectedCorridorId) || corridors[0] || null;
   }, [corridors, selectedCorridorId]);
 
-  // Scalable Filtered Corridors (Supports 100+ rides easily)
+  // Unassigned Employees Pool (Not yet in this active corridor)
+  const unassignedEmployees = useMemo(() => {
+    const assignedIds = new Set();
+    corridors.forEach((c) => {
+      (c.stops || []).forEach((s) => {
+        if (s.employee_id) assignedIds.add(Number(s.employee_id));
+      });
+    });
+
+    return allEmployees.filter((e) => !assignedIds.has(Number(e.id)));
+  }, [allEmployees, corridors]);
+
+  // Scalable Filtered Corridors
   const filteredCorridors = useMemo(() => {
     return corridors.filter((c) => {
       if (direction !== "all" && (c.direction || "logout").toLowerCase() !== direction.toLowerCase()) return false;
@@ -165,7 +196,18 @@ export default function EtmsRouteMaking() {
     });
   }, [corridors, direction, filterType, searchQuery]);
 
-  // 1-Click Excel Export (Fleet Summary + Passenger Manifest)
+  // Filtered Unassigned Pool
+  const filteredUnassigned = useMemo(() => {
+    if (!searchQuery.trim()) return unassignedEmployees;
+    const q = searchQuery.toLowerCase();
+    return unassignedEmployees.filter((e) =>
+      (e.name || "").toLowerCase().includes(q) ||
+      (e.home_address || "").toLowerCase().includes(q) ||
+      (e.emp_code || "").toLowerCase().includes(q)
+    );
+  }, [unassignedEmployees, searchQuery]);
+
+  // 1-Click Excel Export
   const handleExportExcel = () => {
     if (corridors.length === 0) {
       alert("No corridors available to export.");
@@ -213,12 +255,14 @@ export default function EtmsRouteMaking() {
     showToast(`Exported ${corridors.length} corridors and ${manifestRows.length} passenger stops to Excel.`);
   };
 
-  // Reorder Stops (Move Up / Down)
-  const handleMoveStop = async (stopIndex, targetIndex) => {
-    if (!activeCorridor || targetIndex < 0 || targetIndex >= activeCorridor.stops.length) return;
+  // Reorder Stops (via Drag or Button)
+  const handleMoveStop = async (fromIdx, toIdx) => {
+    if (!activeCorridor || fromIdx === toIdx || fromIdx == null || toIdx == null) return;
+    if (fromIdx < 0 || fromIdx >= activeCorridor.stops.length || toIdx < 0 || toIdx >= activeCorridor.stops.length) return;
+
     const reordered = [...activeCorridor.stops];
-    const [moved] = reordered.splice(stopIndex, 1);
-    reordered.splice(targetIndex, 0, moved);
+    const [moved] = reordered.splice(fromIdx, 1);
+    reordered.splice(toIdx, 0, moved);
 
     const stopIds = reordered.map((s) => s.id);
     setBusyAction(true);
@@ -228,20 +272,51 @@ export default function EtmsRouteMaking() {
         body: { stop_ids: stopIds },
       });
       tripsQ.reload();
-      showToast("Stop sequence reordered successfully.");
+      showToast(`Stop sequence updated: ${moved.passenger_name} moved to Stop #${toIdx + 1}`);
     } catch (e) {
       alert(e.message || "Could not reorder stops.");
     } finally {
       setBusyAction(false);
+      setDraggedStopIdx(null);
+      setDragOverStopIdx(null);
     }
   };
 
-  // AI TSP Sequence Optimization (Shortest Distance / Time)
+  // Drag-and-Drop Handler: Adding Unassigned Employee into Active Corridor
+  const handleAddEmployeeToCorridor = async (emp, targetCorridorId = activeCorridor?.id, seqPos = null) => {
+    if (!targetCorridorId || !emp) return;
+    setBusyAction(true);
+    try {
+      const targetCorridor = corridors.find((c) => c.id === targetCorridorId);
+      const targetSeq = seqPos != null ? seqPos : (targetCorridor?.stops || []).length + 1;
+
+      await api(`/etms/trips/${targetCorridorId}/stops/insert`, {
+        method: "POST",
+        body: {
+          employee_id: emp.id,
+          seq: targetSeq,
+          point_addr: emp.pickup_point || emp.home_address || "Home Address",
+          lat: Number(emp.pickup_lat || emp.home_lat || 23.0338),
+          lng: Number(emp.pickup_lng || emp.home_lng || 72.5126),
+          is_permanent: false,
+        },
+      });
+      tripsQ.reload();
+      employeesQ.reload();
+      showToast(`${emp.name} added to ${targetCorridor?.name || "Cab"}`);
+    } catch (e) {
+      alert(e.message || "Failed to add employee to corridor.");
+    } finally {
+      setBusyAction(false);
+      setDraggedEmployee(null);
+    }
+  };
+
+  // AI TSP Sequence Optimization
   const handleOptimizeSequence = async () => {
     if (!activeCorridor || activeCorridor.stops.length <= 2) return;
     setBusyAction(true);
     try {
-      // Re-order stops logically by nearest distance sequence
       const hubLat = Number(activeCorridor.site?.lat || 23.185768);
       const hubLng = Number(activeCorridor.site?.lng || 72.618352);
       const isDrop = (activeCorridor.direction || "logout").toLowerCase() === "logout";
@@ -261,6 +336,31 @@ export default function EtmsRouteMaking() {
       showToast("AI TSP Sequence Optimization applied: KM & Travel Time minimized.");
     } catch (e) {
       alert(e.message || "Optimization failed.");
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  // Assign Cab & Driver to Corridor
+  const handleAssignCabDriver = async () => {
+    if (!activeCorridor || !assignForm.vehicle_id || !assignForm.driver_id) {
+      alert("Please select both a vehicle and a chauffeur.");
+      return;
+    }
+    setBusyAction(true);
+    try {
+      await api(`/etms/trips/${activeCorridor.id}/assign`, {
+        method: "PATCH",
+        body: {
+          vehicle_id: Number(assignForm.vehicle_id),
+          driver_id: Number(assignForm.driver_id),
+        },
+      });
+      setAssignCabModalOpen(false);
+      tripsQ.reload();
+      showToast("Cab & Chauffeur assigned successfully.");
+    } catch (e) {
+      alert(e.message || "Assignment failed.");
     } finally {
       setBusyAction(false);
     }
@@ -376,7 +476,7 @@ export default function EtmsRouteMaking() {
         </div>
       )}
 
-      {/* 1. Header Toolbar (Zero Clutter, Zero Emojis) */}
+      {/* 1. Clean Header Toolbar (Zero Emojis, Zero Clutter) */}
       <div
         style={{
           display: "flex",
@@ -395,7 +495,7 @@ export default function EtmsRouteMaking() {
                 Route Making
               </span>
               <span style={{ fontSize: 10.5, fontWeight: 700, padding: "2px 8px", borderRadius: 4, background: "#f8fafc", color: "#475569", border: "1px solid #e2e8f0" }}>
-                Interactive Editor
+                Interactive Studio
               </span>
             </div>
             <div style={{ fontSize: 11, color: "#64748b" }}>
@@ -491,10 +591,10 @@ export default function EtmsRouteMaking() {
 
       {/* 2. Main 3-Column Studio Workspace */}
       <div style={{ display: "flex", flex: 1, overflow: "hidden" }}>
-        {/* Left Column: High-Density Searchable Corridor Ledger (Supports 100+ Rides) */}
+        {/* Left Column: High-Density Ledger with 2 Tabs: [ Corridors ] & [ Unassigned Pool ] */}
         <div
           style={{
-            width: "300px",
+            width: "310px",
             borderRight: "1px solid #e2e8f0",
             display: "flex",
             flexDirection: "column",
@@ -502,11 +602,49 @@ export default function EtmsRouteMaking() {
             flexShrink: 0,
           }}
         >
-          {/* Search & Filter Header */}
-          <div style={{ padding: "10px 12px", borderBottom: "1px solid #f1f5f9" }}>
+          {/* Tabs: Corridors vs Unassigned Employees */}
+          <div style={{ display: "flex", borderBottom: "1px solid #e2e8f0" }}>
+            <button
+              type="button"
+              onClick={() => setLeftTab("corridors")}
+              style={{
+                flex: 1,
+                padding: "8px 10px",
+                fontSize: 11,
+                fontWeight: leftTab === "corridors" ? 700 : 500,
+                border: "none",
+                background: leftTab === "corridors" ? "#ffffff" : "#f8fafc",
+                color: leftTab === "corridors" ? "#ea580c" : "#64748b",
+                borderBottom: leftTab === "corridors" ? "2px solid #ea580c" : "none",
+                cursor: "pointer",
+              }}
+            >
+              Corridors ({corridors.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setLeftTab("unassigned")}
+              style={{
+                flex: 1,
+                padding: "8px 10px",
+                fontSize: 11,
+                fontWeight: leftTab === "unassigned" ? 700 : 500,
+                border: "none",
+                background: leftTab === "unassigned" ? "#ffffff" : "#f8fafc",
+                color: leftTab === "unassigned" ? "#ea580c" : "#64748b",
+                borderBottom: leftTab === "unassigned" ? "2px solid #ea580c" : "none",
+                cursor: "pointer",
+              }}
+            >
+              Unassigned Pool ({unassignedEmployees.length})
+            </button>
+          </div>
+
+          {/* Search Bar */}
+          <div style={{ padding: "8px 10px", borderBottom: "1px solid #f1f5f9" }}>
             <input
               type="text"
-              placeholder="Search cab, driver, stop..."
+              placeholder={leftTab === "corridors" ? "Search cab, driver, stop..." : "Search employee name, address..."}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               style={{
@@ -519,93 +657,163 @@ export default function EtmsRouteMaking() {
                 boxSizing: "border-box",
               }}
             />
-            <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
-              {[
-                { id: "all", label: `All (${corridors.length})` },
-                { id: "escort", label: "Escort" },
-                { id: "pending", label: "Planned" },
-              ].map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  onClick={() => setFilterType(f.id)}
-                  style={{
-                    border: "none",
-                    padding: "2px 8px",
-                    borderRadius: 4,
-                    fontSize: 10,
-                    fontWeight: filterType === f.id ? 700 : 500,
-                    background: filterType === f.id ? "#ea580c" : "#f1f5f9",
-                    color: filterType === f.id ? "#ffffff" : "#475569",
-                    cursor: "pointer",
-                  }}
-                >
-                  {f.label}
-                </button>
-              ))}
-            </div>
           </div>
 
-          {/* Scrollable Corridors List */}
-          <div style={{ flex: 1, overflowY: "auto", padding: "8px" }}>
-            {filteredCorridors.length === 0 ? (
-              <div style={{ padding: 24, textAlign: "center", color: "#94a3b8", fontSize: 11.5 }}>
-                No corridors match filter.
-              </div>
-            ) : (
-              filteredCorridors.map((c) => {
-                const isSelected = activeCorridor?.id === c.id;
-                const isOverCap = c.seats_filled > (c.seats_total || 6);
+          {/* TAB 1: CORRIDORS LIST */}
+          {leftTab === "corridors" && (
+            <div style={{ flex: 1, overflowY: "auto", padding: "8px" }}>
+              {filteredCorridors.length === 0 ? (
+                <div style={{ padding: 24, textAlign: "center", color: "#94a3b8", fontSize: 11.5 }}>
+                  No corridors match filter.
+                </div>
+              ) : (
+                filteredCorridors.map((c) => {
+                  const isSelected = activeCorridor?.id === c.id;
+                  const isOverCap = c.seats_filled > (c.seats_total || 6);
 
-                return (
+                  return (
+                    <div
+                      key={c.id}
+                      onClick={() => setSelectedCorridorId(c.id)}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = "copy";
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        if (draggedEmployee) {
+                          handleAddEmployeeToCorridor(draggedEmployee, c.id);
+                        }
+                      }}
+                      style={{
+                        padding: "10px 12px",
+                        borderRadius: 6,
+                        marginBottom: 6,
+                        cursor: "pointer",
+                        border: isSelected ? "2px solid #ea580c" : "1px solid #e2e8f0",
+                        background: isSelected ? "#fff7ed" : "#ffffff",
+                        transition: "all 0.15s ease",
+                      }}
+                    >
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                        <span style={{ fontSize: 12, fontWeight: 700, color: "#0f172a" }}>
+                          {c.name}
+                        </span>
+                        <span
+                          style={{
+                            fontSize: 9.5,
+                            fontWeight: 700,
+                            padding: "1px 6px",
+                            borderRadius: 4,
+                            background: isOverCap ? "#fee2e2" : "#f1f5f9",
+                            color: isOverCap ? "#b91c1c" : "#475569",
+                          }}
+                        >
+                          {c.seats_filled}/{c.seats_total || 6} Pax
+                        </span>
+                      </div>
+
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 4 }}>
+                        <span style={{ fontSize: 11, color: "#64748b" }}>
+                          {c.vehicle?.registration_number || "Unallocated"} · {c.driver?.name || "No Driver"}
+                        </span>
+                        <span style={{ fontSize: 10, color: "#94a3b8" }}>
+                          {c.distance_km} km · {c.duration_mins}m
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          )}
+
+          {/* TAB 2: UNASSIGNED EMPLOYEE POOL (Draggable Cards) */}
+          {leftTab === "unassigned" && (
+            <div style={{ flex: 1, overflowY: "auto", padding: "8px" }}>
+              <div style={{ fontSize: 10.5, color: "#64748b", padding: "4px 6px", marginBottom: 6 }}>
+                Drag any employee into the map or right timeline to add:
+              </div>
+
+              {filteredUnassigned.length === 0 ? (
+                <div style={{ padding: 24, textAlign: "center", color: "#94a3b8", fontSize: 11.5 }}>
+                  All passengers are currently assigned to trips.
+                </div>
+              ) : (
+                filteredUnassigned.map((emp) => (
                   <div
-                    key={c.id}
-                    onClick={() => setSelectedCorridorId(c.id)}
+                    key={emp.id}
+                    draggable={true}
+                    onDragStart={(e) => {
+                      setDraggedEmployee(emp);
+                      e.dataTransfer.setData("application/json", JSON.stringify(emp));
+                    }}
                     style={{
-                      padding: "10px 12px",
+                      padding: "8px 10px",
                       borderRadius: 6,
                       marginBottom: 6,
-                      cursor: "pointer",
-                      border: isSelected ? "2px solid #ea580c" : "1px solid #e2e8f0",
-                      background: isSelected ? "#fff7ed" : "#ffffff",
-                      transition: "all 0.15s ease",
+                      border: "1px solid #cbd5e1",
+                      background: "#f8fafc",
+                      cursor: "grab",
+                      boxShadow: "0 1px 3px rgba(0,0,0,0.05)",
                     }}
                   >
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                      <span style={{ fontSize: 12, fontWeight: 700, color: "#0f172a" }}>
-                        {c.name}
+                      <span style={{ fontSize: 11.5, fontWeight: 700, color: "#0f172a" }}>
+                        ⠿ {emp.name}
                       </span>
-                      <span
+                      <span style={{ fontSize: 9.5, fontWeight: 600, color: "#64748b" }}>
+                        {emp.emp_code || `EMP-${emp.id}`}
+                      </span>
+                    </div>
+
+                    <div style={{ fontSize: 10, color: "#64748b", marginTop: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                      {emp.pickup_point || emp.home_address || "Ahmedabad"}
+                    </div>
+
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 6 }}>
+                      <span style={{ fontSize: 9.5, color: emp.gender === "F" ? "#7c3aed" : "#64748b", fontWeight: 600 }}>
+                        {emp.gender === "F" ? "Female (Escort Req)" : "Male"}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleAddEmployeeToCorridor(emp, activeCorridor?.id)}
+                        disabled={!activeCorridor}
                         style={{
+                          border: "1px solid #ea580c",
+                          background: "#fff7ed",
+                          color: "#ea580c",
                           fontSize: 9.5,
                           fontWeight: 700,
-                          padding: "1px 6px",
+                          padding: "2px 8px",
                           borderRadius: 4,
-                          background: isOverCap ? "#fee2e2" : "#f1f5f9",
-                          color: isOverCap ? "#b91c1c" : "#475569",
+                          cursor: "pointer",
                         }}
                       >
-                        {c.seats_filled}/{c.seats_total || 6} Pax
-                      </span>
-                    </div>
-
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 4 }}>
-                      <span style={{ fontSize: 11, color: "#64748b" }}>
-                        {c.vehicle?.registration_number || "Unallocated"} · {c.driver?.name || "No Driver"}
-                      </span>
-                      <span style={{ fontSize: 10, color: "#94a3b8" }}>
-                        {c.distance_km} km · {c.duration_mins}m
-                      </span>
+                        + Add to Car
+                      </button>
                     </div>
                   </div>
-                );
-              })
-            )}
-          </div>
+                ))
+              )}
+            </div>
+          )}
         </div>
 
-        {/* Center Column: Interactive Studio Canvas Map */}
-        <div style={{ flex: 1, position: "relative", minWidth: 0 }}>
+        {/* Center Column: Interactive Studio Canvas Map (Clean OSM Tiles) */}
+        <div
+          style={{ flex: 1, position: "relative", minWidth: 0 }}
+          onDragOver={(e) => {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = "copy";
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            if (draggedEmployee && activeCorridor) {
+              handleAddEmployeeToCorridor(draggedEmployee, activeCorridor.id);
+            }
+          }}
+        >
           <EtmsRouteMakingMap
             corridor={activeCorridor}
             hubCoord={hubCoord}
@@ -615,15 +823,25 @@ export default function EtmsRouteMaking() {
           />
         </div>
 
-        {/* Right Column: Stop Sequence & Reordering Timeline */}
+        {/* Right Column: Stop Sequence & Drag Reorder Timeline */}
         <div
           style={{
-            width: "360px",
+            width: "370px",
             borderLeft: "1px solid #e2e8f0",
             display: "flex",
             flexDirection: "column",
             background: "#ffffff",
             flexShrink: 0,
+          }}
+          onDragOver={(e) => {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = "copy";
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            if (draggedEmployee && activeCorridor) {
+              handleAddEmployeeToCorridor(draggedEmployee, activeCorridor.id);
+            }
           }}
         >
           {activeCorridor ? (
@@ -638,8 +856,32 @@ export default function EtmsRouteMaking() {
                     Trip #{activeCorridor.id}
                   </span>
                 </div>
-                <div style={{ fontSize: 11, color: "#64748b", marginTop: 2 }}>
-                  {activeCorridor.vehicle?.registration_number || "Cab Pending"} · {activeCorridor.driver?.name || "Chauffeur Pending"}
+
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 4 }}>
+                  <span style={{ fontSize: 11, color: "#64748b" }}>
+                    {activeCorridor.vehicle?.registration_number || "Cab Pending"} · {activeCorridor.driver?.name || "Driver Pending"}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAssignForm({
+                        vehicle_id: activeCorridor.vehicle?.id || "",
+                        driver_id: activeCorridor.driver?.id || "",
+                      });
+                      setAssignCabModalOpen(true);
+                    }}
+                    style={{
+                      border: "none",
+                      background: "transparent",
+                      color: "#ea580c",
+                      fontSize: 10.5,
+                      fontWeight: 700,
+                      cursor: "pointer",
+                      textDecoration: "underline",
+                    }}
+                  >
+                    Change Cab/Driver
+                  </button>
                 </div>
 
                 {/* Capacity Gauge */}
@@ -708,14 +950,39 @@ export default function EtmsRouteMaking() {
                 </div>
               </div>
 
-              {/* Stop Sequence List with Move Up / Down Buttons */}
+              {/* Stop Sequence List with FULL HTML5 DRAG AND DROP */}
               <div style={{ flex: 1, overflowY: "auto", padding: "10px" }}>
+                <div style={{ fontSize: 10.5, color: "#94a3b8", marginBottom: 6 }}>
+                  Tip: Drag card by handle ⠿ or use ▲ ▼ to reorder stops
+                </div>
+
                 {activeCorridor.stops.map((s, idx) => {
                   const isSelected = selectedStopId === s.id;
+                  const isDragOver = dragOverStopIdx === idx;
 
                   return (
                     <div
                       key={s.id}
+                      draggable={true}
+                      onDragStart={(e) => {
+                        setDraggedStopIdx(idx);
+                        e.dataTransfer.setData("text/plain", String(idx));
+                      }}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        setDragOverStopIdx(idx);
+                      }}
+                      onDragLeave={() => {
+                        if (dragOverStopIdx === idx) setDragOverStopIdx(null);
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        if (draggedStopIdx != null) {
+                          handleMoveStop(draggedStopIdx, idx);
+                        } else if (draggedEmployee) {
+                          handleAddEmployeeToCorridor(draggedEmployee, activeCorridor.id, idx + 1);
+                        }
+                      }}
                       onClick={() => setSelectedStopId(s.id)}
                       style={{
                         display: "flex",
@@ -724,10 +991,22 @@ export default function EtmsRouteMaking() {
                         padding: "8px 10px",
                         borderRadius: 6,
                         marginBottom: 6,
-                        border: isSelected ? "1px solid #ea580c" : "1px solid #f1f5f9",
+                        border: isDragOver
+                          ? "2px dashed #ea580c"
+                          : isSelected
+                          ? "1px solid #ea580c"
+                          : "1px solid #e2e8f0",
                         background: isSelected ? "#fff7ed" : "#ffffff",
+                        cursor: "grab",
+                        opacity: draggedStopIdx === idx ? 0.4 : 1,
+                        transition: "all 0.15s ease",
                       }}
                     >
+                      {/* Drag Handle */}
+                      <span style={{ fontSize: 13, color: "#94a3b8", cursor: "grab", userSelect: "none" }}>
+                        ⠿
+                      </span>
+
                       {/* Sequence Badge */}
                       <span
                         style={{
@@ -762,7 +1041,7 @@ export default function EtmsRouteMaking() {
                         </div>
                       </div>
 
-                      {/* Move Up / Down Reorder Controls */}
+                      {/* Move Up / Down Buttons */}
                       <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
                         <button
                           type="button"
@@ -804,7 +1083,7 @@ export default function EtmsRouteMaking() {
                         </button>
                       </div>
 
-                      {/* Quick Transfer Option */}
+                      {/* Transfer Option */}
                       <button
                         type="button"
                         onClick={(e) => {
@@ -838,7 +1117,55 @@ export default function EtmsRouteMaking() {
         </div>
       </div>
 
-      {/* MODAL 1: Confirm Dragged Location (Today Only vs Permanent) */}
+      {/* MODAL 1: Assign Cab & Chauffeur */}
+      {assignCabModalOpen && (
+        <Modal open onClose={() => setAssignCabModalOpen(false)} title="Assign Cab & Chauffeur">
+          <div style={{ padding: "6px 0", fontSize: 12 }}>
+            <div style={{ marginBottom: 12 }}>
+              <label style={{ fontSize: 11, fontWeight: 700, color: "#475569" }}>Select Fleet Vehicle:</label>
+              <select
+                value={assignForm.vehicle_id}
+                onChange={(e) => setAssignForm({ ...assignForm, vehicle_id: e.target.value })}
+                style={{ width: "100%", padding: "6px", fontSize: 11.5, borderRadius: 6, border: "1px solid #cbd5e1", marginTop: 4 }}
+              >
+                <option value="">-- Choose Cab --</option>
+                {vehiclesList.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.registration_number} · {v.brand_model} ({v.seats} Seats) {v.compliant ? "✓ Compliant" : "⚠ Doc Expired"}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div style={{ marginBottom: 14 }}>
+              <label style={{ fontSize: 11, fontWeight: 700, color: "#475569" }}>Select Assigned Chauffeur:</label>
+              <select
+                value={assignForm.driver_id}
+                onChange={(e) => setAssignForm({ ...assignForm, driver_id: e.target.value })}
+                style={{ width: "100%", padding: "6px", fontSize: 11.5, borderRadius: 6, border: "1px solid #cbd5e1", marginTop: 4 }}
+              >
+                <option value="">-- Choose Driver --</option>
+                {driversList.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name} · {d.phone} {d.compliant ? "✓ Active & Compliant" : "⚠ DL Pending"}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+              <button type="button" className="etms-btn etms-btn--ghost" onClick={() => setAssignCabModalOpen(false)}>
+                Cancel
+              </button>
+              <button type="button" className="etms-btn etms-btn--primary" disabled={busyAction} onClick={handleAssignCabDriver}>
+                {busyAction ? "Assigning..." : "Confirm Allocation"}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {/* MODAL 2: Confirm Dragged Location (Today Only vs Permanent) */}
       {dragLocationModal && (
         <Modal open onClose={() => setDragLocationModal(null)} title="Update Stop Pickup Location">
           <div style={{ padding: "6px 0", fontSize: 12, color: "#334155" }}>
@@ -904,7 +1231,7 @@ export default function EtmsRouteMaking() {
         </Modal>
       )}
 
-      {/* MODAL 2: Transfer Passenger to Another Cab */}
+      {/* MODAL 3: Transfer Passenger to Another Cab */}
       {transferModalStop && (
         <Modal open onClose={() => setTransferModalStop(null)} title="Transfer Passenger to Another Cab">
           <div style={{ padding: "6px 0", fontSize: 12 }}>
@@ -940,7 +1267,7 @@ export default function EtmsRouteMaking() {
         </Modal>
       )}
 
-      {/* MODAL 3: Insert En-Route Stop */}
+      {/* MODAL 4: Insert En-Route Stop */}
       {insertStopModalOpen && (
         <Modal open onClose={() => setInsertStopModalOpen(false)} title="Insert En-Route Stop">
           <div style={{ padding: "6px 0", fontSize: 12 }}>
