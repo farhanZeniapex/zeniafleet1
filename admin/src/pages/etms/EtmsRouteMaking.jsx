@@ -578,28 +578,29 @@ export default function EtmsRouteMaking() {
         }}
       >
         {/* Title & Badge */}
-        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0, flexShrink: 0 }}>
           <div>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <span style={{ fontSize: 14, fontWeight: 900, color: "#0f172a", letterSpacing: "0.2px" }}>
+              <span style={{ fontSize: 13.5, fontWeight: 900, color: "#0f172a", letterSpacing: "0.2px", whiteSpace: "nowrap" }}>
                 ROUTE MAKING STUDIO
               </span>
               <span
                 style={{
-                  fontSize: 9.5,
+                  fontSize: 9,
                   fontWeight: 800,
                   color: "#ea580c",
                   background: "#fff7ed",
-                  padding: "2px 7px",
+                  padding: "1px 6px",
                   borderRadius: 4,
                   border: "1px solid #fed7aa",
+                  whiteSpace: "nowrap",
                 }}
               >
                 AI & DRAG-DROP
               </span>
             </div>
-            <div style={{ fontSize: 10.5, color: "#64748b" }}>
-              Visual Corridor Scheduling, VRP Optimization & Standby Fleet Allocation
+            <div style={{ fontSize: 10, color: "#64748b", whiteSpace: "nowrap" }}>
+              Visual Corridor Scheduling, VRP Optimization & Standby Fleet
             </div>
           </div>
         </div>

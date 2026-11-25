@@ -443,26 +443,30 @@ export default function EtmsRouteMakingMap({
         <div
           style={{
             position: "absolute",
-            bottom: 44,
+            bottom: 40,
             left: "50%",
             transform: "translateX(-50%)",
             zIndex: 1000,
             background: "rgba(15, 23, 42, 0.94)",
             backdropFilter: "blur(10px)",
             border: "1.5px solid #38bdf8",
-            borderRadius: 30,
+            borderRadius: 24,
             padding: "8px 16px",
             display: "flex",
             alignItems: "center",
+            justifyContent: "space-between",
             gap: 12,
             boxShadow: "0 8px 24px rgba(0,0,0,0.5)",
-            maxWidth: "90%",
+            maxWidth: "85%",
+            width: "max-content",
           }}
         >
-          <span style={{ fontSize: 14 }}>💡</span>
-          <span style={{ fontSize: 11.5, color: "#e2e8f0", fontWeight: 600 }}>
-            {aiSuggestion.message}
-          </span>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <span style={{ fontSize: 13, flexShrink: 0 }}>💡</span>
+            <span style={{ fontSize: 11, color: "#e2e8f0", fontWeight: 600 }}>
+              {aiSuggestion.message}
+            </span>
+          </div>
           <button
             type="button"
             onClick={onApplyAiSuggestion}
@@ -473,9 +477,10 @@ export default function EtmsRouteMakingMap({
               fontWeight: 800,
               fontSize: 10.5,
               padding: "4px 12px",
-              borderRadius: 20,
+              borderRadius: 16,
               cursor: "pointer",
               whiteSpace: "nowrap",
+              flexShrink: 0,
             }}
           >
             Apply Optimization
