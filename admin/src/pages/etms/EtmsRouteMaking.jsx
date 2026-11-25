@@ -4,7 +4,7 @@ import * as XLSX from "xlsx";
 import { api } from "../../api.js";
 import { useAsync, Modal } from "../../components/bits.jsx";
 import { useCustomer, statusPill } from "./_shared.jsx";
-import EtmsRouteMasterMap from "./EtmsRouteMasterMap.jsx";
+import EtmsRouteMakingMap from "./EtmsRouteMakingMap.jsx";
 import "./etms.css";
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -28,7 +28,7 @@ const formatTime12 = (t) => {
   return s;
 };
 
-export default function EtmsRouteMaster() {
+export default function EtmsRouteMaking() {
   const cust = useCustomer();
   const [searchParams] = useSearchParams();
   const [date, setDate] = useState(searchParams.get("date") || today());
@@ -209,7 +209,7 @@ export default function EtmsRouteMaster() {
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(summaryRows), "Fleet Summary");
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(manifestRows), "Employee Manifest");
-    XLSX.writeFile(wb, `ZeniaFleet_RouteMaster_${date}.xlsx`);
+    XLSX.writeFile(wb, `ZeniaFleet_RouteMaking_${date}.xlsx`);
     showToast(`Exported ${corridors.length} corridors and ${manifestRows.length} passenger stops to Excel.`);
   };
 
@@ -392,7 +392,7 @@ export default function EtmsRouteMaster() {
           <div>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <span style={{ fontSize: 16, fontWeight: 800, color: "#0f172a", letterSpacing: "-0.01em" }}>
-                Route Master Studio
+                Route Making
               </span>
               <span style={{ fontSize: 10.5, fontWeight: 700, padding: "2px 8px", borderRadius: 4, background: "#f8fafc", color: "#475569", border: "1px solid #e2e8f0" }}>
                 Interactive Editor
@@ -606,7 +606,7 @@ export default function EtmsRouteMaster() {
 
         {/* Center Column: Interactive Studio Canvas Map */}
         <div style={{ flex: 1, position: "relative", minWidth: 0 }}>
-          <EtmsRouteMasterMap
+          <EtmsRouteMakingMap
             corridor={activeCorridor}
             hubCoord={hubCoord}
             selectedStopId={selectedStopId}

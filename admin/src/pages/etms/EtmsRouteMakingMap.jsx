@@ -46,7 +46,7 @@ const createStopIcon = (seq, isFirst, isLast, isFemale, isCampus = false) => {
   });
 };
 
-export default function EtmsRouteMasterMap({
+export default function EtmsRouteMakingMap({
   corridor,
   hubCoord = [23.185768, 72.618352],
   onStopDragEnd,

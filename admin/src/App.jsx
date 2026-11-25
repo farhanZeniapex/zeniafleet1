@@ -29,7 +29,7 @@ const EtmsEmployees = lazy(() => import("./pages/etms/EtmsEmployees.jsx"));
 const EtmsRoster = lazy(() => import("./pages/etms/EtmsRoster.jsx"));
 const EtmsAllocation = lazy(() => import("./pages/etms/EtmsAllocation.jsx"));
 const EtmsRoutePlanning = lazy(() => import("./pages/etms/EtmsRoutePlanning.jsx"));
-const EtmsRouteMaster = lazy(() => import("./pages/etms/EtmsRouteMaster.jsx"));
+const EtmsRouteMaking = lazy(() => import("./pages/etms/EtmsRouteMaking.jsx"));
 const EtmsDispatcher = lazy(() => import("./pages/etms/EtmsDispatcher.jsx"));
 const EtmsBilling = lazy(() => import("./pages/etms/EtmsBilling.jsx"));
 const EtmsSos = lazy(() => import("./pages/etms/EtmsSos.jsx"));
@@ -1063,8 +1063,10 @@ export default function App() {
       <Route path="/w/corporate_live/roster_shifts" element={<Navigate to="/w/corporate_live/roster-shifts" replace />} />
       <Route path="/w/corporate_live/route-planning" element={<Protected><EtmsRoutePlanning /></Protected>} />
       <Route path="/w/corporate_live/route_planning" element={<Navigate to="/w/corporate_live/route-planning" replace />} />
-      <Route path="/w/corporate_live/route-master" element={<Protected><EtmsRouteMaster /></Protected>} />
-      <Route path="/w/corporate_live/route_master" element={<Navigate to="/w/corporate_live/route-master" replace />} />
+      <Route path="/w/corporate_live/route-making" element={<Protected><EtmsRouteMaking /></Protected>} />
+      <Route path="/w/corporate_live/route_making" element={<Navigate to="/w/corporate_live/route-making" replace />} />
+      <Route path="/w/corporate_live/route-master" element={<Navigate to="/w/corporate_live/route-making" replace />} />
+      <Route path="/w/corporate_live/route_master" element={<Navigate to="/w/corporate_live/route-making" replace />} />
       <Route path="/w/corporate_live/cab-allocation" element={<Protected><EtmsAllocation /></Protected>} />
       <Route path="/w/corporate_live/cab_allocation" element={<Navigate to="/w/corporate_live/cab-allocation" replace />} />
       <Route path="/w/corporate_live/dispatcher-tower" element={<Protected><EtmsDispatcher /></Protected>} />

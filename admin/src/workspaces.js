@@ -109,7 +109,7 @@ export const WORKSPACES = {
         items: [
           { label: "Employee Master", to: "/w/corporate_live/employee-master", key: "etms.employees", real: true, icon: "users" },
           { label: "Roster & Shifts", to: "/w/corporate_live/roster-shifts", key: "etms.roster", real: true, icon: "calendar" },
-          { label: "Route Master (Studio)", to: "/w/corporate_live/route-master", key: "etms.route_master", real: true, icon: "route" },
+          { label: "Route Making", to: "/w/corporate_live/route-making", key: "etms.routes", real: true, icon: "route" },
           { label: "Route Planning (AI)", to: "/w/corporate_live/route-planning", key: "etms.routes", real: true, icon: "route" },
         ],
       },
