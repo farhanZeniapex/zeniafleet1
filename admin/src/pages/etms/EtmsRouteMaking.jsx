@@ -274,7 +274,7 @@ export default function EtmsRouteMaking() {
       tripsQ.reload();
       showToast(`Stop sequence updated: ${moved.passenger_name} moved to Stop #${toIdx + 1}`);
     } catch (e) {
-      alert(e.message || "Could not reorder stops.");
+      showToast(e.message || "Could not reorder stops.");
     } finally {
       setBusyAction(false);
       setDraggedStopIdx(null);
@@ -305,7 +305,7 @@ export default function EtmsRouteMaking() {
       employeesQ.reload();
       showToast(`${emp.name} added to ${targetCorridor?.name || "Cab"}`);
     } catch (e) {
-      alert(e.message || "Failed to add employee to corridor.");
+      showToast(e.message || "Failed to add employee to corridor.");
     } finally {
       setBusyAction(false);
       setDraggedEmployee(null);
@@ -335,7 +335,7 @@ export default function EtmsRouteMaking() {
       tripsQ.reload();
       showToast("AI TSP Sequence Optimization applied: KM & Travel Time minimized.");
     } catch (e) {
-      alert(e.message || "Optimization failed.");
+      showToast(e.message || "Optimization failed.");
     } finally {
       setBusyAction(false);
     }
@@ -344,7 +344,7 @@ export default function EtmsRouteMaking() {
   // Assign Cab & Driver to Corridor
   const handleAssignCabDriver = async () => {
     if (!activeCorridor || !assignForm.vehicle_id || !assignForm.driver_id) {
-      alert("Please select both a vehicle and a chauffeur.");
+      showToast("Please select both a vehicle and a chauffeur.");
       return;
     }
     setBusyAction(true);
@@ -360,7 +360,7 @@ export default function EtmsRouteMaking() {
       tripsQ.reload();
       showToast("Cab & Chauffeur assigned successfully.");
     } catch (e) {
-      alert(e.message || "Assignment failed.");
+      showToast(e.message || "Assignment failed.");
     } finally {
       setBusyAction(false);
     }
@@ -392,7 +392,7 @@ export default function EtmsRouteMaking() {
       tripsQ.reload();
       showToast(`Location updated ${dragLocationModal.isPermanent ? "permanently in Employee Master" : "for today's trip only"}.`);
     } catch (e) {
-      alert(e.message || "Location update failed.");
+      showToast(e.message || "Location update failed.");
     } finally {
       setBusyAction(false);
     }
@@ -411,7 +411,7 @@ export default function EtmsRouteMaking() {
       tripsQ.reload();
       showToast("Passenger transferred to target cab successfully.");
     } catch (e) {
-      alert(e.message || "Transfer failed.");
+      showToast(e.message || "Transfer failed.");
     } finally {
       setBusyAction(false);
     }
@@ -430,7 +430,7 @@ export default function EtmsRouteMaking() {
       tripsQ.reload();
       showToast("New en-route stop inserted into corridor.");
     } catch (e) {
-      alert(e.message || "Could not insert stop.");
+      showToast(e.message || "Could not insert stop.");
     } finally {
       setBusyAction(false);
     }
@@ -699,18 +699,33 @@ export default function EtmsRouteMaking() {
                         <span style={{ fontSize: 12, fontWeight: 700, color: "#0f172a" }}>
                           {c.name}
                         </span>
-                        <span
-                          style={{
-                            fontSize: 9.5,
-                            fontWeight: 700,
-                            padding: "1px 6px",
-                            borderRadius: 4,
-                            background: isOverCap ? "#fee2e2" : "#f1f5f9",
-                            color: isOverCap ? "#b91c1c" : "#475569",
-                          }}
-                        >
-                          {c.seats_filled}/{c.seats_total || 6} Pax
-                        </span>
+                        <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
+                          <span
+                            style={{
+                              fontSize: 9,
+                              fontWeight: 700,
+                              padding: "1px 5px",
+                              borderRadius: 4,
+                              textTransform: "uppercase",
+                              background: c.status === "on_trip" ? "#dbeafe" : c.status === "dispatched" ? "#fef3c7" : "#f1f5f9",
+                              color: c.status === "on_trip" ? "#1e40af" : c.status === "dispatched" ? "#92400e" : "#475569",
+                            }}
+                          >
+                            {c.status === "on_trip" ? "Live" : c.status}
+                          </span>
+                          <span
+                            style={{
+                              fontSize: 9.5,
+                              fontWeight: 700,
+                              padding: "1px 6px",
+                              borderRadius: 4,
+                              background: isOverCap ? "#fee2e2" : "#f1f5f9",
+                              color: isOverCap ? "#b91c1c" : "#475569",
+                            }}
+                          >
+                            {c.seats_filled}/{c.seats_total || 6} Pax
+                          </span>
+                        </div>
                       </div>
 
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 4 }}>
@@ -852,9 +867,24 @@ export default function EtmsRouteMaking() {
                   <span style={{ fontSize: 13, fontWeight: 800, color: "#0f172a" }}>
                     {activeCorridor.name}
                   </span>
-                  <span style={{ fontSize: 10.5, fontWeight: 700, color: "#ea580c" }}>
-                    Trip #{activeCorridor.id}
-                  </span>
+                  <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                    <span
+                      style={{
+                        fontSize: 9.5,
+                        fontWeight: 700,
+                        padding: "2px 6px",
+                        borderRadius: 4,
+                        textTransform: "uppercase",
+                        background: activeCorridor.status === "on_trip" ? "#dbeafe" : "#f1f5f9",
+                        color: activeCorridor.status === "on_trip" ? "#1e40af" : "#475569",
+                      }}
+                    >
+                      {activeCorridor.status === "on_trip" ? "Live On-Road" : activeCorridor.status}
+                    </span>
+                    <span style={{ fontSize: 10.5, fontWeight: 700, color: "#ea580c" }}>
+                      Trip #{activeCorridor.id}
+                    </span>
+                  </div>
                 </div>
 
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 4 }}>
@@ -1032,9 +1062,16 @@ export default function EtmsRouteMaking() {
                           <span style={{ fontSize: 11.5, fontWeight: 700, color: "#0f172a", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                             {s.passenger_name}
                           </span>
-                          <span style={{ fontSize: 10, fontWeight: 600, color: "#64748b" }}>
-                            {s.eta}
-                          </span>
+                          <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
+                            {(s.boarding_status === "boarded" || s.boarding_status === "completed") && (
+                              <span style={{ fontSize: 9, fontWeight: 700, color: "#047857", background: "#d1fae5", padding: "1px 5px", borderRadius: 3 }}>
+                                ✓ Boarded
+                              </span>
+                            )}
+                            <span style={{ fontSize: 10, fontWeight: 600, color: "#64748b" }}>
+                              {s.eta}
+                            </span>
+                          </div>
                         </div>
                         <div style={{ fontSize: 10, color: "#64748b", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                           {s.point_addr}

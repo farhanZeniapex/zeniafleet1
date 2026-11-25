@@ -1844,7 +1844,8 @@ router.post("/trips/:id/stops/reorder", async (req, res) => {
   try {
     const trip = await models.etms_trips.findOne({ where: sc(req, { id: Number(req.params.id) }) });
     if (!trip) return fail(res, 404, "Trip not found");
-    if (!["planned", "allocated", "dispatched"].includes(trip.status)) {
+    // Allow reordering during planned, allocated, dispatched, arriving, and on_trip. Only completed or cancelled are locked.
+    if (["completed", "cancelled"].includes(trip.status)) {
       return res.status(409).json({ ok: false, code: "BAD_TRIP_STATUS", message: `Trip #${trip.id} is ${trip.status} and cannot be modified` });
     }
     const b = req.body || {};
@@ -1899,6 +1900,9 @@ router.post("/trips/:id/stops/insert", async (req, res) => {
   try {
     const trip = await models.etms_trips.findOne({ where: sc(req, { id: Number(req.params.id) }) });
     if (!trip) return fail(res, 404, "Trip not found");
+    if (["completed", "cancelled"].includes(trip.status)) {
+      return res.status(409).json({ ok: false, code: "BAD_TRIP_STATUS", message: `Trip #${trip.id} is ${trip.status} and cannot be modified` });
+    }
     const b = req.body || {};
     const empId = Number(b.employee_id) || null;
     let emp = null;
@@ -1991,6 +1995,9 @@ router.post("/trips/stops/:stopId/transfer", async (req, res) => {
 
     const targetTrip = await models.etms_trips.findOne({ where: sc(req, { id: targetTripId }) });
     if (!targetTrip) return fail(res, 404, "Target trip not found");
+    if (["completed", "cancelled"].includes(targetTrip.status)) {
+      return res.status(409).json({ ok: false, code: "BAD_TRIP_STATUS", message: `Target Trip #${targetTrip.id} is ${targetTrip.status} and cannot receive transfers` });
+    }
 
     const oldTripId = stop.trip_id;
     const targetStopsCount = await models.etms_trip_stops.count({ where: sc(req, { trip_id: targetTripId }) });
