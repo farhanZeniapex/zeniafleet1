@@ -1833,6 +1833,181 @@ router.patch("/trips/:id/assign", async (req, res) => {
   } catch (e) { failE(res, e); }
 });
 
+/**
+ * ============================================================================
+ * ROUTE MASTER STUDIO INTERACTIVE APIS
+ * ============================================================================
+ */
+
+// 1. Reorder stops for a trip (Drag & Drop or Move Up/Down)
+router.post("/trips/:id/stops/reorder", async (req, res) => {
+  try {
+    const trip = await models.etms_trips.findOne({ where: sc(req, { id: Number(req.params.id) }) });
+    if (!trip) return fail(res, 404, "Trip not found");
+    if (!["planned", "allocated", "dispatched"].includes(trip.status)) {
+      return res.status(409).json({ ok: false, code: "BAD_TRIP_STATUS", message: `Trip #${trip.id} is ${trip.status} and cannot be modified` });
+    }
+    const b = req.body || {};
+    const stopIds = Array.isArray(b.stop_ids) ? b.stop_ids.map(Number) : [];
+    if (!stopIds.length) return fail(res, 400, "stop_ids array is required");
+
+    const stops = await models.etms_trip_stops.findAll({ where: sc(req, { trip_id: trip.id }) });
+    const n = stopIds.length;
+    for (let idx = 0; idx < stopIds.length; idx++) {
+      const s = stops.find((x) => x.id === stopIds[idx]);
+      if (!s) continue;
+      s.seq = idx + 1;
+      s.is_first = idx === 0 ? 1 : 0;
+      s.is_last = idx === n - 1 ? 1 : 0;
+      s.updated_at = new Date();
+      await s.save();
+    }
+
+    // Re-snap corridor road geometry
+    const refreshedStops = await models.etms_trip_stops.findAll({
+      where: sc(req, { trip_id: trip.id }),
+      order: [["seq", "ASC"]],
+    });
+    const pts = refreshedStops.filter((s) => s.lat && s.lng).map((s) => [Number(s.lat), Number(s.lng)]);
+    const site = await models.etms_sites.findOne({ where: { tenant_id: req.tenantId, id: trip.site_id } });
+    const hubPt = site?.lat && site?.lng ? [Number(site.lat), Number(site.lng)] : null;
+    if (hubPt) {
+      if ((trip.direction || "logout").toLowerCase() === "logout") pts.unshift(hubPt);
+      else pts.push(hubPt);
+    }
+    if (pts.length >= 2) {
+      const snapped = await etmsRouter.snapCorridorGeometry(pts);
+      if (snapped && snapped.length > 2) {
+        trip.planned_geometry = JSON.stringify(snapped);
+        await trip.save();
+      }
+    }
+
+    const full = await models.etms_trips.findByPk(trip.id, {
+      include: [
+        { model: models.etms_trip_stops, include: [{ model: models.etms_employees }] },
+        { model: models.fleet_vehicles },
+        { model: models.drivers },
+      ],
+    });
+    ok(res, { trip: full });
+  } catch (e) { failE(res, e); }
+});
+
+// 2. Insert new stop into trip
+router.post("/trips/:id/stops/insert", async (req, res) => {
+  try {
+    const trip = await models.etms_trips.findOne({ where: sc(req, { id: Number(req.params.id) }) });
+    if (!trip) return fail(res, 404, "Trip not found");
+    const b = req.body || {};
+    const empId = Number(b.employee_id) || null;
+    let emp = null;
+    if (empId) {
+      emp = await models.etms_employees.findOne({ where: sc(req, { id: empId }) });
+    }
+
+    const currentStops = await models.etms_trip_stops.findAll({
+      where: sc(req, { trip_id: trip.id }),
+      order: [["seq", "ASC"]],
+    });
+
+    const targetSeq = Math.max(1, Math.min(Number(b.seq) || currentStops.length + 1, currentStops.length + 1));
+    for (const s of currentStops) {
+      if (s.seq >= targetSeq) {
+        s.seq += 1;
+        await s.save();
+      }
+    }
+
+    const lat = Number(b.lat) || (emp ? Number(emp.pickup_lat || emp.home_lat) : null);
+    const lng = Number(b.lng) || (emp ? Number(emp.pickup_lng || emp.home_lng) : null);
+    const addr = b.point_addr || (emp ? (emp.pickup_point || emp.home_address) : "Custom Stop");
+
+    const newStop = await models.etms_trip_stops.create({
+      tenant_id: req.tenantId,
+      trip_id: trip.id,
+      employee_id: empId,
+      seq: targetSeq,
+      kind: (trip.direction || "logout").toLowerCase() === "login" ? "pickup" : "drop",
+      point_addr: addr,
+      lat,
+      lng,
+      is_female: emp?.gender === "F" ? 1 : 0,
+      boarding_status: "pending",
+    });
+
+    if (b.is_permanent && emp && lat && lng) {
+      emp.pickup_lat = lat;
+      emp.pickup_lng = lng;
+      emp.pickup_point = addr;
+      await emp.save();
+    }
+
+    // Update seats filled
+    const totalCount = await models.etms_trip_stops.count({ where: sc(req, { trip_id: trip.id }) });
+    trip.seats_filled = totalCount;
+    await trip.save();
+
+    ok(res, { stop: newStop, trip_id: trip.id });
+  } catch (e) { failE(res, e); }
+});
+
+// 3. Update stop location (Today Only vs Permanent)
+router.patch("/trips/stops/:stopId/location", async (req, res) => {
+  try {
+    const stop = await models.etms_trip_stops.findOne({ where: sc(req, { id: Number(req.params.stopId) }) });
+    if (!stop) return fail(res, 404, "Stop not found");
+    const b = req.body || {};
+    if (b.lat != null && b.lng != null) {
+      stop.lat = Number(b.lat);
+      stop.lng = Number(b.lng);
+    }
+    if (b.point_addr) stop.point_addr = b.point_addr;
+    stop.updated_at = new Date();
+    await stop.save();
+
+    if (b.is_permanent && stop.employee_id) {
+      const emp = await models.etms_employees.findOne({ where: sc(req, { id: stop.employee_id }) });
+      if (emp) {
+        emp.pickup_lat = stop.lat;
+        emp.pickup_lng = stop.lng;
+        if (b.point_addr) emp.pickup_point = b.point_addr;
+        await emp.save();
+      }
+    }
+
+    ok(res, { stop });
+  } catch (e) { failE(res, e); }
+});
+
+// 4. Transfer stop from one trip to another
+router.post("/trips/stops/:stopId/transfer", async (req, res) => {
+  try {
+    const stop = await models.etms_trip_stops.findOne({ where: sc(req, { id: Number(req.params.stopId) }) });
+    if (!stop) return fail(res, 404, "Stop not found");
+    const b = req.body || {};
+    const targetTripId = Number(b.target_trip_id);
+    if (!targetTripId) return fail(res, 400, "target_trip_id is required");
+
+    const targetTrip = await models.etms_trips.findOne({ where: sc(req, { id: targetTripId }) });
+    if (!targetTrip) return fail(res, 404, "Target trip not found");
+
+    const oldTripId = stop.trip_id;
+    const targetStopsCount = await models.etms_trip_stops.count({ where: sc(req, { trip_id: targetTripId }) });
+
+    stop.trip_id = targetTripId;
+    stop.seq = targetStopsCount + 1;
+    await stop.save();
+
+    // Update seat counts
+    const oldTripSeats = await models.etms_trip_stops.count({ where: sc(req, { trip_id: oldTripId }) });
+    await models.etms_trips.update({ seats_filled: oldTripSeats }, { where: { id: oldTripId } });
+    await models.etms_trips.update({ seats_filled: targetStopsCount + 1 }, { where: { id: targetTripId } });
+
+    ok(res, { transferred: true, old_trip_id: oldTripId, target_trip_id: targetTripId });
+  } catch (e) { failE(res, e); }
+});
+
 /** Fleet Compliance Radar & Hard-Lockout Auditor (MoveInSync standard) */
 router.get("/compliance/fleet", async (req, res) => {
   try {
