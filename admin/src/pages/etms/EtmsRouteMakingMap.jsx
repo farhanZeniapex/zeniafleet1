@@ -1,6 +1,35 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+
+// Tile layer providers: 100% Free, Zero API Keys, Reliable High-Speed CDN
+const TILE_PROVIDERS = {
+  street: {
+    name: "Street",
+    url: "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+    options: {
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+      maxZoom: 19,
+    },
+  },
+  dark: {
+    name: "Dark Radar",
+    url: "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
+    options: {
+      attribution: '&copy; CartoDB &copy; OpenStreetMap',
+      maxZoom: 19,
+      subdomains: "abcd",
+    },
+  },
+  satellite: {
+    name: "Satellite",
+    url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+    options: {
+      attribution: '&copy; Esri World Imagery',
+      maxZoom: 19,
+    },
+  },
+};
 
 // Minimal Map Icons for Studio
 const createStopIcon = (seq, isFirst, isLast, isFemale, isCampus = false) => {
@@ -9,40 +38,40 @@ const createStopIcon = (seq, isFirst, isLast, isFemale, isCampus = false) => {
       className: "zf-master-hub-pin",
       html: `
         <div style="
-          width: 32px; height: 32px; border-radius: 8px;
-          background: #0f172a; border: 2px solid #38bdf8;
-          display: flex; align-items: center; justify-content: center;
-          color: #38bdf8; font-weight: 900; font-size: 11px;
-          box-shadow: 0 4px 14px rgba(0,0,0,0.4);
+          width: 36px; height: 36px; border-radius: 8px;
+          background: #0f172a; border: 2.5px solid #38bdf8;
+          display: flex; flex-direction: column; align-items: center; justify-content: center;
+          color: #38bdf8; font-weight: 900; font-size: 10px;
+          box-shadow: 0 4px 16px rgba(0,0,0,0.45);
           letter-spacing: 0.5px;
         ">
-          HUB
+          <span>HUB</span>
         </div>
       `,
-      iconSize: [32, 32],
-      iconAnchor: [16, 16],
+      iconSize: [36, 36],
+      iconAnchor: [18, 18],
     });
   }
 
   const bg = isFemale ? "#7c3aed" : isFirst ? "#059669" : isLast ? "#ea580c" : "#0f172a";
-  const border = isFemale ? "#c4b5fd" : "#cbd5e1";
+  const border = isFemale ? "#ddd6fe" : "#ffffff";
 
   return L.divIcon({
     className: "zf-master-stop-pin",
     html: `
       <div style="
-        width: 26px; height: 26px; border-radius: 50%;
-        background: ${bg}; border: 2px solid ${border};
+        width: 28px; height: 28px; border-radius: 50%;
+        background: ${bg}; border: 2.5px solid ${border};
         display: flex; align-items: center; justify-content: center;
-        color: #ffffff; font-weight: 800; font-size: 11px;
-        box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+        color: #ffffff; font-weight: 800; font-size: 11.5px;
+        box-shadow: 0 3px 10px rgba(0,0,0,0.35);
         cursor: grab;
       ">
         ${seq}
       </div>
     `,
-    iconSize: [26, 26],
-    iconAnchor: [13, 13],
+    iconSize: [28, 28],
+    iconAnchor: [14, 14],
   });
 };
 
@@ -52,10 +81,19 @@ export default function EtmsRouteMakingMap({
   onStopDragEnd,
   selectedStopId,
   onSelectStop,
+  aiSuggestion = null,
+  onApplyAiSuggestion,
 }) {
   const mapContainerRef = useRef(null);
   const mapInstanceRef = useRef(null);
+  const tileLayerRef = useRef(null);
   const routeLayerGroupRef = useRef(null);
+  const avoidanceLayerGroupRef = useRef(null);
+
+  const [activeLayer, setActiveLayer] = useState("street");
+  const [avoidanceMode, setAvoidanceMode] = useState(false);
+  const [avoidanceZones, setAvoidanceZones] = useState([]);
+  const [hasZoneOverlap, setHasZoneOverlap] = useState(false);
 
   // Initialize Map
   useEffect(() => {
@@ -71,14 +109,14 @@ export default function EtmsRouteMakingMap({
 
       L.control.zoom({ position: "bottomright" }).addTo(map);
 
-      // Standard 100% Free OpenStreetMap Tiles (Zero Watermark, Zero API Key)
-      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-        maxZoom: 19,
-      }).addTo(map);
+      // Default Layer (Street OSM)
+      const initialLayer = L.tileLayer(TILE_PROVIDERS.street.url, TILE_PROVIDERS.street.options).addTo(map);
+      tileLayerRef.current = initialLayer;
+
+      routeLayerGroupRef.current = L.layerGroup().addTo(map);
+      avoidanceLayerGroupRef.current = L.layerGroup().addTo(map);
 
       mapInstanceRef.current = map;
-      routeLayerGroupRef.current = L.layerGroup().addTo(map);
     }
 
     return () => {
@@ -88,6 +126,65 @@ export default function EtmsRouteMakingMap({
       }
     };
   }, []);
+
+  // Handle Layer Switching (Street / Dark Radar / Satellite)
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map) return;
+
+    if (tileLayerRef.current) {
+      map.removeLayer(tileLayerRef.current);
+    }
+
+    const provider = TILE_PROVIDERS[activeLayer] || TILE_PROVIDERS.street;
+    tileLayerRef.current = L.tileLayer(provider.url, provider.options).addTo(map);
+  }, [activeLayer]);
+
+  // Handle Avoidance Zone Click Drawing
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map) return;
+
+    const onMapClick = (e) => {
+      if (!avoidanceMode) return;
+      const newZone = {
+        id: Date.now(),
+        lat: e.latlng.lat,
+        lng: e.latlng.lng,
+        radius: 1200, // 1.2 km exclusion circle
+      };
+      setAvoidanceZones((prev) => [...prev, newZone]);
+      setAvoidanceMode(false);
+    };
+
+    map.on("click", onMapClick);
+    return () => {
+      map.off("click", onMapClick);
+    };
+  }, [avoidanceMode]);
+
+  // Render Avoidance Zones
+  useEffect(() => {
+    const layer = avoidanceLayerGroupRef.current;
+    if (!layer) return;
+    layer.clearLayers();
+
+    avoidanceZones.forEach((z) => {
+      const circle = L.circle([z.lat, z.lng], {
+        radius: z.radius,
+        color: "#dc2626",
+        weight: 2,
+        dashArray: "6, 6",
+        fillColor: "#ef4444",
+        fillOpacity: 0.25,
+      }).addTo(layer);
+
+      circle.bindTooltip(
+        `<strong style="color:#b91c1c;">Traffic Avoidance Zone</strong><br/><span style="font-size:10px;color:#64748b;">1.2 km No-Go Corridor</span>`,
+        { direction: "center" }
+      );
+    });
+  }, [avoidanceZones]);
 
   // Render Corridor Route & Interactive Draggable Markers
   useEffect(() => {
@@ -114,8 +211,8 @@ export default function EtmsRouteMakingMap({
       }).addTo(layerGroup);
 
       hubMarker.bindTooltip(
-        `<strong>${corridor?.site?.name || "Corporate Hub"}</strong><br/><span style="color:#64748b;font-size:10px;">Arrival & Departure Campus</span>`,
-        { direction: "top", offset: [0, -18] }
+        `<strong>${corridor?.site?.name || "Corporate Campus Hub"}</strong><br/><span style="color:#64748b;font-size:10px;">HQ Departure & Arrival Point</span>`,
+        { direction: "top", offset: [0, -20] }
       );
     }
 
@@ -139,7 +236,7 @@ export default function EtmsRouteMakingMap({
       marker.bindTooltip(
         `<div style="font-size:11px;font-weight:700;color:#0f172a;">Stop #${s.seq || idx + 1}: ${s.point_addr || s.name || "Stop"}</div>
          <div style="font-size:10px;color:#64748b;">${s.passenger_name || s.name} · ${s.eta || "-"}</div>
-         <div style="font-size:9.5px;color:#ea580c;margin-top:2px;">Drag pin to update pickup point</div>`,
+         <div style="font-size:9.5px;color:#ea580c;margin-top:2px;">Drag pin to fine-tune location</div>`,
         { direction: "top", offset: [0, -14] }
       );
 
@@ -207,41 +304,218 @@ export default function EtmsRouteMakingMap({
     }
   }, [corridor, hubCoord, selectedStopId]);
 
+  // Reset View Handler
+  const handleResetView = () => {
+    const map = mapInstanceRef.current;
+    if (!map || !corridor) return;
+    const stops = (corridor.stops || []).filter((s) => s.lat && s.lng);
+    const hubLat = Number(corridor?.site?.lat || hubCoord[0]);
+    const hubLng = Number(corridor?.site?.lng || hubCoord[1]);
+    const pts = [[hubLat, hubLng], ...stops.map((s) => [Number(s.lat), Number(s.lng)])];
+    try {
+      map.fitBounds(L.latLngBounds(pts), { padding: [40, 40], maxZoom: 15 });
+    } catch (_) {}
+  };
+
   return (
-    <div style={{ position: "relative", width: "100%", height: "100%" }}>
-      <div ref={mapContainerRef} style={{ width: "100%", height: "100%", borderRadius: 8 }} />
+    <div style={{ position: "relative", width: "100%", height: "100%", background: "#0f172a" }}>
+      {/* Map DOM Canvas */}
+      <div ref={mapContainerRef} style={{ width: "100%", height: "100%" }} />
+
+      {/* TOP-LEFT TOOLBAR: Street | Dark Radar | Satellite */}
       <div
         style={{
           position: "absolute",
-          bottom: 12,
+          top: 12,
+          left: 12,
+          zIndex: 1000,
+          display: "flex",
+          background: "rgba(15, 23, 42, 0.88)",
+          backdropFilter: "blur(8px)",
+          border: "1px solid rgba(255, 255, 255, 0.15)",
+          borderRadius: 8,
+          padding: 3,
+          boxShadow: "0 4px 14px rgba(0,0,0,0.3)",
+        }}
+      >
+        {Object.entries(TILE_PROVIDERS).map(([key, provider]) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => setActiveLayer(key)}
+            style={{
+              border: "none",
+              background: activeLayer === key ? "#ea580c" : "transparent",
+              color: activeLayer === key ? "#ffffff" : "#94a3b8",
+              fontSize: 10.5,
+              fontWeight: 700,
+              padding: "5px 10px",
+              borderRadius: 6,
+              cursor: "pointer",
+              transition: "all 0.15s ease",
+            }}
+          >
+            {provider.name}
+          </button>
+        ))}
+      </div>
+
+      {/* TOP-RIGHT TOOLBAR: Avoidance Zone & Reset View */}
+      <div
+        style={{
+          position: "absolute",
+          top: 12,
+          right: 12,
+          zIndex: 1000,
+          display: "flex",
+          gap: 6,
+        }}
+      >
+        <button
+          type="button"
+          onClick={() => setAvoidanceMode(!avoidanceMode)}
+          style={{
+            border: avoidanceMode ? "1px solid #ef4444" : "1px solid rgba(255, 255, 255, 0.2)",
+            background: avoidanceMode ? "#ef4444" : "rgba(15, 23, 42, 0.88)",
+            backdropFilter: "blur(8px)",
+            color: "#ffffff",
+            fontSize: 10.5,
+            fontWeight: 700,
+            padding: "5px 12px",
+            borderRadius: 6,
+            cursor: "pointer",
+            boxShadow: "0 4px 14px rgba(0,0,0,0.25)",
+            display: "flex",
+            alignItems: "center",
+            gap: 5,
+          }}
+        >
+          <span>✏️</span>
+          <span>{avoidanceMode ? "Click Map to Place Zone" : "Draw Avoidance Zone"}</span>
+        </button>
+
+        {avoidanceZones.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setAvoidanceZones([])}
+            style={{
+              border: "1px solid rgba(255, 255, 255, 0.2)",
+              background: "rgba(15, 23, 42, 0.88)",
+              backdropFilter: "blur(8px)",
+              color: "#f87171",
+              fontSize: 10.5,
+              fontWeight: 700,
+              padding: "5px 10px",
+              borderRadius: 6,
+              cursor: "pointer",
+            }}
+          >
+            Clear Zones ({avoidanceZones.length})
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={handleResetView}
+          title="Reset to Active Corridor"
+          style={{
+            border: "1px solid rgba(255, 255, 255, 0.2)",
+            background: "rgba(15, 23, 42, 0.88)",
+            backdropFilter: "blur(8px)",
+            color: "#ffffff",
+            fontSize: 11,
+            fontWeight: 700,
+            padding: "5px 10px",
+            borderRadius: 6,
+            cursor: "pointer",
+            display: "flex",
+            alignItems: "center",
+            gap: 4,
+          }}
+        >
+          <span>⟲</span>
+          <span>Reset</span>
+        </button>
+      </div>
+
+      {/* FLOATING AI RECOMMENDATION PILL (Prominent at Bottom Center) */}
+      {aiSuggestion && (
+        <div
+          style={{
+            position: "absolute",
+            bottom: 44,
+            left: "50%",
+            transform: "translateX(-50%)",
+            zIndex: 1000,
+            background: "rgba(15, 23, 42, 0.94)",
+            backdropFilter: "blur(10px)",
+            border: "1.5px solid #38bdf8",
+            borderRadius: 30,
+            padding: "8px 16px",
+            display: "flex",
+            alignItems: "center",
+            gap: 12,
+            boxShadow: "0 8px 24px rgba(0,0,0,0.5)",
+            maxWidth: "90%",
+          }}
+        >
+          <span style={{ fontSize: 14 }}>💡</span>
+          <span style={{ fontSize: 11.5, color: "#e2e8f0", fontWeight: 600 }}>
+            {aiSuggestion.message}
+          </span>
+          <button
+            type="button"
+            onClick={onApplyAiSuggestion}
+            style={{
+              border: "none",
+              background: "#38bdf8",
+              color: "#0f172a",
+              fontWeight: 800,
+              fontSize: 10.5,
+              padding: "4px 12px",
+              borderRadius: 20,
+              cursor: "pointer",
+              whiteSpace: "nowrap",
+            }}
+          >
+            Apply Optimization
+          </button>
+        </div>
+      )}
+
+      {/* BOTTOM LEGEND */}
+      <div
+        style={{
+          position: "absolute",
+          bottom: 10,
           left: 12,
           background: "rgba(15, 23, 42, 0.85)",
           backdropFilter: "blur(6px)",
           color: "#ffffff",
-          padding: "6px 12px",
+          padding: "5px 10px",
           borderRadius: 6,
-          fontSize: 10.5,
+          fontSize: 10,
           fontWeight: 600,
-          zIndex: 1000,
+          zIndex: 999,
           display: "flex",
-          gap: 12,
+          gap: 10,
           alignItems: "center",
           border: "1px solid rgba(255,255,255,0.1)",
         }}
       >
-        <span style={{ display: "flex", alignItems: "center", gap: 5 }}>
+        <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
           <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#059669" }} />
           First Stop
         </span>
-        <span style={{ display: "flex", alignItems: "center", gap: 5 }}>
+        <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
           <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#ea580c" }} />
           Last Stop
         </span>
-        <span style={{ display: "flex", alignItems: "center", gap: 5 }}>
+        <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
           <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#7c3aed" }} />
-          Escort Protected
+          Escort Mandate
         </span>
-        <span style={{ color: "#94a3b8" }}>· Tip: Drag any pin to fine-tune pickup location</span>
+        <span style={{ color: "#94a3b8" }}>· Rubber-band: Drag any pin to re-locate</span>
       </div>
     </div>
   );
