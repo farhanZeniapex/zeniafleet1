@@ -322,8 +322,8 @@ export default function EtmsRouteMaking() {
       const isDrop = (activeCorridor.direction || "logout").toLowerCase() === "logout";
 
       const sorted = [...activeCorridor.stops].sort((a, b) => {
-        const distA = Math.hypot(Number(a.lat) - hubLat, Number(a.lng) - hubLng);
-        const distB = Math.hypot(Number(b.lat) - hubLat, Number(b.lng) - hubLng);
+        const distA = Math.hypot(Number(a?.lat || hubLat) - hubLat, Number(a?.lng || hubLng) - hubLng);
+        const distB = Math.hypot(Number(b?.lat || hubLat) - hubLat, Number(b?.lng || hubLng) - hubLng);
         return isDrop ? distA - distB : distB - distA;
       });
 

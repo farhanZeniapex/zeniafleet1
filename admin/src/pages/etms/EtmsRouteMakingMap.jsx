@@ -105,17 +105,19 @@ export default function EtmsRouteMakingMap({
     const isDrop = (corridor.direction || "logout").toLowerCase() === "logout";
 
     // 1. Plot Campus Hub
-    const hubLat = Number(corridor.site?.lat || hubCoord[0]);
-    const hubLng = Number(corridor.site?.lng || hubCoord[1]);
-    const hubMarker = L.marker([hubLat, hubLng], {
-      icon: createStopIcon(0, false, false, false, true),
-      zIndexOffset: 1000,
-    }).addTo(layerGroup);
+    const hubLat = Number(corridor?.site?.lat || (Array.isArray(hubCoord) ? hubCoord[0] : null) || 23.185768);
+    const hubLng = Number(corridor?.site?.lng || (Array.isArray(hubCoord) ? hubCoord[1] : null) || 72.618352);
+    if (!Number.isNaN(hubLat) && !Number.isNaN(hubLng)) {
+      const hubMarker = L.marker([hubLat, hubLng], {
+        icon: createStopIcon(0, false, false, false, true),
+        zIndexOffset: 1000,
+      }).addTo(layerGroup);
 
-    hubMarker.bindTooltip(
-      `<strong>${corridor.site?.name || "Corporate Hub"}</strong><br/><span style="color:#64748b;font-size:10px;">Arrival & Departure Campus</span>`,
-      { direction: "top", offset: [0, -18] }
-    );
+      hubMarker.bindTooltip(
+        `<strong>${corridor?.site?.name || "Corporate Hub"}</strong><br/><span style="color:#64748b;font-size:10px;">Arrival & Departure Campus</span>`,
+        { direction: "top", offset: [0, -18] }
+      );
+    }
 
     // 2. Plot Stops & Make Them Draggable for Location Fine-Tuning
     const validStopCoords = [];
@@ -158,19 +160,27 @@ export default function EtmsRouteMakingMap({
     if (corridor.planned_geometry) {
       try {
         const parsed = JSON.parse(corridor.planned_geometry);
-        if (Array.isArray(parsed) && parsed.length > 2) polylineCoords = parsed;
+        if (Array.isArray(parsed) && parsed.length > 2) {
+          polylineCoords = parsed
+            .filter((p) => Array.isArray(p) && p.length >= 2 && p[0] != null && p[1] != null && !Number.isNaN(Number(p[0])) && !Number.isNaN(Number(p[1])))
+            .map((p) => [Number(p[0]), Number(p[1])]);
+        }
       } catch (_) {}
     }
 
     if (polylineCoords.length === 0 && validStopCoords.length > 0) {
       polylineCoords = isDrop
         ? [[hubLat, hubLng], ...validStopCoords]
-        : [...validStopCoords, [[hubLat, hubLng]]];
+        : [...validStopCoords, [hubLat, hubLng]];
     }
 
-    if (polylineCoords.length >= 2) {
+    const cleanCoords = (polylineCoords || []).filter(
+      (p) => Array.isArray(p) && p.length >= 2 && typeof p[0] === "number" && !Number.isNaN(p[0]) && typeof p[1] === "number" && !Number.isNaN(p[1])
+    );
+
+    if (cleanCoords.length >= 2) {
       // Base Road Ribbon
-      L.polyline(polylineCoords, {
+      L.polyline(cleanCoords, {
         color: "#ea580c",
         weight: 5,
         opacity: 0.85,
@@ -180,7 +190,7 @@ export default function EtmsRouteMakingMap({
 
       // Forward Water-Flow SVG Animation
       const svgRenderer = map._zfSvgRenderer || (map._zfSvgRenderer = L.svg().addTo(map));
-      L.polyline(polylineCoords, {
+      L.polyline(cleanCoords, {
         renderer: svgRenderer,
         color: "#ffffff",
         weight: 2.5,
@@ -191,7 +201,7 @@ export default function EtmsRouteMakingMap({
 
       // Fit Bounds
       try {
-        const bounds = L.latLngBounds(polylineCoords);
+        const bounds = L.latLngBounds(cleanCoords);
         map.fitBounds(bounds, { padding: [40, 40], maxZoom: 15 });
       } catch (_) {}
     }
