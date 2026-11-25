@@ -380,6 +380,46 @@ export default function Login() {
             Securely access your fleet operations, drivers, corporate bookings, invoices, and transport management dashboard.
           </div>
 
+          {import.meta.env.DEV && (
+            <div style={{
+              marginBottom: 16,
+              padding: "10px 14px",
+              background: "#eff6ff",
+              border: "1px solid #bfdbfe",
+              borderRadius: 8,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between"
+            }}>
+              <div>
+                <div style={{ fontSize: 13, fontWeight: 600, color: "#1e3a8a" }}>Farhan Kureshi (Zeniaone)</div>
+                <div style={{ fontSize: 11, color: "#3b82f6" }}>kureshif624@gmail.com</div>
+              </div>
+              <button
+                type="button"
+                style={{
+                  padding: "6px 12px",
+                  fontSize: 12,
+                  fontWeight: 600,
+                  background: "#2563eb",
+                  color: "#ffffff",
+                  border: "none",
+                  borderRadius: 6,
+                  cursor: "pointer",
+                  boxShadow: "0 1px 2px rgba(0,0,0,0.1)"
+                }}
+                onClick={() => {
+                  setEmail("kureshif624@gmail.com");
+                  setPassword("Farhan@5482");
+                  setCompany("zeniaone");
+                  setCapIn(captcha);
+                }}
+              >
+                ⚡ Auto-Fill Credentials
+              </button>
+            </div>
+          )}
+
           {error && <div className="error-note" style={{ marginBottom: 12 }}>{error}</div>}
 
           <div className="zfl__field">

@@ -26,6 +26,7 @@ const { getDistanceKm } = require("./distance");
 const stateResolver = require("./state-resolver");
 
 const round2 = (n) => (parseFloat(n) || 0).toFixed(2);
+const tenantWhere = (tenantId, where = {}) => tenantId == null ? where : { ...where, tenant_id: Number(tenantId) };
 
 /**
  * Rate rows for one state, falling back to the DEFAULT card.
@@ -35,12 +36,13 @@ const round2 = (n) => (parseFloat(n) || 0).toFixed(2);
  * classify, a coordinate at sea) and any state whose card someone has
  * deliberately switched off. Falling back beats refusing to quote.
  */
-async function forState(model, stateCode, opts = {}) {
+async function forState(model, stateCode, opts = {}, tenantId = null) {
+  const base = tenantWhere(tenantId, opts.where || {});
   if (stateCode) {
-    const rows = await model.findAll({ ...opts, where: { ...opts.where, state_code: stateCode } });
+    const rows = await model.findAll({ ...opts, where: { ...base, state_code: stateCode } });
     if (rows.length) return rows;
   }
-  return model.findAll({ ...opts, where: { ...opts.where, state_code: null } });
+  return model.findAll({ ...opts, where: { ...base, state_code: null } });
 }
 
 /** The state that prices this trip, plus how we worked it out. */
@@ -109,7 +111,7 @@ function applyGst(subtotal, gstPct) {
 const normCity = (s) => String(s || "").split(",")[0].trim().toLowerCase();
 
 /** Tier 1: exact route override (from/to pair, both directions). */
-async function routeOverrideFare(pickupCity, dropCity, stateCode = null) {
+async function routeOverrideFare(pickupCity, dropCity, stateCode = null, tenantId = null) {
   const from = normCity(pickupCity);
   const to = normCity(dropCity);
   if (!from || !to) return null;
@@ -118,9 +120,9 @@ async function routeOverrideFare(pickupCity, dropCity, stateCode = null) {
   // operator who has priced Delhi→Agra for Delhi means that price, not the
   // national one.
   const rows = await models.website_outstation_trip_fare_cities.findAll({
-    where: stateCode
+    where: tenantWhere(tenantId, stateCode
       ? { status: 1, [Op.or]: [{ state_code: stateCode }, { state_code: null }] }
-      : { status: 1, state_code: null },
+      : { status: 1, state_code: null }),
     order: [["state_code", "DESC"]], // non-NULL sorts before NULL in MySQL DESC
   });
   const match = rows.find(
@@ -170,11 +172,11 @@ async function routeOverrideFare(pickupCity, dropCity, stateCode = null) {
  * Per-state pricing here would mean per-state vehicle rates, which is a
  * different change; until then a fixed-city quote is the same in every state.
  */
-async function fixedCityFare(pickupCity, dropCity, distance, stateCode = null) {
+async function fixedCityFare(pickupCity, dropCity, distance, stateCode = null, tenantId = null) {
   const cities = await models.website_outstation_trip_fare_fixed_cities.findAll({
-    where: stateCode
+    where: tenantWhere(tenantId, stateCode
       ? { status: 1, [Op.or]: [{ state_code: stateCode }, { state_code: null }] }
-      : { status: 1, state_code: null },
+      : { status: 1, state_code: null }),
   });
   const names = new Set(cities.map((c) => normCity(c.city_name)));
   const hit = names.has(normCity(pickupCity)) || names.has(normCity(dropCity));
@@ -214,12 +216,12 @@ async function fixedCityFare(pickupCity, dropCity, distance, stateCode = null) {
  * own base_km_per_day×days floor (all seeded 300, so quotes are unchanged
  * until an operator edits a card).
  */
-async function defaultOutstationFare(distance, { roundTrip = false, stateCode = null, days = 1 } = {}) {
+async function defaultOutstationFare(distance, { roundTrip = false, stateCode = null, days = 1, tenantId = null } = {}) {
   const rates = await forState(models.website_outstation_trip_fare, stateCode, {
     where: { status: 1 },
     include: [{ model: models.vehicle_types, required: true, where: { status: 1 } }],
     order: [["position", "ASC"]],
-  });
+  }, tenantId);
   const wants = roundTrip ? "2" : "1";
   const shown = rates.filter((rate) => {
     const flag = String(rate.display_on_trip_flag ?? "").trim();
@@ -278,6 +280,7 @@ async function defaultOutstationFare(distance, { roundTrip = false, stateCode = 
  * @returns {cards, distance, source}
  */
 async function outstationFare(p) {
+  const tenantId = p.tenant_id ?? p.tenantId ?? null;
   const oneWayKm = await getDistanceKm(p);
   // Resolved once, from the PICKUP. A Mumbai customer travelling to Ahmedabad
   // is priced on Maharashtra's card, not Gujarat's: the cab starts at their
@@ -314,7 +317,7 @@ async function outstationFare(p) {
     // being re-derived from a rounded total months later. Each vehicle now
     // applies its own base_km_per_day floor; `km` (the 300/day figure) stays as
     // the response's distance so the website shows what it always has.
-    const fare = await defaultOutstationFare(bothLegs, { roundTrip: true, stateCode, days });
+    const fare = await defaultOutstationFare(bothLegs, { roundTrip: true, stateCode, days, tenantId });
     return withState(
       { ...fare, distance: km, one_way_km: oneWayKm, both_legs_km: bothLegs, days, day_floor_km: 300 * days },
       st
@@ -322,13 +325,13 @@ async function outstationFare(p) {
   }
 
   // One-way cascade: route override -> fixed city -> default
-  const override = await routeOverrideFare(p.pickup_city || p.pickup, p.drop_city || p.drop, stateCode);
+  const override = await routeOverrideFare(p.pickup_city || p.pickup, p.drop_city || p.drop, stateCode, tenantId);
   if (override) return withState(override, st);
 
-  const fixed = await fixedCityFare(p.pickup_city || p.pickup, p.drop_city || p.drop, oneWayKm, stateCode);
+  const fixed = await fixedCityFare(p.pickup_city || p.pickup, p.drop_city || p.drop, oneWayKm, stateCode, tenantId);
   if (fixed) return withState(fixed, st);
 
-  return withState(await defaultOutstationFare(oneWayKm, { roundTrip: false, stateCode }), st);
+  return withState(await defaultOutstationFare(oneWayKm, { roundTrip: false, stateCode, tenantId }), st);
 }
 
 /**
@@ -340,6 +343,7 @@ async function outstationFare(p) {
  * it, so the site's own pricing path is unchanged.
  */
 async function localFare(p) {
+  const tenantId = p.tenant_id ?? p.tenantId ?? null;
   let km = p.known_km != null && Number.isFinite(Number(p.known_km))
     ? Number(p.known_km)
     : await getDistanceKm(p);
@@ -362,7 +366,7 @@ async function localFare(p) {
       },
       { model: models.vehicle_types, required: true, where: { status: 1 } },
     ],
-  });
+  }, tenantId);
   const cards = fares.map((fare) => {
     const type = fare.vehicle_type;
     const band = fare.website_local_trip_fare_ranges[0];
@@ -392,6 +396,7 @@ async function localFare(p) {
  * it is optional so existing callers that only know the hour count still work.
  */
 async function rentalFare(hours, p = {}) {
+  const tenantId = p.tenant_id ?? p.tenantId ?? null;
   // QA-2026-11 WF3: a package is a positive number of hours.
   const h = Number(hours);
   if (!Number.isFinite(h) || h <= 0) {
@@ -408,7 +413,7 @@ async function rentalFare(hours, p = {}) {
       },
       { model: models.vehicle_types, required: true, where: { status: 1 } },
     ],
-  });
+  }, tenantId);
   const cards = pkgs.map((pkg) => {
     const type = pkg.vehicle_type;
     const slab = pkg.website_rental_trip_fare_ranges[0];

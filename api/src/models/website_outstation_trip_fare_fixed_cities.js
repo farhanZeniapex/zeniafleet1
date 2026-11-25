@@ -4,6 +4,7 @@
 module.exports = (sequelize, DataTypes) =>
   sequelize.define("website_outstation_trip_fare_fixed_cities", {
     id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+    tenant_id: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 1 },
     state_code: { type: DataTypes.STRING(4), allowNull: true }, // NULL = applies in every state
     city_name: { type: DataTypes.STRING(191), allowNull: false },
     status: { type: DataTypes.TINYINT, allowNull: false, defaultValue: 1 },

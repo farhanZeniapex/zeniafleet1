@@ -49,6 +49,71 @@ function scoped(req, where = {}) {
 // told so plainly and nothing reaches the other company's book.
 const ownsZoho = (req) => req.admin?.role === "platform_admin" || isZohoTenant(req.tenantId);
 
+// Corporate billing is Zenia's own book.  When this tenant cannot use the
+// server's Zoho connection, the customer/invoice screen must still show the
+// invoices raised locally instead of pretending that the tenant has no data.
+async function localCorporateInvoices(req, where = {}) {
+  const rows = await models.corporate_invoices.findAll({
+    where: scoped(req, where),
+    include: [{ model: models.customers, attributes: ["id", "name", "segment", "gstin", "home_state"] }],
+    order: [["invoice_date", "DESC"], ["id", "DESC"]],
+  });
+  return rows.filter((r) => !r.segment || r.segment === "corporate").map((r) => {
+    const c = r.customer;
+    return {
+      id: `local:${r.id}`,
+      local_invoice_id: r.id,
+      zoho_invoice_id: null,
+      invoice_number: r.invoice_no || `LOCAL-${r.id}`,
+      customer_id: r.client_id,
+      customer_name: String(c?.name || "").trim(),
+      segment: "corporate",
+      date: r.invoice_date || r.issued_at || r.created_at,
+      due_date: r.due_date,
+      status: r.status,
+      sub_total: money(r.subtotal),
+      tax_total: money(r.gst),
+      adjustment: money(r.round_off),
+      total: money(r.total),
+      balance: Math.max(0, money(r.total) - money(r.amount_paid)),
+      gst_no: c?.gstin || r.buyer_gstin || null,
+      place_of_supply: r.place_of_supply || c?.home_state || null,
+      vehicle_no: null, vehicle_type: null,
+      period_start: r.period_from, period_end: r.period_to,
+      total_days: null, contract_no: r.contract_ref,
+      rcm: r.rcm, salesperson: null,
+      source: "local",
+      has_detail: true,
+    };
+  });
+}
+
+function localInvoiceDetail(r, c, lines = []) {
+  const invoice = {
+    id: `local:${r.id}`, local_invoice_id: r.id, zoho_invoice_id: null,
+    invoice_number: r.invoice_no || `LOCAL-${r.id}`, customer_id: r.client_id,
+    customer_name: String(c?.name || "").trim(), segment: "corporate",
+    date: r.invoice_date || r.issued_at || r.created_at, due_date: r.due_date,
+    status: r.status, sub_total: money(r.subtotal), tax_total: money(r.gst),
+    adjustment: money(r.round_off), total: money(r.total),
+    balance: Math.max(0, money(r.total) - money(r.amount_paid)),
+    gst_no: c?.gstin || r.buyer_gstin || null,
+    place_of_supply: r.place_of_supply || c?.home_state || null,
+    tax_specification: r.igst > 0 ? "inter" : "intra", gst_treatment: null,
+    vehicle_no: null, vehicle_type: null, period_start: r.period_from,
+    period_end: r.period_to, total_days: null, contract_no: r.contract_ref,
+    rcm: r.rcm, salesperson: null, billing_address: c?.address ? { address: c.address } : null,
+    reference_number: null, synced_at: r.updated_at, source: "local",
+  };
+  return { invoice, detail: {
+    line_items: lines.map((l) => ({ name: l.description, description: l.description,
+      hsn_or_sac: l.sac, quantity: l.qty || 1, rate: l.rate || l.amount,
+      item_total: l.amount, line_item_taxes: l.tax ? [{ tax_name: "GST", tax_amount: l.tax }] : [] })),
+    sub_total: money(r.subtotal), taxes: r.gst ? [{ tax_name: "GST", tax_amount: money(r.gst) }] : [],
+    notes: r.notes || null,
+  }, has_detail: true, can_refresh: false };
+}
+
 // ---------------------------------------------------------------- connection
 router.get("/status", async (req, res) => {
   const rows = await models.zoho_invoices.findAll({
@@ -65,13 +130,18 @@ router.get("/status", async (req, res) => {
   if (!ownsZoho(req)) {
     // Another company's connection: never report it as this company's, and
     // never show that company's org id.
+    const local = await models.corporate_invoices.findAll({ where: scoped(req, {}), raw: true });
+    const localInvoiced = local.reduce((n, r) => n + Number(r.total || 0), 0);
+    const localOutstanding = local.reduce((n, r) => n + Math.max(0, Number(r.total || 0) - Number(r.amount_paid || 0)), 0);
     return ok(res, {
-      connected: false, other_company: true, provider: "Zoho Books", provider_short: "Zoho", org_id: null,
-      invoices: Number(s.n) || 0,
-      invoiced: money(s.invoiced) || 0,
-      outstanding: money(s.outstanding) || 0,
+      connected: false, other_company: true, provider: "Zenia local billing", provider_short: "Local", org_id: null,
+      invoices: local.length || Number(s.n) || 0,
+      invoiced: local.length ? localInvoiced : (money(s.invoiced) || 0),
+      outstanding: local.length ? localOutstanding : (money(s.outstanding) || 0),
       synced_at: s.synced_at || null,
-      note: ZOHO_OTHER_COMPANY,
+      note: local.length
+        ? `${ZOHO_OTHER_COMPANY} Showing this company's local corporate invoices below.`
+        : ZOHO_OTHER_COMPANY,
     });
   }
   return ok(res, {
@@ -143,6 +213,36 @@ router.get("/customers", async (req, res) => {
   const customers = await models.customers.findAll({
     where, order: [["name", "ASC"]], limit: 500,
   });
+
+  // A tenant without its own Zoho connection still owns its Zenia invoices.
+  // Return them in the same shape as the mirror so the existing screen can
+  // render the real customer totals and does not show a misleading empty list.
+  if (!ownsZoho(req)) {
+    const localCustomers = await models.customers.findAll({
+      where: scoped(req, { segment: segment || "corporate" }), order: [["name", "ASC"]], limit: 500,
+    });
+    const localInvoices = await localCorporateInvoices(req);
+    const byId = new Map();
+    for (const inv of localInvoices) {
+      const t = byId.get(inv.customer_id) || { invoices: 0, invoiced: 0, outstanding: 0, last_invoice: null };
+      t.invoices += 1; t.invoiced += inv.total || 0; t.outstanding += inv.balance || 0;
+      if (!t.last_invoice || String(inv.date) > String(t.last_invoice)) t.last_invoice = inv.date;
+      byId.set(inv.customer_id, t);
+    }
+    const q = String(req.query.q || "").toLowerCase();
+    const rows = localCustomers.filter((c) => !q || String(c.name).toLowerCase().includes(q)).map((c) => {
+      const t = byId.get(c.id) || {};
+      return { id: c.id, name: String(c.name || "").trim(), segment: c.segment, gstin: c.gstin,
+        pan: c.pan, email: c.email, phone: c.phone, home_state: c.home_state,
+        credit_days: c.credit_days, status: c.status, zoho_contact_id: null,
+        classified_by: "local", needs_review: false, invoices: t.invoices || 0,
+        invoiced: t.invoiced || 0, outstanding: t.outstanding || 0, last_invoice: t.last_invoice || null };
+    });
+    return ok(res, { customers: rows, totals: {
+      customers: rows.length, invoiced: rows.reduce((s, r) => s + r.invoiced, 0),
+      outstanding: rows.reduce((s, r) => s + r.outstanding, 0), needs_review: 0,
+    }});
+  }
 
   const totals = await models.zoho_invoices.findAll({
     where: scoped(req, { customer_id: { [Op.ne]: null } }),
@@ -235,6 +335,21 @@ router.get("/invoices", async (req, res) => {
 
   const page = Math.max(1, parseInt(req.query.page, 10) || 1);
   const limit = Math.min(200, parseInt(req.query.limit, 10) || 40);
+
+  if (!ownsZoho(req)) {
+    let local = await localCorporateInvoices(req, {});
+    if (req.query.customer_id) local = local.filter((r) => String(r.customer_id) === String(req.query.customer_id));
+    if (req.query.status) local = local.filter((r) => r.status === req.query.status);
+    if (req.query.unpaid === "1") local = local.filter((r) => r.balance > 0);
+    if (req.query.from) local = local.filter((r) => String(r.date) >= req.query.from);
+    if (req.query.to) local = local.filter((r) => String(r.date) <= req.query.to);
+    if (req.query.q) { const q = req.query.q.toLowerCase(); local = local.filter((r) => [r.invoice_number, r.customer_name, r.vehicle_no, r.contract_no].some((v) => String(v || "").toLowerCase().includes(q))); }
+    const total = local.length;
+    const rows = local.slice((page - 1) * limit, page * limit);
+    return ok(res, { invoices: rows, total, page, limit,
+      stats: { invoiced: local.reduce((s, r) => s + (r.total || 0), 0), outstanding: local.reduce((s, r) => s + (r.balance || 0), 0), count: total } });
+  }
+
   const { rows, count } = await models.zoho_invoices.findAndCountAll({
     where, order: [["date", "DESC"], ["id", "DESC"]], limit, offset: (page - 1) * limit,
   });
@@ -280,6 +395,14 @@ router.get("/invoices", async (req, res) => {
  * the one unforgivable thing on a tax document.
  */
 router.get("/invoices/:id", async (req, res) => {
+  if (String(req.params.id).startsWith("local:")) {
+    const id = Number(String(req.params.id).slice(6));
+    const row = await models.corporate_invoices.findOne({ where: scoped(req, { id }) });
+    if (!row) return fail(res, 404, "Invoice not found");
+    const client = await models.customers.findOne({ where: scoped(req, { id: row.client_id }) });
+    const lines = await models.corporate_invoice_lines.findAll({ where: scoped(req, { invoice_id: row.id }), order: [["id", "ASC"]] });
+    return ok(res, localInvoiceDetail(row, client, lines));
+  }
   const row = await models.zoho_invoices.findOne({ where: scoped(req, { id: req.params.id }) });
   if (!row) return fail(res, 404, "Invoice not found");
 

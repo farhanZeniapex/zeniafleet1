@@ -4,6 +4,7 @@
 module.exports = (sequelize, DataTypes) =>
   sequelize.define("website_outstation_trip_fare_cities", {
     id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+    tenant_id: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 1 },
     // An exact city pair is already the most specific price there is, so these
     // stay global (NULL) by default. The column exists so a state CAN own a
     // route: two operators pricing Delhi→Agra differently is a real case.

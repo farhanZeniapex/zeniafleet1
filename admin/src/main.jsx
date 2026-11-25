@@ -21,6 +21,3 @@ ReactDOM.createRoot(document.getElementById("root")).render(
     <App />
   </BrowserRouter>
 );
-
-// Local preview only: the "What's new" tour. Vite drops this from production builds.
-if (import.meta.env.DEV) import("./dev/WhatsNew.jsx").then((m) => m.mountWhatsNew());

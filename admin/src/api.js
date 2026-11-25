@@ -21,6 +21,16 @@ const REALMS = {
 const realmFor = (path) => (String(path || "").startsWith("/platform") ? "platform" : "tenant");
 
 export function getToken(realm = "tenant") {
+  try {
+    if (typeof window !== "undefined" && window.location?.search) {
+      const q = new URLSearchParams(window.location.search);
+      const urlToken = q.get("token") || q.get("auth_token");
+      if (urlToken) {
+        localStorage.setItem(REALMS[realm].token, urlToken);
+        return urlToken;
+      }
+    }
+  } catch (_) {}
   return localStorage.getItem(REALMS[realm].token) || "";
 }
 export function setSession(token, user, realm = "tenant") {

@@ -158,8 +158,13 @@ router.post("/trips/:id/feedback", (req, res) => run(res, async () => {
 }));
 
 router.post("/trips/:id/safe-reach", (req, res) => run(res, async () => {
+  await ops.ensureNoShowPhotoColumn();
+  await models.etms_trip_stops.update(
+    { safe_reach_confirmed_at: new Date(), updated_at: new Date() },
+    { where: { tenant_id: req.tenantId, trip_id: Number(req.params.id), employee_id: req.employeeId } }
+  );
   await ops.audit(req.tenantId, actor(req), "trip", Number(req.params.id), "safe_reach", null, { confirmed: true });
-  return {};
+  return { confirmed: true };
 }));
 
 router.post("/sos", (req, res) => run(res, async () => {

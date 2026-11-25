@@ -1,0 +1,7 @@
+emp_code,name,gender,phone,email,department,branch_site,home_address,pickup_point,emergency_phone,special_care
+EMP-101,Farhan Kureshi,M,9876500101,farhan.kureshi@zeniapex.com,Technology,Infocity Gandhinagar,Pramukh Arcade Kudasan Gandhinagar,Kudasan Pramukh Arcade Gate 1,9876500901,
+EMP-102,Om,M,9876500102,om.patel@zeniapex.com,DevOps,Infocity Gandhinagar,Sargasan Cross Roads Gandhinagar,Sargasan Circle Gandhinagar,9876500902,
+EMP-103,Saurav,M,9876500103,saurav.joshi@zeniapex.com,Operations,Infocity Gandhinagar,Sector 21 Gandhinagar,Sector 21 Shopping Center Gandhinagar,9876500903,
+EMP-104,Dhruvi,F,9876500104,dhruvi.dave@zeniapex.com,Design UI,Infocity Gandhinagar,Sector 7 Gandhinagar,Sector 7 Main Road Gate Gandhinagar,9876500904,night_shield
+EMP-105,Tanisha,F,9876500105,tanisha.sen@zeniapex.com,Product,Infocity Gandhinagar,Raysan PDPU Road Gandhinagar,Raysan Circle Gandhinagar,9876500905,night_shield
+EMP-106,Atul Mishra,M,9876500106,atul.mishra@zeniapex.com,Finance,Infocity Gandhinagar,Randesan Gandhinagar,Randesan Cross Road Gandhinagar,9876500906,

@@ -92,17 +92,52 @@ export const WORKSPACES = {
   },
   corporate_live: {
     label: "Employee Transport",
-    sub: "ETMS · Roster · Dispatch",
+    sub: "ETMS Suite",
     icon: "users",
     nav: [
-      { label: "Transport Control Tower", to: "/w/corporate_live/transport-control-tower", key: "etms.tower", real: true, icon: "dash" },
-      { label: "Employee Master", to: "/w/corporate_live/employee-master", key: "etms.employees", real: true, icon: "users" },
-      { label: "Roster & Shifts", to: "/w/corporate_live/roster-shifts", key: "etms.roster", real: true, icon: "calendar" },
-      { label: "Route Planning (manual)", to: "/w/corporate_live/route-planning", key: "etms.routes", real: true, preview: true, icon: "pin" }, // QA-2026-11: opens Cab Allocation; no route optimiser yet
-      { label: "Cab Allocation", to: "/w/corporate_live/cab-allocation", key: "etms.allocation", real: true, icon: "car" },
-      { label: "Dispatcher Tower", to: "/w/corporate_live/dispatcher-tower", key: "etms.dispatcher", real: true, icon: "monitor" },
-      { label: "Transport Billing", to: "/w/corporate_live/transport-billing", key: "etms.billing", real: true, icon: "invoice" },
-      { label: "SOS & OTP Boarding", to: "/w/corporate_live/sos-otp-boarding", key: "etms.sos", real: true, icon: "shield" },
+      {
+        group: "Command & Control",
+        icon: "activity",
+        items: [
+          { label: "Transport Control Tower", to: "/w/corporate_live/transport-control-tower", key: "etms.tower", real: true, icon: "activity" },
+          { label: "Executive Scorecard", to: "/w/corporate_live/sla-scorecard", key: "etms.scorecard", real: true, icon: "chart" },
+        ],
+      },
+      {
+        group: "Planning & Roster",
+        icon: "calendar",
+        items: [
+          { label: "Employee Master", to: "/w/corporate_live/employee-master", key: "etms.employees", real: true, icon: "users" },
+          { label: "Roster & Shifts", to: "/w/corporate_live/roster-shifts", key: "etms.roster", real: true, icon: "calendar" },
+          { label: "Route Planning (AI)", to: "/w/corporate_live/route-planning", key: "etms.routes", real: true, icon: "route" },
+        ],
+      },
+      {
+        group: "Dispatch & Cockpit",
+        icon: "navigation",
+        items: [
+          { label: "Cab Allocation", to: "/w/corporate_live/cab-allocation", key: "etms.allocation", real: true, icon: "car" },
+          { label: "Dispatcher Tower", to: "/w/corporate_live/dispatcher-tower", key: "etms.dispatcher", real: true, icon: "monitor" },
+          { label: "Driver Mobile Cockpit", to: "/w/corporate_live/driver-cockpit", key: "etms.driver_app", real: true, icon: "phone" },
+          { label: "Employee Commute App", to: "/w/corporate_live/employee-tracking", key: "etms.passenger_app", real: true, icon: "pin" },
+        ],
+      },
+      {
+        group: "Safety & Compliance",
+        icon: "shield",
+        items: [
+          { label: "SOS & Incident Desk", to: "/w/corporate_live/sos-otp-boarding", key: "etms.sos", real: true, icon: "alert" },
+          { label: "Escort Guard Desk", to: "/w/corporate_live/escort-desk", key: "etms.escort_desk", real: true, icon: "shield" },
+        ],
+      },
+      {
+        group: "Billing & Finance",
+        icon: "rupee",
+        items: [
+          { label: "Transport Billing", to: "/w/corporate_live/transport-billing", key: "etms.billing", real: true, icon: "invoice" },
+          { label: "Vendor Settlements", to: "/w/corporate_live/vendor-settlement", key: "etms.vendor_settlement", real: true, icon: "recon" },
+        ],
+      },
     ],
   },
   gov_contracts: {

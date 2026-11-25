@@ -47,6 +47,7 @@ export default function Rates() {
       <div className="statebar">
         <label className="field" style={{ margin: 0 }}>Rate card for</label>
         <select className="input" style={{ width: 280 }} value={state} onChange={(e) => setState(e.target.value)}>
+          <option value="">Default rate card</option>
           {reviewed.length > 0 && (
             <optgroup label="Reviewed">
               {reviewed.map((s) => <option key={s.state_code} value={s.state_code}>{s.state} · {s.state_code}</option>)}
@@ -74,6 +75,12 @@ export default function Rates() {
           </span>
         )}
       </div>
+
+      {statesData && states.length === 0 && (
+        <div className="warn-note" style={{ marginBottom: 14 }}>
+          This new account has no state-specific cards yet. The <b>Default rate card</b> is selected; add your first Local or Rental fare below, then configure state cards when your tariffs are ready.
+        </div>
+      )}
 
       {/* The whole point of the registry: a cloned card prices real customers at
           another state's rates, and looks identical to one somebody checked. */}

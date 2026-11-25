@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, lazy, Suspense } from "react";
 import { Routes, Route, NavLink, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { api, getToken, clearSession, currentUser } from "./api.js";
 import { WORKSPACES, navItems, navSections, moduleForPath } from "./workspaces.js";
@@ -24,13 +24,19 @@ import Promos from "./pages/Promos.jsx";
 import VendorRegistrations from "./pages/VendorRegistrations.jsx";
 import Stub from "./pages/Stub.jsx";
 import AppsConsole from "./pages/apps/AppsConsole.jsx";
-import EtmsTower from "./pages/etms/EtmsTower.jsx";
-import EtmsEmployees from "./pages/etms/EtmsEmployees.jsx";
-import EtmsRoster from "./pages/etms/EtmsRoster.jsx";
-import EtmsAllocation from "./pages/etms/EtmsAllocation.jsx";
-import EtmsDispatcher from "./pages/etms/EtmsDispatcher.jsx";
-import EtmsBilling from "./pages/etms/EtmsBilling.jsx";
-import EtmsSos from "./pages/etms/EtmsSos.jsx";
+const EtmsTower = lazy(() => import("./pages/etms/EtmsTower.jsx"));
+const EtmsEmployees = lazy(() => import("./pages/etms/EtmsEmployees.jsx"));
+const EtmsRoster = lazy(() => import("./pages/etms/EtmsRoster.jsx"));
+const EtmsAllocation = lazy(() => import("./pages/etms/EtmsAllocation.jsx"));
+const EtmsRoutePlanning = lazy(() => import("./pages/etms/EtmsRoutePlanning.jsx"));
+const EtmsDispatcher = lazy(() => import("./pages/etms/EtmsDispatcher.jsx"));
+const EtmsBilling = lazy(() => import("./pages/etms/EtmsBilling.jsx"));
+const EtmsSos = lazy(() => import("./pages/etms/EtmsSos.jsx"));
+const EtmsDriverMobile = lazy(() => import("./pages/etms/EtmsDriverMobile.jsx"));
+const EtmsEmployeeTracking = lazy(() => import("./pages/etms/EtmsEmployeeTracking.jsx"));
+const EtmsEscortDesk = lazy(() => import("./pages/etms/EtmsEscortDesk.jsx"));
+const EtmsVendorSettlement = lazy(() => import("./pages/etms/EtmsVendorSettlement.jsx"));
+const EtmsScorecard = lazy(() => import("./pages/etms/EtmsScorecard.jsx"));
 import RentalLocations from "./pages/rental/RentalLocations.jsx";
 import RentalTracking from "./pages/rental/RentalTracking.jsx";
 import RentalCompliance from "./pages/rental/RentalCompliance.jsx";
@@ -44,6 +50,7 @@ import RentalInquiries from "./pages/rental/RentalInquiries.jsx";
 import RentalRateCard from "./pages/rental/RentalRateCard.jsx";
 import RentalTeam from "./pages/rental/RentalTeam.jsx";
 import RentalTV from "./pages/rental/RentalTV.jsx";
+const UnifiedFleetTvWall = lazy(() => import("./pages/tv/UnifiedFleetTvWall.jsx"));
 import CoreLiveTracking from "./pages/core/CoreLiveTracking.jsx";
 import RentalReservations from "./pages/rental/RentalReservations.jsx";
 import RentalAvailability from "./pages/rental/RentalAvailability.jsx";
@@ -312,6 +319,7 @@ function TenantBrand({ tenant, logo, logoUrl, collapsed }) {
     return (
       <div className="brand brand--img">
         <img className="brand__img" src={src} alt={tenant?.name || "workspace"} onError={() => setImgOk(false)} />
+        <span className="brand__name">{tenant?.name || "ZeniaFleets"}<small>ON ZENIA</small></span>
       </div>
     );
   }
@@ -580,6 +588,8 @@ function Shell({ children }) {
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem("zf_side_collapsed") === "1");
   const [mobileOpen, setMobileOpen] = useState(false);
   const [openGroups, setOpenGroups] = useState(() => { try { return JSON.parse(localStorage.getItem("zf_nav_open") || "{}"); } catch { return {}; } });
+  const [workspaceSwitcherOpen, setWorkspaceSwitcherOpen] = useState(() => localStorage.getItem("zf_workspace_switcher_open") !== "0");
+  const [workspaceNavOpen, setWorkspaceNavOpen] = useState(() => localStorage.getItem("zf_workspace_nav_open") !== "0");
 
   useEffect(() => {
     // /me first; the Fleet Ops badges and the role matrix are only fetched when
@@ -673,8 +683,12 @@ function Shell({ children }) {
   const tenant = ctx?.tenant;
   const usedPct = tenant ? Math.min(100, Math.round((tenant.cabs_used / tenant.cabs_limit) * 100)) : 0;
   const rentalOn = !ctx?.modules || ctx.modules.some((m) => String(m).startsWith("rental."));
+  const sideBodyRef = React.useRef(null);
+  const sideScrollRef = React.useRef(null);
+  const workspaceSwitchingRef = React.useRef(false);
 
   const pickWorkspace = (key) => {
+    workspaceSwitchingRef.current = true;
     setActiveWs(key);
     localStorage.setItem("fleet_ops_ws", key);
     const first = (navSections(key, lensModules)[0] || {}).items?.[0];
@@ -707,7 +721,30 @@ function Shell({ children }) {
   const page = titleFor(location.pathname, sections, ws);
   const searchItems = entitled.flatMap((k) => navSections(k, lensModules).flatMap((sec) => sec.items.filter((i) => i.real).map((i) => ({ ...i, group: sec.label, ws: WORKSPACES[k]?.label || k }))));
 
-  const toggleGroup = (label) => setOpenGroups((s) => { const n = { ...s, [label]: s[label] === false }; localStorage.setItem("zf_nav_open", JSON.stringify(n)); return n; });
+  // Keep the selected screen fully visible after a group expands or navigation
+  // changes. This is especially useful on short laptop/mobile viewports where
+  // the active row can otherwise land half behind the scroll boundary.
+  useEffect(() => {
+    if (workspaceSwitchingRef.current) {
+      workspaceSwitchingRef.current = false;
+      const timer = window.setTimeout(() => sideBodyRef.current?.scrollTo({ top: 0, behavior: "smooth" }), 80);
+      return () => window.clearTimeout(timer);
+    }
+    const timer = window.setTimeout(() => {
+      const active = sideScrollRef.current?.querySelector(".side__link.active");
+      active?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [location.pathname, activeWs, openGroups]);
+
+  const toggleGroup = (label, currentOpen) =>
+    setOpenGroups((s) => {
+      const current = s[label] !== undefined ? s[label] : currentOpen;
+      const next = !current;
+      const n = { ...s, [label]: next };
+      localStorage.setItem("zf_nav_open", JSON.stringify(n));
+      return n;
+    });
   const toggleCollapse = () => setCollapsed((c) => { localStorage.setItem("zf_side_collapsed", c ? "0" : "1"); return !c; });
   const avatarSrc = ctx?.user?.avatar || user?.avatar;
   const isTv = location.pathname.endsWith("/tv");
@@ -720,40 +757,59 @@ function Shell({ children }) {
     <div className={`layout ${collapsed ? "side-collapsed" : ""}`}>
       <TopProgress />
       {mobileOpen && <div className="side__scrim" onClick={() => setMobileOpen(false)} />}
-      <aside className={`side ${mobileOpen ? "open" : ""}`}>
+      <aside className={`side ${mobileOpen ? "open" : ""} ${workspaceNavOpen ? "" : "side--nav-collapsed"}`}>
         <div className="side__top">
           <TenantBrand tenant={tenant} logo={branding?.logo} logoUrl={pubBrand?.logo_url} collapsed={collapsed} />
           <button type="button" className="side__collapse" onClick={toggleCollapse} title={collapsed ? "Expand menu" : "Collapse menu"} aria-label="Toggle menu width"><Icon name="chevronsLeft" size={15} /></button>
         </div>
 
-        <div className="side__scroll">
+        <div ref={sideBodyRef} className="side__body">
+        <div ref={sideScrollRef} className="side__scroll">
           {/* one setup guide for the whole console; renders nothing once setup is finished */}
           <GettingStartedNavItem />
           <div className="ws-current" title={ws.label}>
             <span className="ws-current__icon"><Icon name={ws.icon} size={16} /></span>
-            <span style={{ minWidth: 0 }}><b>{ws.label}</b><small>{ws.sub}</small></span>
+            <span className="ws-current__name" style={{ minWidth: 0 }}><b>{ws.label}</b><small>{ws.sub}</small></span>
+            <button type="button" className="ws-current__toggle" aria-label={`${workspaceNavOpen ? "Collapse" : "Expand"} ${ws.label} navigation`} aria-expanded={workspaceNavOpen}
+              onClick={() => setWorkspaceNavOpen((value) => { const next = !value; localStorage.setItem("zf_workspace_nav_open", next ? "1" : "0"); return next; })}>
+              <Icon name="chevronDown" size={14} className={workspaceNavOpen ? "is-open" : ""} />
+            </button>
           </div>
 
+          <div className={`workspace-nav-body ${workspaceNavOpen ? "is-open" : ""}`}>
           <nav className="side__nav">
             {sections.map((sec, si) => {
               if (!sec.label) return sec.items.map((n) => <NavRow key={n.to} n={n} allNavPaths={allNavPaths} badges={badges} />);
               const holdsRoute = sec.items.some((i) => location.pathname === i.to || location.pathname.startsWith(i.to + "/"));
-              const open = holdsRoute || openGroups[sec.label] !== false;
-              return <NavGroup key={si} sec={sec} open={open} onToggle={() => toggleGroup(sec.label)} allNavPaths={allNavPaths} badges={badges} />;
+              const open = openGroups[sec.label] !== undefined ? openGroups[sec.label] : holdsRoute;
+              return <NavGroup key={si} sec={sec} open={open} onToggle={() => toggleGroup(sec.label, open)} allNavPaths={allNavPaths} badges={badges} />;
             })}
           </nav>
+          </div>
         </div>
 
-        <div className="side__bottom">
-          {entitled.filter((k) => k !== activeWs).length > 0 && (
-            <div>
-              <div className="side__group-label" style={{ padding: "0 2px 6px" }}>Switch workspace</div>
+        {entitled.length > 0 && (
+          <div className="side__workspace-switcher">
+            <button
+              type="button"
+              className="side__group-toggle"
+              aria-expanded={workspaceSwitcherOpen}
+              onClick={() => setWorkspaceSwitcherOpen((open) => {
+                const next = !open;
+                localStorage.setItem("zf_workspace_switcher_open", next ? "1" : "0");
+                return next;
+              })}
+            >
+              <span>Switch workspace</span>
+              <Icon name="chevronDown" size={13} className={workspaceSwitcherOpen ? "is-open" : ""} />
+            </button>
+            <div className={`ws-switcher__body ${workspaceSwitcherOpen ? "is-open" : ""}`}>
               <div className="ws-switcher">
-                {entitled.filter((k) => k !== activeWs).map((key) => {
+                {entitled.map((key) => {
                   const w = WORKSPACES[key];
                   if (!w) return null;
                   return (
-                    <button key={key} className="ws" onClick={() => pickWorkspace(key)}>
+                    <button key={key} className={`ws ${key === activeWs ? "ws--active" : ""}`} aria-current={key === activeWs ? "true" : undefined} onClick={() => pickWorkspace(key)}>
                       <span className="ws__icon"><Icon name={w.icon} size={15} /></span>
                       <span><b>{w.label}</b><small>{w.sub}</small></span>
                     </button>
@@ -761,8 +817,10 @@ function Shell({ children }) {
                 })}
               </div>
             </div>
-          )}
+          </div>
+        )}
 
+        <div className="side__bottom">
           {tenant && (
             <div className="plan-card">
               <div className="plan-card__row">
@@ -795,6 +853,7 @@ function Shell({ children }) {
             </div>
           )}
         </div>
+        </div>
       </aside>
 
       <main className="main">
@@ -807,7 +866,7 @@ function Shell({ children }) {
             </div>
             <div className="topbar__spacer" />
             <GlobalSearch items={searchItems} />
-            {rentalOn && <a className="tb-live" href="/w/vehicle_rental/tv" onClick={(e) => { e.preventDefault(); navigate("/w/vehicle_rental/tv"); }} title="Open the office TV board"><i />TV Wall</a>}
+            <a className="tb-live" href="/w/fleet/tv" onClick={(e) => { e.preventDefault(); navigate("/w/fleet/tv"); }} title="Open 360° Unified Fleet NOC TV Command Center"><i />TV Wall</a>
             <NotificationBell modules={ctx?.modules || null} />
             <div className="tb-sep" />
             <Dropdown trigger={({ open }) => (
@@ -879,13 +938,18 @@ export default function App() {
   // control.* serves only the Control Center: every other path lands on /zenia.
   if (isControlHost() && !location.pathname.startsWith("/zenia")) return <Navigate to="/zenia" replace />;
   return (
-    <Routes>
+    <Suspense fallback={<div style={{ padding: 36, textAlign: "center", color: "var(--text-3)", fontSize: 13 }}>Loading module…</div>}>
+      <Routes>
       {/* PUBLIC driver/guest digital duty slip - no admin shell, no auth */}
       <Route path="/d/:code" element={<DutySlip />} />
       {/* PUBLIC vendor payment statement shared from a government contract - the token is the key */}
       <Route path="/s/:token" element={<SharedStatement />} />
       {/* the driver's daily logbook - public, one link per deployed cab */}
       <Route path="/l/:token" element={<LogbookDay />} />
+      {/* PUBLIC Standalone Driver Mobile App - native smartphone experience, no admin shell */}
+      <Route path="/m/driver" element={<EtmsDriverMobile standalone />} />
+      <Route path="/driver/app" element={<EtmsDriverMobile standalone />} />
+      <Route path="/driver/cockpit" element={<EtmsDriverMobile standalone />} />
       <Route path="/login" element={<Login />} />
       <Route path="/" element={<Protected><Home /></Protected>} />
       <Route path="/visitors" element={<Protected><Visitors /></Protected>} />
@@ -991,13 +1055,32 @@ export default function App() {
       <Route path="/zenia/*" element={<ZeniaShell />} />
       {/* Employee Transport (ETMS): real screens ahead of the generic stub */}
       <Route path="/w/corporate_live/transport-control-tower" element={<Protected><EtmsTower /></Protected>} />
+      <Route path="/w/corporate_live/transport_control_tower" element={<Navigate to="/w/corporate_live/transport-control-tower" replace />} />
       <Route path="/w/corporate_live/employee-master" element={<Protected><EtmsEmployees /></Protected>} />
+      <Route path="/w/corporate_live/employee_master" element={<Navigate to="/w/corporate_live/employee-master" replace />} />
       <Route path="/w/corporate_live/roster-shifts" element={<Protected><EtmsRoster /></Protected>} />
-      <Route path="/w/corporate_live/route-planning" element={<Protected><EtmsAllocation /></Protected>} />
+      <Route path="/w/corporate_live/roster_shifts" element={<Navigate to="/w/corporate_live/roster-shifts" replace />} />
+      <Route path="/w/corporate_live/route-planning" element={<Protected><EtmsRoutePlanning /></Protected>} />
+      <Route path="/w/corporate_live/route_planning" element={<Navigate to="/w/corporate_live/route-planning" replace />} />
       <Route path="/w/corporate_live/cab-allocation" element={<Protected><EtmsAllocation /></Protected>} />
+      <Route path="/w/corporate_live/cab_allocation" element={<Navigate to="/w/corporate_live/cab-allocation" replace />} />
       <Route path="/w/corporate_live/dispatcher-tower" element={<Protected><EtmsDispatcher /></Protected>} />
+      <Route path="/w/corporate_live/dispatcher_tower" element={<Navigate to="/w/corporate_live/dispatcher-tower" replace />} />
+      <Route path="/w/corporate_live/driver-cockpit" element={<Protected><EtmsDriverMobile /></Protected>} />
+      <Route path="/w/corporate_live/driver_cockpit" element={<Navigate to="/w/corporate_live/driver-cockpit" replace />} />
+      <Route path="/w/corporate_live/employee-tracking" element={<Protected><EtmsEmployeeTracking /></Protected>} />
+      <Route path="/w/corporate_live/employee_tracking" element={<Navigate to="/w/corporate_live/employee-tracking" replace />} />
+      <Route path="/commute/track" element={<Protected><EtmsEmployeeTracking /></Protected>} />
+      <Route path="/w/corporate_live/escort-desk" element={<Protected><EtmsEscortDesk /></Protected>} />
+      <Route path="/w/corporate_live/escort_desk" element={<Navigate to="/w/corporate_live/escort-desk" replace />} />
       <Route path="/w/corporate_live/transport-billing" element={<Protected><EtmsBilling /></Protected>} />
+      <Route path="/w/corporate_live/transport_billing" element={<Navigate to="/w/corporate_live/transport-billing" replace />} />
+      <Route path="/w/corporate_live/vendor-settlement" element={<Protected><EtmsVendorSettlement /></Protected>} />
+      <Route path="/w/corporate_live/vendor_settlement" element={<Navigate to="/w/corporate_live/vendor-settlement" replace />} />
+      <Route path="/w/corporate_live/sla-scorecard" element={<Protected><EtmsScorecard /></Protected>} />
+      <Route path="/w/corporate_live/sla_scorecard" element={<Navigate to="/w/corporate_live/sla-scorecard" replace />} />
       <Route path="/w/corporate_live/sos-otp-boarding" element={<Protected><EtmsSos /></Protected>} />
+      <Route path="/w/corporate_live/sos_otp_boarding" element={<Navigate to="/w/corporate_live/sos-otp-boarding" replace />} />
       {/* Self-Drive Rental (vehicle_rental): real screens ahead of the generic stub */}
       <Route path="/w/vehicle_rental/locations" element={<Protected><RentalLocations /></Protected>} />
       <Route path="/w/vehicle_rental/tracking" element={<Protected><RentalTracking /></Protected>} />
@@ -1011,7 +1094,9 @@ export default function App() {
       <Route path="/w/vehicle_rental/inquiries" element={<Protected><RentalInquiries /></Protected>} />
       <Route path="/w/vehicle_rental/rate-card" element={<Protected><RentalRateCard /></Protected>} />
       <Route path="/w/vehicle_rental/team" element={<Protected><RentalTeam /></Protected>} />
-      <Route path="/w/vehicle_rental/tv" element={<Protected><RentalTV /></Protected>} />
+      <Route path="/w/fleet/tv" element={<Protected><UnifiedFleetTvWall /></Protected>} />
+      <Route path="/w/corporate_live/tv" element={<Protected><UnifiedFleetTvWall /></Protected>} />
+      <Route path="/w/vehicle_rental/tv" element={<Protected><UnifiedFleetTvWall /></Protected>} />
       <Route path="/w/vehicle_rental/reservations" element={<Protected><RentalReservations /></Protected>} />
       <Route path="/w/vehicle_rental/availability-calendar" element={<Protected><RentalAvailability /></Protected>} />
       <Route path="/w/vehicle_rental/rental-agreements" element={<Protected><RentalAgreements /></Protected>} />
@@ -1022,5 +1107,6 @@ export default function App() {
       <Route path="/w/:workspace/:module" element={<Protected><Stub /></Protected>} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    </Suspense>
   );
 }

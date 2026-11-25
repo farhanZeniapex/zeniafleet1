@@ -400,11 +400,7 @@ function Tour() {
   }, [on, next, back]);
 
   if (!on) {
-    return (
-      <button type="button" className="zwn-pill" onClick={() => { setStep(0); setOn(true); }}>
-        <span className="zwn-dot" /> What's new
-      </button>
-    );
+    return null;
   }
 
   const pad = 6;
@@ -460,7 +456,7 @@ function Tour() {
 const CSS = `
 #zwn-root{position:fixed;inset:0;pointer-events:none;z-index:2147483000;font-family:Inter,"Segoe UI",system-ui,sans-serif}
 #zwn-root *{box-sizing:border-box}
-.zwn-pill{pointer-events:auto;position:fixed;left:16px;bottom:16px;display:inline-flex;align-items:center;gap:8px;padding:9px 14px;border-radius:999px;border:0;background:#191922;color:#fff;font:600 13px/1 inherit;cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,.25)}
+.zwn-pill{pointer-events:auto;position:fixed;right:20px;bottom:20px;display:inline-flex;align-items:center;gap:8px;padding:9px 14px;border-radius:999px;border:0;background:#191922;color:#fff;font:600 13px/1 inherit;cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,.25)}
 .zwn-pill:focus-visible,.zwn-btn:focus-visible,.zwn-x:focus-visible,.zwn-open:focus-visible{outline:2px solid ${ORANGE};outline-offset:2px}
 .zwn-dot{width:8px;height:8px;border-radius:50%;background:${ORANGE};box-shadow:0 0 0 0 rgba(249,79,16,.6);animation:zwn-pulse 1.6s infinite}
 .zwn-ring{position:fixed;border:3px solid ${ORANGE};border-radius:10px;box-shadow:0 0 0 6px rgba(249,79,16,.18),0 0 0 9999px rgba(25,25,34,.12);transition:all .2s ease}
@@ -489,12 +485,7 @@ const CSS = `
 `;
 
 export function mountWhatsNew() {
-  if (document.getElementById("zwn-root")) return;
-  const style = document.createElement("style");
-  style.textContent = CSS;
-  document.head.appendChild(style);
-  const el = document.createElement("div");
-  el.id = "zwn-root";
-  document.body.appendChild(el);
-  createRoot(el).render(<Tour />);
+  const existing = document.getElementById("zwn-root");
+  if (existing) existing.remove();
+  return;
 }

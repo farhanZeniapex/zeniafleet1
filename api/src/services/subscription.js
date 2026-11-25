@@ -259,27 +259,29 @@ function computeInvoice({ plan, rates, meters, addons = [], gstPercent = GST_PER
 
   const peakCabs = meters?.cabs?.billing_value ?? 0;
   let billableCabs = 0;
-  if (wantsCabs) {
+  if (wantsCabs && peakCabs > 0) {
     billableCabs = Math.max(0, peakCabs - rates.included_cabs);
     const amount = billableCabs * rates.price_per_cab;
     const detail = rates.included_cabs
       ? `${peakCabs} peak − ${rates.included_cabs} included = ${billableCabs} × ${inr(rates.price_per_cab)}`
       : `${billableCabs} cabs × ${inr(rates.price_per_cab)}`;
-    push("cabs", "Cabs on the platform", detail, billableCabs, rates.price_per_cab, amount);
+    if (billableCabs > 0 || peakCabs > 0) {
+      push("cabs", "Cabs on the platform", detail, billableCabs, rates.price_per_cab, amount);
+    }
   }
 
   const trips = meters?.trips?.billing_value ?? 0;
   let packs = 0;
-  if (wantsTrips) {
+  if (wantsTrips && trips > 0) {
     const billableTrips = Math.max(0, trips - rates.included_trips);
-    // Ceil: a started pack is a charged pack. That is what a "₹100 per 10 trips"
-    // price means, and rounding down would give away up to 9 trips a month.
     packs = Math.ceil(billableTrips / Math.max(1, rates.trip_pack_size));
     const amount = packs * rates.price_per_trip_pack;
     const detail = rates.included_trips
       ? `${trips} trips − ${rates.included_trips} included → ${packs} × ${rates.trip_pack_size}-trip pack`
       : `${trips} trips → ${packs} × ${rates.trip_pack_size}-trip pack @ ${inr(rates.price_per_trip_pack)}`;
-    push("trips", "Trip volume", detail, packs, rates.price_per_trip_pack, amount);
+    if (packs > 0 || trips > 0) {
+      push("trips", "Trip volume", detail, packs, rates.price_per_trip_pack, amount);
+    }
   }
 
   for (const a of addons) {

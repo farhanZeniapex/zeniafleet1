@@ -2,6 +2,7 @@
 module.exports = (sequelize, DataTypes) => {
   const M = sequelize.define("website_rental_trip_fare", {
     id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+    tenant_id: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 1 },
     state_code: { type: DataTypes.STRING(4), allowNull: true }, // NULL = default card
     vehicle_type_id: { type: DataTypes.INTEGER, allowNull: false },
     gst: { type: DataTypes.FLOAT, allowNull: false },

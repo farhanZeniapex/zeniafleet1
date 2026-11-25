@@ -7,6 +7,7 @@
 
 # --- uploaded documents (real customer files live here) ---
 api/uploads/
+api/backups/
 
 # --- build output & deps ---
 node_modules/

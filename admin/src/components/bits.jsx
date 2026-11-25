@@ -1,4 +1,5 @@
 import React from "react";
+import { createPortal } from "react-dom";
 import { BOOKING_STATUS, CONTACT_STATUS, TRIP_TYPES, inr, readEpoch } from "../api.js";
 
 export function BookingStatusPill({ status }) {
@@ -133,7 +134,7 @@ export function SearchSelect({ value, onChange, options, placeholder, autoFocus,
   );
 }
 
-export function Modal({ title, onClose, children, actions, wide }) {
+export function Modal({ title, onClose, children, actions, wide, maxWidth, style }) {
   // Three ways out, always: the ✕, the Escape key, and a click on the
   // backdrop. A modal whose only exit is an invisible backdrop click reads
   // as "can't close" the moment it grows taller than the screen.
@@ -142,9 +143,22 @@ export function Modal({ title, onClose, children, actions, wide }) {
     window.addEventListener("keydown", esc);
     return () => window.removeEventListener("keydown", esc);
   }, [onClose]);
-  return (
+
+  const modalStyle = {
+    width: "100%",
+    maxWidth: wide
+      ? "min(920px, calc(100vw - 32px))"
+      : maxWidth
+      ? (typeof maxWidth === "number" ? `min(${maxWidth}px, calc(100vw - 32px))` : maxWidth)
+      : "min(560px, calc(100vw - 32px))",
+    boxSizing: "border-box",
+    overflowX: "hidden",
+    ...style,
+  };
+
+  const content = (
     <div className="overlay" onClick={(e) => e.target === e.currentTarget && onClose?.()}>
-      <div className="modal" role="dialog" aria-modal="true" style={wide ? { maxWidth: 920 } : undefined}>
+      <div className="modal" role="dialog" aria-modal="true" style={modalStyle}>
         <button type="button" className="modal__close" aria-label="Close" title="Close (Esc)" onClick={() => onClose?.()}>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
         </button>
@@ -154,6 +168,8 @@ export function Modal({ title, onClose, children, actions, wide }) {
       </div>
     </div>
   );
+
+  return typeof document !== "undefined" ? createPortal(content, document.body) : content;
 }
 
 /**

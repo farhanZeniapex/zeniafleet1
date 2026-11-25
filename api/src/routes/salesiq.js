@@ -61,9 +61,10 @@ router.post("/quote", async (req, res) => {
     const b = paramsOf(req);
     const trip_type = tripNum(b.trip_type);
     let fare;
-    if (trip_type === 3) fare = await outstationFare(b);
-    else if (trip_type === 2) fare = await rentalFare(parseInt(b.package_type_in_hours, 10) || 8, b);
-    else if (trip_type === 1) fare = await localFare(b);
+    const fareInput = { ...b, tenant_id: Number(b.tenant_id) || WEBSITE_TENANT_ID };
+    if (trip_type === 3) fare = await outstationFare(fareInput);
+    else if (trip_type === 2) fare = await rentalFare(parseInt(b.package_type_in_hours, 10) || 8, fareInput);
+    else if (trip_type === 1) fare = await localFare(fareInput);
     else return bad(res, 400, "trip_type must be 1 (Local), 2 (Rental) or 3 (Outstation).");
 
     const options = (fare.cards || []).map(optionOf).filter((o) => o.fare > 0);

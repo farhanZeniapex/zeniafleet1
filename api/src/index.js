@@ -153,7 +153,10 @@ const PORT = Number(process.env.PORT || 5055);
       console.log(`[api] documents -> local disk (${docstore.UPLOAD_ROOT})`);
     }
 
-    app.listen(PORT, () => console.log(`[api] listening on http://localhost:${PORT}`));
+    const server = app.listen(PORT, () => console.log(`[api] listening on http://localhost:${PORT}`));
+    try {
+      require("./services/etms-ws").attach(server);
+    } catch (e) { console.error("[ws] attach failed:", e.message); }
 
     // Time- and threshold-triggered notifications: document expiry, invoice
     // ageing, pickup reminders, bank guarantees. Started after listen() so a

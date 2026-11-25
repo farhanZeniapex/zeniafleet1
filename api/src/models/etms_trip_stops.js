@@ -28,6 +28,8 @@ module.exports = (sequelize, DataTypes) => {
     board_gps_lng: { type: DataTypes.DECIMAL(10, 7), allowNull: true },
     otp_code: { type: DataTypes.STRING(8), allowNull: true },
     no_show_reason: { type: DataTypes.STRING(160), allowNull: true },
+    no_show_photo_url: { type: DataTypes.TEXT("long"), allowNull: true },
+    safe_reach_confirmed_at: { type: DataTypes.DATE, allowNull: true },
     wait_started_at: { type: DataTypes.DATE, allowNull: true },
     is_first: { type: DataTypes.TINYINT, allowNull: false, defaultValue: 0 },
     is_last: { type: DataTypes.TINYINT, allowNull: false, defaultValue: 0 },

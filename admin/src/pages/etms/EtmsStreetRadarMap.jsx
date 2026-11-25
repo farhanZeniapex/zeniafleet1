@@ -1,0 +1,634 @@
+import React, { useState, useEffect, useRef } from "react";
+import L from "leaflet";
+import "leaflet/dist/leaflet.css";
+import "leaflet.markercluster";
+import "leaflet.markercluster/dist/MarkerCluster.css";
+import "leaflet.markercluster/dist/MarkerCluster.Default.css";
+import { getSnappedRoadRoute, estimateDeadReckoningPosition } from "./etmsRouting.js";
+
+export default function EtmsStreetRadarMap({
+  corridors = [],
+  selectedCorridorId = null,
+  onSelectCorridor = () => {},
+  tvWallMode = false,
+  hub = null,
+  hubs = [],
+  onSelectHub = null,
+  selectedClientId = "all",
+  onSelectClient = null,
+  clientList = [],
+}) {
+  const [snappedRoutes, setSnappedRoutes] = useState({});
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const routeCacheRef = useRef({});
+  const wrapperRef = useRef(null);
+  const mapContainerRef = useRef(null);
+  const mapInstanceRef = useRef(null);
+  const layerGroupRef = useRef(null);
+  const stopClusterRef = useRef(null);
+  const lastSelectedCorridorRef = useRef(null);
+  const userInteractedRef = useRef(false);
+  const hasFittedInitialRef = useRef(false);
+  const prevPayloadHashRef = useRef("");
+
+  // Pre-fetch real-road geometries for all corridors
+  useEffect(() => {
+    let isMounted = true;
+    const loadRoutes = async () => {
+      const hubLat = hub?.lat || 23.1864;
+      const hubLng = hub?.lng || 72.6178;
+      let hasNew = false;
+
+      for (const corr of corridors) {
+        const key = corr.corridor_id || corr.id || corr.trip_id;
+        if (!key) continue;
+
+        if (routeCacheRef.current[key] && routeCacheRef.current[key].length > 2) {
+          continue;
+        }
+
+        // Prefer backend pre-computed OSRM geometry (eliminates client-side OSRM rate limits)
+        if (Array.isArray(corr.snapped_polyline) && corr.snapped_polyline.length > 2) {
+          routeCacheRef.current[key] = corr.snapped_polyline;
+          if (corr.corridor_id) routeCacheRef.current[corr.corridor_id] = corr.snapped_polyline;
+          if (corr.id) routeCacheRef.current[corr.id] = corr.snapped_polyline;
+          if (corr.trip_id) routeCacheRef.current[corr.trip_id] = corr.snapped_polyline;
+          hasNew = true;
+          continue;
+        }
+
+        // Sort stops sequentially by stop seq so route follows road order
+        const sortedStops = [...(corr.stops || [])].sort(
+          (a, b) => (Number(a.seq) || 0) - (Number(b.seq) || 0)
+        );
+        const validStops = sortedStops
+          .filter((s) => s.lat && s.lng)
+          .map((s) => [Number(s.lat), Number(s.lng)]);
+
+        if (validStops.length > 0) {
+          const waypoints =
+            corr.direction === "logout"
+              ? [[Number(hubLat), Number(hubLng)], ...validStops]
+              : [...validStops, [Number(hubLat), Number(hubLng)]];
+
+          const snapped = await getSnappedRoadRoute(waypoints);
+          if (snapped && snapped.length > 2) {
+            routeCacheRef.current[key] = snapped;
+            if (corr.corridor_id) routeCacheRef.current[corr.corridor_id] = snapped;
+            if (corr.id) routeCacheRef.current[corr.id] = snapped;
+            if (corr.trip_id) routeCacheRef.current[corr.trip_id] = snapped;
+            hasNew = true;
+          }
+        }
+      }
+
+      if (isMounted && hasNew) {
+        setSnappedRoutes({ ...routeCacheRef.current });
+      }
+    };
+
+    loadRoutes();
+    return () => {
+      isMounted = false;
+    };
+  }, [corridors, hub]);
+
+  // Initialize Leaflet map once
+  useEffect(() => {
+    if (!mapContainerRef.current) return;
+    if (mapInstanceRef.current) return;
+
+    // Centered around Gandhinagar Sargasan Capitol Icon corridor
+    const map = L.map(mapContainerRef.current, {
+      center: [hub?.lat || 23.1864, hub?.lng || 72.6178],
+      zoom: 12,
+      minZoom: 10,
+      maxZoom: 19,
+      zoomControl: true,
+      attributionControl: false,
+      preferCanvas: true,
+      renderer: L.canvas({ padding: 0.5 }),
+    });
+
+    // High quality OpenStreetMap tiles
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19,
+      subdomains: ["a", "b", "c"],
+    }).addTo(map);
+
+    // Layer group for dynamic corridors, cabs, and hubs
+    const layerGroup = L.layerGroup().addTo(map);
+    // MarkerCluster group for 1,000+ employee stops (prevents DOM choke at scale)
+    const stopCluster = L.markerClusterGroup({
+      chunkedLoading: true,
+      disableClusteringAtZoom: 15,
+      maxClusterRadius: 45,
+      spiderfyOnMaxZoom: true,
+      showCoverageOnHover: false,
+    }).addTo(map);
+    mapInstanceRef.current = map;
+    layerGroupRef.current = layerGroup;
+    stopClusterRef.current = stopCluster;
+
+    // Detect user manual zoom & pan so background polls never snap map back
+    map.on("dragstart zoomstart", () => {
+      userInteractedRef.current = true;
+    });
+
+    return () => {
+      map.remove();
+      mapInstanceRef.current = null;
+      layerGroupRef.current = null;
+      stopClusterRef.current = null;
+    };
+  }, []);
+
+  // Update map elements when corridors or selection changes
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    const layerGroup = layerGroupRef.current;
+    if (!map || !layerGroup) return;
+
+    // Signature check to prevent unnecessary clearing and redrawing
+    const sig = JSON.stringify({
+      c: (corridors || []).map((c) => [c.corridor_id, c.live_telemetry?.lat, c.live_telemetry?.lng, c.status, c.vehicle?.seats_occupied]),
+      sel: selectedCorridorId,
+      h: (hubs || []).map((h) => [h.id, h.customer_id]),
+      sn: Object.keys(snappedRoutes).length,
+    });
+    if (sig === prevPayloadHashRef.current && hasFittedInitialRef.current) {
+      return;
+    }
+    prevPayloadHashRef.current = sig;
+
+    layerGroup.clearLayers();
+    if (stopClusterRef.current) stopClusterRef.current.clearLayers();
+
+    const allBounds = [];
+
+    // 1. Corporate HQ Campus Pins (Supports multiple campuses across all corporate clients!)
+    const activeHubs = Array.isArray(hubs) && hubs.length > 0
+      ? hubs
+      : (hub && hub.lat && hub.lng ? [hub] : []);
+
+    activeHubs.forEach((h) => {
+      if (!h || !h.lat || !h.lng) return;
+      const hLat = Number(h.lat);
+      const hLng = Number(h.lng);
+      if (isNaN(hLat) || isNaN(hLng)) return;
+
+      const isSingleSelected = selectedClientId && selectedClientId !== "all" && String(h.customer_id) === String(selectedClientId);
+      const isZenia = (h.name || "").toLowerCase().includes("zenia");
+      const baseColor = isZenia ? "#0284c7" : "#ea580c";
+      const highlightColor = isSingleSelected ? "#2563eb" : baseColor;
+
+      const hubIcon = L.divIcon({
+        className: "etms-leaflet-hub-marker",
+        html: `
+          <div style="display:flex; flex-direction:column; align-items:center; cursor:pointer;">
+            <div class="etms-hub-circle" style="background: ${highlightColor}; border: 2.5px solid #ffffff; box-shadow: 0 0 14px ${highlightColor}99, 0 3px 8px rgba(0,0,0,0.35); transform: ${isSingleSelected ? 'scale(1.15)' : 'scale(1)'}; transition: all 0.2s ease; display:flex; align-items:center; justify-content:center;">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2" ry="2"/><path d="M9 22v-4h6v4"/><path d="M8 6h.01M16 6h.01M8 10h.01M16 10h.01M8 14h.01M16 14h.01"/></svg>
+            </div>
+            <div class="etms-hub-label" style="background: #0f172a; border-color: ${highlightColor}; color: #ffffff; font-weight: 800; font-size: 10.5px; padding: 2px 8px; border-radius: 5px; box-shadow: 0 2px 8px rgba(0,0,0,0.5); white-space: nowrap; margin-top: 3px; letter-spacing: 0.03em; text-transform: uppercase;">
+              ${h.name || "Corporate Hub"}
+            </div>
+          </div>
+        `,
+        iconSize: [200, 75],
+        iconAnchor: [100, 21],
+      });
+
+      const m = L.marker([hLat, hLng], { icon: hubIcon, zIndexOffset: isSingleSelected ? 1200 : 400 })
+        .bindTooltip(`<strong>${h.name || "Corporate Hub"}</strong><br/>${h.city || h.address || ""}<br/><span style="color:${highlightColor};font-weight:700;">Corporate Campus (Geofence: ${h.geofence_radius_m || 200}m)</span>`, { direction: "top" })
+        .addTo(layerGroup);
+
+      m.on("click", () => {
+        if (onSelectClient) {
+          onSelectClient(String(h.customer_id));
+        } else if (onSelectHub) {
+          onSelectHub(h);
+        }
+      });
+
+      // HQ Geofence boundary circle (Exact radius)
+      const hubRadius = Number(h.geofence_radius_m) || 200;
+      L.circle([hLat, hLng], {
+        radius: hubRadius,
+        color: highlightColor,
+        fillColor: highlightColor,
+        fillOpacity: isSingleSelected ? 0.14 : 0.08,
+        weight: isSingleSelected ? 2.5 : 1.5,
+        dashArray: "4, 4",
+      }).addTo(layerGroup);
+
+      allBounds.push([hLat, hLng]);
+    });
+
+    corridors.forEach((corr) => {
+      const isSelected = selectedCorridorId === corr.corridor_id;
+      const corridorColor = corr.eta_drift_alert ? "#ef4444" : (corr.color || "#2563eb");
+
+      // A. Corridor Polyline Route (Road-Snapped)
+      const key = corr.corridor_id || corr.id || corr.trip_id;
+      const routeCoords =
+        snappedRoutes[key] ||
+        snappedRoutes[corr.corridor_id] ||
+        snappedRoutes[corr.id] ||
+        snappedRoutes[corr.trip_id] ||
+        routeCacheRef.current[key] ||
+        routeCacheRef.current[corr.corridor_id] ||
+        routeCacheRef.current[corr.id] ||
+        (corr.polyline && corr.polyline.length > 1 ? corr.polyline : []);
+      if (routeCoords.length > 0) {
+        routeCoords.forEach((pt) => allBounds.push(pt));
+
+        // Glowing underlay polyline
+        L.polyline(routeCoords, {
+          color: corridorColor,
+          weight: isSelected ? 10 : 6,
+          opacity: isSelected ? 0.35 : 0.15,
+          lineJoin: "round",
+          lineCap: "round",
+          interactive: false,
+        }).addTo(layerGroup);
+
+        // Main Route Polyline with Animated Water Flow (SVG renderer required for CSS flow)
+        const svgRenderer = map._zfSvgRenderer || (map._zfSvgRenderer = L.svg({ padding: 0.5 }).addTo(map));
+        const polyline = L.polyline(routeCoords, {
+          renderer: svgRenderer,
+          color: corridorColor,
+          weight: isSelected ? 5.5 : 3.5,
+          opacity: isSelected ? 0.95 : 0.75,
+          dashArray: "8, 14",
+          className: isSelected ? "zf-tv-flow-line-fast" : "zf-tv-flow-line",
+          lineJoin: "round",
+          lineCap: "round",
+        }).addTo(layerGroup);
+
+        // Road Directional Chevron Arrows
+        if (routeCoords.length >= 4) {
+          const step = Math.max(3, Math.floor(routeCoords.length / 5));
+          for (let pIdx = step; pIdx < routeCoords.length - 1; pIdx += step) {
+            const p1 = routeCoords[pIdx];
+            const p2 = routeCoords[Math.min(pIdx + 1, routeCoords.length - 1)];
+            if (!p1 || !p2) continue;
+            const dy = p2[0] - p1[0];
+            const dx = (p2[1] - p1[1]) * Math.cos((p1[0] * Math.PI) / 180);
+            let angle = (Math.atan2(dy, dx) * 180) / Math.PI;
+            let cssRotation = 90 - angle;
+            if (cssRotation < 0) cssRotation += 360;
+
+            const arrowIcon = L.divIcon({
+              className: "zf-corridor-chevron-marker",
+              html: `
+                <div style="transform: rotate(${Math.round(cssRotation)}deg); color: ${corridorColor}; font-size: 11px; font-weight: 900; line-height: 1; text-shadow: 0 0 4px #000000, 0 0 8px ${corridorColor}; opacity: ${isSelected ? 1 : 0.75}; pointer-events: none;">
+                  ➤
+                </div>
+              `,
+              iconSize: [14, 14],
+              iconAnchor: [7, 7],
+            });
+            L.marker(p1, { icon: arrowIcon, interactive: false, zIndexOffset: 200 }).addTo(layerGroup);
+          }
+        }
+
+        // Hover & Click interaction on polyline
+        polyline.on("mouseover", () => {
+          polyline.setStyle({ weight: 7, opacity: 1 });
+        });
+        polyline.on("mouseout", () => {
+          polyline.setStyle({ weight: isSelected ? 5.5 : 3.5, opacity: isSelected ? 0.95 : 0.75 });
+        });
+        polyline.on("click", () => {
+          onSelectCorridor(corr);
+        });
+
+        polyline.bindTooltip(
+          `<strong>${corr.name}</strong><br/>${corr.vehicle?.model || "Fleet Cab"} · ${corr.status === "halted" ? "Halted at Stop" : `Speed: ${corr.live_telemetry?.speed_kmh} km/h`}`,
+          { sticky: true }
+        );
+      }
+
+      // B. Sequential Stop Pins
+      (corr.stops || []).forEach((stop) => {
+        if (!stop.lat || !stop.lng) return;
+        allBounds.push([stop.lat, stop.lng]);
+
+        const isBoarded = stop.status === "boarded";
+        const isDestination = stop.status === "destination";
+        if (isDestination) return; // handled by hub marker
+
+        const specialBadge = stop.special_care
+          ? `<div class="etms-stop-special-icon" title="${stop.special_care}">${stop.special_care.includes("🤰") ? "🤰" : stop.special_care.includes("🩺") ? "🩺" : "👩"}</div>`
+          : "";
+
+        const stopIcon = L.divIcon({
+          className: "etms-leaflet-stop-marker",
+          html: `
+            <div class="etms-stop-pill ${isBoarded ? "etms-stop-pill--boarded" : ""}" style="border-color: ${corridorColor};">
+              ${isBoarded ? "✓" : stop.seq}
+              ${specialBadge}
+            </div>
+          `,
+          iconSize: [26, 26],
+          iconAnchor: [13, 13],
+        });
+
+        const stopTarget = stopClusterRef.current || layerGroup;
+        const stopMarker = L.marker([stop.lat, stop.lng], { icon: stopIcon }).addTo(stopTarget);
+
+        stopMarker.bindTooltip(
+          `
+          <div style="font-family: system-ui, sans-serif; font-size: 11px; line-height: 1.4;">
+            <div style="font-weight: 800; color: ${corridorColor};">Stop ${stop.seq}: ${stop.name}</div>
+            <div style="color: #475569;">${stop.society}</div>
+            <div style="margin-top: 3px; font-weight: 700;">👤 ${stop.passenger_name} (${stop.emp_code || ""})</div>
+            <div style="font-size: 10px; color: ${isBoarded ? "var(--ok, #16a34a)" : "var(--warn, #d97706)"}; font-weight: 700;">
+              ${isBoarded ? `● Boarded at ${stop.boarded_at}` : `● Pending (ETA ~${stop.eta_minutes} mins)`}
+            </div>
+            ${stop.special_care ? `<div style="font-size: 10px; color: #7e22ce; font-weight: 700; margin-top: 2px;">${stop.special_care}</div>` : ""}
+          </div>
+          `,
+          { direction: "top", offset: [0, -10] }
+        );
+
+        stopMarker.on("click", () => {
+          onSelectCorridor(corr);
+        });
+      });
+
+      // C. Live Moving Cab Marker with Directional Heading, Speed Badge & Dead-Reckoning Ghost
+      if (corr.live_telemetry?.lat && corr.live_telemetry?.lng) {
+        const dr = estimateDeadReckoningPosition(corr.live_telemetry, routeCoords);
+        const cabLat = dr.lat ?? corr.live_telemetry.lat;
+        const cabLng = dr.lng ?? corr.live_telemetry.lng;
+        allBounds.push([cabLat, cabLng]);
+
+        const speed = corr.live_telemetry.speed_kmh || 0;
+        const heading = corr.live_telemetry.heading || 0;
+        const isHalted = !dr.isEstimated && (corr.status === "halted" || speed === 0);
+
+        const cabIcon = L.divIcon({
+          className: "etms-leaflet-cab-marker",
+          html: `
+            <div class="etms-cab-icon-box" style="border-color: ${corridorColor}; ${dr.isEstimated ? "opacity: 0.65; border-style: dashed;" : ""}">
+              <div class="etms-cab-heading-arrow" style="border-bottom-color: ${corridorColor}; transform: translateX(-50%) rotate(${heading}deg);"></div>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="${corridorColor}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="8" rx="2"/><path d="M5 11l2-5h10l2 5"/><circle cx="7" cy="15" r="1.5"/><circle cx="17" cy="15" r="1.5"/></svg>
+              <div class="etms-cab-speed-badge ${isHalted ? "etms-cab-halt-badge" : ""}">
+                ${dr.isEstimated ? `~Est ${speed} km/h` : isHalted ? `Halt ${Math.floor(corr.live_telemetry.halt_duration_s / 60)}m` : `${speed} km/h`}
+              </div>
+            </div>
+          `,
+          iconSize: [44, 44],
+          iconAnchor: [22, 22],
+        });
+
+        const cabMarker = L.marker([cabLat, cabLng], {
+          icon: cabIcon,
+          zIndexOffset: isSelected ? 1000 : 500,
+        }).addTo(layerGroup);
+
+        cabMarker.bindTooltip(
+          `
+          <div style="font-family: system-ui, sans-serif; font-size: 12px; line-height: 1.4;">
+            <div style="font-weight: 800; color: ${corridorColor};">${corr.name} · ${corr.vehicle?.registration_number}</div>
+            <div style="font-size: 11px; color: #475569;">${corr.vehicle?.model}</div>
+            <div style="font-weight: 700; margin-top: 4px;">Chauffeur: ${corr.driver?.name}</div>
+            <div style="font-size: 11px; font-weight: 700; color: ${isHalted ? "var(--warn, #d97706)" : "var(--ok, #16a34a)"};">
+              ${isHalted ? `Stationary Halt (${corr.live_telemetry.halt_duration_s}s)` : `Moving at ${speed} km/h (Heading ${heading}°)`}
+            </div>
+            <div style="font-size: 10px; color: #64748b; margin-top: 2px;">
+              Occupancy: ${corr.vehicle?.seats_occupied}/${corr.vehicle?.seats_total} Seats
+            </div>
+          </div>
+          `,
+          { direction: "top", offset: [0, -20] }
+        );
+
+        cabMarker.on("click", () => {
+          onSelectCorridor(corr);
+        });
+      }
+    });
+
+    // Auto-fit bounds ONLY when corridor selection changes or on initial load (never on polling sync)
+    if (selectedCorridorId && selectedCorridorId !== lastSelectedCorridorRef.current) {
+      lastSelectedCorridorRef.current = selectedCorridorId;
+      userInteractedRef.current = false;
+      const selected = corridors.find((c) => c.corridor_id === selectedCorridorId || c.id === selectedCorridorId);
+      const selCoords = (selected && (snappedRoutes[selected.corridor_id || selected.id] || selected.polyline)) || [];
+      if (selCoords.length > 0) {
+        map.fitBounds(selCoords, { padding: [50, 50], maxZoom: 15 });
+      }
+    } else if (!selectedCorridorId && lastSelectedCorridorRef.current) {
+      lastSelectedCorridorRef.current = null;
+    } else if (!hasFittedInitialRef.current && !userInteractedRef.current && allBounds.length > 0) {
+      map.fitBounds(allBounds, { padding: [40, 40], maxZoom: 14 });
+      hasFittedInitialRef.current = true;
+    }
+  }, [corridors, selectedCorridorId, onSelectCorridor, hub, hubs, snappedRoutes]);
+
+  // Handle map center / bounds when user switches corporate client
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map) return;
+    if (selectedClientId && selectedClientId !== "all") {
+      const match = (hubs || []).find((h) => String(h.customer_id) === String(selectedClientId));
+      if (match && match.lat && match.lng) {
+        map.flyTo([Number(match.lat), Number(match.lng)], 14, { duration: 1.0 });
+      }
+    } else if (Array.isArray(hubs) && hubs.length > 0) {
+      const validPts = hubs.filter((h) => h.lat && h.lng).map((h) => [Number(h.lat), Number(h.lng)]);
+      if (validPts.length > 1) {
+        map.fitBounds(validPts, { padding: [65, 65], maxZoom: 14 });
+      } else if (validPts.length === 1) {
+        map.flyTo(validPts[0], 13, { duration: 1.0 });
+      }
+    }
+  }, [selectedClientId, hubs]);
+
+  // Handle map resize when TV-Wall or Fullscreen mode is toggled
+  useEffect(() => {
+    if (mapInstanceRef.current) {
+      setTimeout(() => {
+        try { mapInstanceRef.current.invalidateSize(); } catch (_) {}
+      }, 150);
+    }
+  }, [tvWallMode, isFullscreen]);
+
+  // Sync browser fullscreen + Escape key
+  useEffect(() => {
+    const onFsChange = () => {
+      if (!document.fullscreenElement) setIsFullscreen(false);
+    };
+    const onKey = (e) => {
+      if (e.key === "Escape" && isFullscreen) setIsFullscreen(false);
+    };
+    document.addEventListener("fullscreenchange", onFsChange);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("fullscreenchange", onFsChange);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [isFullscreen]);
+
+  const toggleFullscreen = async () => {
+    if (!isFullscreen) {
+      setIsFullscreen(true);
+      try {
+        if (wrapperRef.current?.requestFullscreen) await wrapperRef.current.requestFullscreen();
+      } catch (_) {}
+    } else {
+      setIsFullscreen(false);
+      try {
+        if (document.fullscreenElement) await document.exitFullscreen();
+      } catch (_) {}
+    }
+  };
+
+  const handleFitMap = () => {
+    const map = mapInstanceRef.current;
+    if (!map) return;
+    const pts = [];
+    (hubs || []).forEach((h) => h.lat && h.lng && pts.push([Number(h.lat), Number(h.lng)]));
+    if (hub?.lat && hub?.lng) pts.push([Number(hub.lat), Number(hub.lng)]);
+    (corridors || []).forEach((c) => {
+      if (c.live_telemetry?.lat && c.live_telemetry?.lng) pts.push([Number(c.live_telemetry.lat), Number(c.live_telemetry.lng)]);
+      (c.stops || []).forEach((s) => s.lat && s.lng && pts.push([Number(s.lat), Number(s.lng)]));
+    });
+    if (pts.length > 0) {
+      userInteractedRef.current = false;
+      map.fitBounds(pts, { padding: [55, 55], maxZoom: 14 });
+    }
+  };
+
+  return (
+    <div
+      ref={wrapperRef}
+      style={
+        isFullscreen
+          ? { position: "fixed", inset: 0, zIndex: 9999, width: "100vw", height: "100vh", background: "#0f172a", overflow: "hidden" }
+          : { position: "relative", width: "100%", height: "100%", overflow: "hidden" }
+      }
+    >
+      <div
+        ref={mapContainerRef}
+        style={{
+          width: "100%",
+          height: "100%",
+          position: "relative",
+          zIndex: 1,
+          isolation: "isolate",
+          background: "#e2e8f0",
+        }}
+      />
+
+      {/* Floating On-Map Corporate Client Selector HUD */}
+      {onSelectClient && (
+        <div
+          style={{
+            position: "absolute",
+            top: 10,
+            left: 10,
+            zIndex: 1000,
+            display: "flex",
+            alignItems: "center",
+            pointerEvents: "auto",
+          }}
+        >
+          {/* Single Clean Dropdown Selector */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+              background: "rgba(15, 23, 42, 0.95)",
+              backdropFilter: "blur(10px)",
+              border: "1px solid rgba(56, 189, 248, 0.45)",
+              borderRadius: 6,
+              padding: "4px 10px",
+              boxShadow: "0 4px 14px rgba(0,0,0,0.35)",
+            }}
+          >
+            <span style={{ fontSize: 10.5, fontWeight: 800, color: "#38bdf8", textTransform: "uppercase", letterSpacing: "0.04em", display: "flex", alignItems: "center", gap: 3 }}>
+              Client:
+            </span>
+            <select
+              value={selectedClientId || "all"}
+              onChange={(e) => onSelectClient(e.target.value)}
+              style={{
+                background: "transparent",
+                border: "none",
+                color: "#ffffff",
+                fontSize: 11.5,
+                fontWeight: 700,
+                outline: "none",
+                cursor: "pointer",
+              }}
+            >
+              <option value="all" style={{ background: "#0b0f19", color: "#38bdf8" }}>
+                All Corporate Clients ({hubs.length} Campuses)
+              </option>
+              {clientList.map((c) => (
+                <option key={c.id} value={String(c.id)} style={{ background: "#0b0f19", color: "#ffffff" }}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+      )}
+
+      {/* Top-Right Floating Fit + Fullscreen Controls */}
+      <div
+        style={{
+          position: "absolute",
+          top: 10,
+          right: 10,
+          zIndex: 1000,
+          display: "flex",
+          alignItems: "center",
+          gap: 6,
+          pointerEvents: "auto",
+        }}
+      >
+        <button
+          type="button"
+          onClick={handleFitMap}
+          style={{
+            background: "rgba(15, 23, 42, 0.92)",
+            color: "#e2e8f0",
+            border: "1px solid rgba(148, 163, 184, 0.35)",
+            borderRadius: 6,
+            padding: "5px 9px",
+            fontSize: 11,
+            fontWeight: 700,
+            cursor: "pointer",
+            boxShadow: "0 4px 12px rgba(0,0,0,0.3)",
+          }}
+          title="Fit all active corridors & hubs in view"
+        >
+          🎯 Fit Map
+        </button>
+        <button
+          type="button"
+          onClick={toggleFullscreen}
+          style={{
+            background: isFullscreen ? "#dc2626" : "#ea580c",
+            color: "#ffffff",
+            border: "none",
+            borderRadius: 6,
+            padding: "5px 10px",
+            fontSize: 11,
+            fontWeight: 800,
+            cursor: "pointer",
+            boxShadow: "0 4px 12px rgba(0,0,0,0.35)",
+          }}
+          title={isFullscreen ? "Exit Fullscreen (Esc)" : "Expand Radar Map to Fullscreen"}
+        >
+          {isFullscreen ? "✕ Exit Fullscreen" : "⛶ Fullscreen"}
+        </button>
+      </div>
+    </div>
+  );
+}

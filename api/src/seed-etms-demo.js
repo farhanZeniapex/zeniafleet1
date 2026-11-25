@@ -1,83 +1,197 @@
 "use strict";
-/**
- * Local demo data for the ETMS workspace under tenant 1, so the console pages
- * render populated for a click-through. Idempotent: skips if the demo client
- * already exists. Not part of the migrate/seed chain: run by hand:
- *   node src/seed-etms-demo.js
- */
-require("./env");
 const { sequelize, models } = require("./db");
-const ops = require("./services/etms-ops");
-
-const TID = 1;
-const LAT = 12.9760, LNG = 77.6400; // Bengaluru tech corridor
 
 async function main() {
-  await sequelize.authenticate();
-  const today = new Date().toISOString().slice(0, 10);
+  try {
+    const tid = 3;
+    const client = await models.customers.findOne({ where: { tenant_id: tid, name: "Narmada Textiles Pvt Ltd" } })
+      || await models.customers.findOne({ where: { tenant_id: tid } });
+    
+    if (!client) {
+      console.error("No client found for tenant", tid);
+      process.exit(1);
+    }
+    const customerId = client.id;
+    console.log("Using customer:", client.name, "ID:", customerId);
 
-  let cust = await models.customers.findOne({ where: { tenant_id: TID, name: "Demo GCC (ETMS)" } });
-  if (cust) { console.log("Demo ETMS data already present (customer #" + cust.id + "). Nothing to do."); await sequelize.close(); return; }
+    // 1. Create Site
+    let site = await models.etms_sites.findOne({ where: { tenant_id: tid, customer_id: customerId } });
+    if (!site) {
+      site = await models.etms_sites.create({
+        tenant_id: tid,
+        customer_id: customerId,
+        name: "Narmada Textiles - Tech Campus",
+        code: "NT-HQ",
+        address: "SG Highway, Prahlad Nagar, Ahmedabad, Gujarat 380015",
+        lat: 23.0131,
+        lng: 72.5097,
+        geofence_radius_m: 300,
+        timezone: "Asia/Kolkata",
+        status: 1
+      });
+      console.log("Created site:", site.name, site.id);
+    }
 
-  cust = await models.customers.create({ tenant_id: TID, name: "Demo GCC (ETMS)", segment: "corporate", state: "Karnataka", contract_status: "live" });
-  const site = await models.etms_sites.create({ tenant_id: TID, customer_id: cust.id, name: "Demo Tech Park, Bengaluru", code: "BLR-TP", lat: LAT, lng: LNG, geofence_radius_m: 250 });
-  const shift = await models.etms_shifts.create({ tenant_id: TID, customer_id: cust.id, site_id: site.id, code: "N1", name: "Night Logout", direction: "logout", is_night: 1, rule_pack: "KA", logout_time: "22:00:00" });
+    // 2. Create Shifts
+    const shiftDefs = [
+      { code: "MOR-0700", name: "Morning Login", direction: "login", login_time: "07:00:00", logout_time: "16:00:00", is_night: 0 },
+      { code: "GEN-0900", name: "General Shift", direction: "both", login_time: "09:00:00", logout_time: "18:00:00", is_night: 0 },
+      { code: "EVE-1800", name: "Evening Logout", direction: "logout", login_time: "18:00:00", logout_time: "02:00:00", is_night: 0 },
+      { code: "NIGHT-2200", name: "Night Shift", direction: "login", login_time: "22:00:00", logout_time: "06:00:00", is_night: 1, rule_pack: "KA" }
+    ];
 
-  const people = [
-    ["E1001", "Asha Rao", "F"], ["E1002", "Neha Iyer", "F"], ["E1003", "Ravi Kumar", "M"],
-    ["E1004", "Imran Khan", "M"], ["E1005", "Sanjay Patel", "M"],
-  ];
-  const emps = [];
-  for (let i = 0; i < people.length; i++) {
-    const [code, name, gender] = people[i];
-    emps.push(await models.etms_employees.create({
-      tenant_id: TID, customer_id: cust.id, site_id: site.id, emp_code: code, name, gender,
-      phone: "90000000" + (10 + i), department: i % 2 ? "Engineering" : "Support",
-      home_lat: LAT + (i - 2) * 0.01, home_lng: LNG + (i - 2) * 0.008,
-      home_address: `Sector ${i + 1}, Bengaluru`, emergency_contact: { name: "Family", phone: "9800000000" },
-    }));
+    const shifts = [];
+    for (const sd of shiftDefs) {
+      let s = await models.etms_shifts.findOne({ where: { tenant_id: tid, customer_id: customerId, code: sd.code } });
+      if (!s) {
+        s = await models.etms_shifts.create({
+          tenant_id: tid,
+          customer_id: customerId,
+          site_id: site.id,
+          code: sd.code,
+          name: sd.name,
+          direction: sd.direction,
+          login_time: sd.login_time,
+          logout_time: sd.logout_time,
+          week_pattern: "MON-SAT",
+          is_night: sd.is_night,
+          rule_pack: sd.rule_pack || "KA",
+          status: 1
+        });
+        console.log("Created shift:", s.code);
+      }
+      shifts.push(s);
+    }
+
+    // 3. Create Employees
+    const empDefs = [
+      { emp_code: "EMP-101", name: "Aarav Shah", gender: "M", department: "IT & Systems", phone: "9876510001", home_address: "Satellite, Ahmedabad", lat: 23.029, lng: 72.528, pickup_point: "Satellite Cross Roads" },
+      { emp_code: "EMP-102", name: "Priya Patel", gender: "F", department: "Human Resources", phone: "9876510002", home_address: "Vastrapur, Ahmedabad", lat: 23.036, lng: 72.531, pickup_point: "Vastrapur Lake" },
+      { emp_code: "EMP-103", name: "Rohan Mehta", gender: "M", department: "Operations", phone: "9876510003", home_address: "South Bopal, Ahmedabad", lat: 23.033, lng: 72.464, pickup_point: "Bopal Circle" },
+      { emp_code: "EMP-104", name: "Neha Sharma", gender: "F", department: "Finance & Accounts", phone: "9876510004", home_address: "Navrangpura, Ahmedabad", lat: 23.037, lng: 72.562, pickup_point: "Navrangpura Bus Stand" },
+      { emp_code: "EMP-105", name: "Kunal Verma", gender: "M", department: "Customer Support", phone: "9876510005", home_address: "Bodakdev, Ahmedabad", lat: 23.042, lng: 72.518, pickup_point: "Pakwan Cross Road" }
+    ];
+
+    const employees = [];
+    for (const ed of empDefs) {
+      let e = await models.etms_employees.findOne({ where: { tenant_id: tid, customer_id: customerId, emp_code: ed.emp_code } });
+      if (!e) {
+        e = await models.etms_employees.create({
+          tenant_id: tid,
+          customer_id: customerId,
+          site_id: site.id,
+          emp_code: ed.emp_code,
+          name: ed.name,
+          phone: ed.phone,
+          gender: ed.gender,
+          department: ed.department,
+          home_address: ed.home_address,
+          home_lat: ed.lat,
+          home_lng: ed.lng,
+          pickup_point: ed.pickup_point,
+          pickup_lat: ed.lat,
+          pickup_lng: ed.lng,
+          active: 1
+        });
+        console.log("Created employee:", e.name, e.emp_code);
+      }
+      employees.push(e);
+    }
+
+    // 4. Create Roster entries for Today and Tomorrow
+    const today = new Date().toISOString().slice(0, 10);
+    const tomorrow = new Date(Date.now() + 864e5).toISOString().slice(0, 10);
+    const genShift = shifts.find(s => s.code === "GEN-0900") || shifts[0];
+    const nightShift = shifts.find(s => s.code === "NIGHT-2200") || shifts[1];
+
+    for (const date of [today, tomorrow]) {
+      for (let i = 0; i < employees.length; i++) {
+        const emp = employees[i];
+        const shiftToUse = (i === 1 || i === 3) ? nightShift : genShift; // Priya & Neha on night shift
+        const existing = await models.etms_rosters.findOne({
+          where: { tenant_id: tid, employee_id: emp.id, ride_date: date }
+        });
+        if (!existing) {
+          await models.etms_rosters.create({
+            tenant_id: tid,
+            customer_id: customerId,
+            site_id: site.id,
+            employee_id: emp.id,
+            shift_id: shiftToUse.id,
+            ride_date: date,
+            direction: shiftToUse.direction === "both" ? "login" : shiftToUse.direction,
+            pickup_point: emp.pickup_point,
+            status: "allocated",
+            source: "manual"
+          });
+        }
+      }
+    }
+    console.log("Roster entries ensured for", today, "and", tomorrow);
+
+    // 5. Create a Live Trip for Today
+    const veh = await models.fleet_vehicles.findOne({ where: { tenant_id: tid } });
+    const driver = await models.drivers.findOne({ where: { tenant_id: tid } });
+
+    let liveTrip = await models.etms_trips.findOne({ where: { tenant_id: tid, customer_id: customerId, ride_date: today } });
+    if (!liveTrip) {
+      liveTrip = await models.etms_trips.create({
+        tenant_id: tid,
+        customer_id: customerId,
+        site_id: site.id,
+        shift_id: genShift.id,
+        ride_date: today,
+        direction: "login",
+        cab_source: "own",
+        vehicle_id: veh?.id || null,
+        vehicle_label: veh ? `${veh.brand_model} (${veh.registration_number})` : "Toyota Innova (GJ-01-AB-1234)",
+        driver_id: driver?.id || null,
+        seats_total: 4,
+        seats_filled: 3,
+        is_night: 0,
+        status: "dispatched",
+        planned_start: new Date(Date.now() - 30 * 60000),
+        actual_start: new Date(Date.now() - 25 * 60000),
+        distance_km: 18.5,
+        slip_code: "ETMS-TRP-001",
+        notes: "Morning Shift Login Cab #1"
+      });
+      console.log("Created live ETMS trip #", liveTrip.id);
+    }
+
+    // Stops
+    const empsForTrip = employees.slice(0, 3);
+    for (let i = 0; i < empsForTrip.length; i++) {
+      const emp = empsForTrip[i];
+      const existingStop = await models.etms_trip_stops.findOne({ where: { trip_id: liveTrip.id, employee_id: emp.id } });
+      if (!existingStop) {
+        await models.etms_trip_stops.create({
+          tenant_id: tid,
+          trip_id: liveTrip.id,
+          employee_id: emp.id,
+          seq: i + 1,
+          kind: "pickup",
+          point_addr: emp.home_address,
+          lat: emp.home_lat,
+          lng: emp.home_lng,
+          eta: new Date(Date.now() + (i + 1) * 10 * 60000),
+          boarding_status: i === 0 ? "boarded" : "pending",
+          board_at: i === 0 ? new Date(Date.now() - 10 * 60000) : null,
+          otp_code: String(1000 + (i + 1) * 234).slice(0, 4),
+          is_first: i === 0 ? 1 : 0,
+          is_last: i === empsForTrip.length - 1 ? 1 : 0,
+          is_female: emp.gender === "F" ? 1 : 0
+        });
+      }
+    }
+    console.log("Created stops with OTPs for trip #", liveTrip.id);
+
+    console.log("SUCCESSFULLY POPULATED COMPLETE ETMS DEMO DATA!");
+  } catch (err) {
+    console.error("Error in ETMS seed:", err);
+  } finally {
+    process.exit(0);
   }
-
-  // roster for today (all five, logout)
-  for (const e of emps) {
-    await models.etms_rosters.create({ tenant_id: TID, customer_id: cust.id, site_id: site.id, employee_id: e.id, shift_id: shift.id, ride_date: today, direction: "logout", status: "booked", source: "recurring" });
-  }
-
-  // a compliant demo driver + vehicle + escort
-  const vt = await models.vehicle_types.findOne();
-  const driver = await models.drivers.create({ tenant_id: TID, name: "Demo Driver Suresh", phone_number: "9012340000", driver_code: "DEMO-D1", dl_expiry: "2030-01-01", psv_expiry: "2030-01-01", psv_badge: "KA-PSV-9001", driver_status: "active", availability: "available", vehicle_label: "KA01 AB 4321 · Toyota Innova" });
-  const vehicle = await models.fleet_vehicles.create({ tenant_id: TID, registration_number: "KA01AB4321", vehicle_type_id: vt ? vt.id : 1, brand_model: "Toyota Innova", vehicle_class: "SUV", ownership: "owned", seats: 6, veh_status: "active", availability: "available", rc_expiry: "2030-01-01", insurance_expiry: "2030-01-01" });
-  const escort = await models.etms_escorts.create({ tenant_id: TID, customer_id: cust.id, name: "Guard Lakshmi", gender: "F", phone: "9022220000" });
-
-  // build a trip for three (a woman is last drop -> needs escort), assign, dispatch, run partway
-  const trip = await models.etms_trips.create({ tenant_id: TID, customer_id: cust.id, site_id: site.id, shift_id: shift.id, ride_date: today, direction: "logout", cab_source: "owned", is_night: 1, status: "planned", vehicle_label: vehicle.registration_number });
-  const stopEmps = [emps[2], emps[3], emps[0]]; // M, M, F(last)
-  let seq = 0;
-  for (const e of stopEmps) {
-    seq++;
-    await models.etms_trip_stops.create({ tenant_id: TID, trip_id: trip.id, employee_id: e.id, seq, kind: "drop", point_addr: e.home_address, lat: e.home_lat, lng: e.home_lng, is_first: seq === 1 ? 1 : 0, is_last: seq === stopEmps.length ? 1 : 0, is_female: e.gender === "F" ? 1 : 0 });
-  }
-  trip.driver_id = driver.id; trip.vehicle_id = vehicle.id; trip.escort_id = escort.id; trip.seats_filled = stopEmps.length; trip.status = "allocated";
-  await trip.save();
-  await models.etms_rosters.update({ trip_id: trip.id, status: "allocated" }, { where: { tenant_id: TID, employee_id: stopEmps.map((e) => e.id), ride_date: today } });
-
-  await ops.dispatchTrip({ tenantId: TID, tripId: trip.id, actor: { kind: "system", id: 0 } });
-  await ops.startTrip({ tenantId: TID, tripId: trip.id, actor: { kind: "system", id: 0 }, lat: LAT, lng: LNG });
-  const stops = await models.etms_trip_stops.findAll({ where: { tenant_id: TID, trip_id: trip.id }, order: [["seq", "ASC"]] });
-  await ops.boardStop({ tenantId: TID, stopId: stops[0].id, otp: stops[0].otp_code, lat: Number(stops[0].lat), lng: Number(stops[0].lng), actor: { kind: "system", id: 0 } });
-
-  // GPS stream incl. an overspeed ping -> a control-tower alert
-  await ops.ingestGps({ tenantId: TID, pings: [
-    { trip_id: trip.id, driver_id: driver.id, lat: LAT, lng: LNG, speed_kmph: 34, recorded_at: new Date(Date.now() - 6 * 60000).toISOString() },
-    { trip_id: trip.id, driver_id: driver.id, lat: LAT + 0.01, lng: LNG + 0.01, speed_kmph: 92, recorded_at: new Date(Date.now() - 3 * 60000).toISOString() },
-  ] });
-
-  // an open SOS from the female passenger
-  await ops.raiseSos({ tenantId: TID, tripId: trip.id, kind: "employee", byId: emps[0].id, employeeId: emps[0].id, lat: LAT + 0.01, lng: LNG + 0.01, actor: { kind: "system", id: 0 } });
-
-  console.log("Seeded demo ETMS data under tenant 1:");
-  console.log("  client #" + cust.id + " · site #" + site.id + " · " + emps.length + " employees · trip #" + trip.id + " live (dispatched, 1 boarded)");
-  console.log("  + 1 overspeed alert + 1 open SOS. Open the Employee Transport workspace.");
-  await sequelize.close();
 }
-main().catch((e) => { console.error("seed-etms-demo FAILED:", e.message); process.exit(1); });
+
+main();

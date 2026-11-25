@@ -28,18 +28,13 @@ async function callerIsAdmin(req) {
 }
 
 /**
- * The retail fare tables (website_*_trip_fare*, vehicle_types) have no tenant
- * column: they ARE the website tenant's live pulpitcabs.com prices. Until fares
- * are per tenant, only that tenant and the platform admin may read or change
- * them; any other tenant editing them would reprice someone else's website.
+ * Retail fare tables are tenant-scoped. Platform admins may act globally;
+ * tenant admins may manage only their own company's fare rows.
  */
 const FARE_TENANT = WEBSITE_TENANT_ID;
 function fareOwnerOnly(req, res, next) {
-  if (req.admin?.role === "platform_admin" || Number(req.tenantId) === FARE_TENANT) return next();
-  return res.status(403).json({
-    ok: false, code: "FARES_NOT_SET_UP",
-    message: "Retail fare tables are not set up for your account yet. Corporate and rental rate cards are unaffected.",
-  });
+  if (req.admin?.role === "platform_admin" || req.tenantId != null) return next();
+  return res.status(403).json({ ok: false, code: "TENANT_REQUIRED", message: "A company account is required to manage retail fares." });
 }
 
 module.exports = { callerIsAdmin, fareOwnerOnly, FARE_TENANT };

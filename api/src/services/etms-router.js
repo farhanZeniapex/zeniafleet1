@@ -1,0 +1,1005 @@
+"use strict";
+/**
+ * ETMS Smart Route Optimization & Auto-Clustering Engine (VRP).
+ *
+ * Clusters unassigned roster employees into optimized vehicle corridors:
+ *   - Spatial proximity clustering (minimizes total dead-mileage)
+ *   - Capacity matching (Sedan 4-seat vs Innova/MPV 6-seat)
+ *   - TSP Nearest-Neighbor sequencing (Stop 1 -> Stop 2 -> Site)
+ *   - Night Female Safety compliance (guards female first-pickup / last-drop)
+ *   - Backward ETA schedule calculation based on shift start time
+ */
+const { Op, DataTypes } = require("sequelize");
+const { models, sequelize } = require("../db");
+
+const OSRM_BASE_URL = process.env.OSRM_BASE_URL || "https://router.project-osrm.org";
+const osrmRouteCache = new Map();
+const _geomColInit = new WeakMap();
+
+/** Ensure etms_trips.planned_geometry exists in the active DB without manual migration. */
+function ensurePlannedGeometryColumn() {
+  const M = models.etms_trips;
+  if (!M) return Promise.resolve();
+  const seq = M.sequelize;
+  if (!_geomColInit.has(seq)) {
+    _geomColInit.set(
+      seq,
+      (async () => {
+        const qi = seq.getQueryInterface();
+        const desc = await qi.describeTable(M.getTableName());
+        if (!desc.planned_geometry) {
+          await qi.addColumn(M.getTableName(), "planned_geometry", {
+            type: DataTypes.TEXT("long"),
+            allowNull: true,
+          });
+        }
+      })().catch(() => {
+        _geomColInit.delete(seq);
+      })
+    );
+  }
+  return _geomColInit.get(seq);
+}
+
+/**
+ * Pre-computes road-snapped polyline coordinates [[lat, lng], ...] via OSRM.
+ * Uses in-memory cache and graceful fallback to null on network/rate-limit errors.
+ */
+async function snapCorridorGeometry(waypoints) {
+  if (!Array.isArray(waypoints) || waypoints.length < 2) return null;
+  const valid = waypoints.filter(
+    (p) =>
+      Array.isArray(p) &&
+      p.length >= 2 &&
+      p[0] != null &&
+      p[1] != null &&
+      !Number.isNaN(Number(p[0])) &&
+      !Number.isNaN(Number(p[1])) &&
+      Number(p[0]) !== 0 &&
+      Number(p[1]) !== 0
+  );
+  if (valid.length < 2) return null;
+
+  const cacheKey = valid.map((p) => `${Number(p[0]).toFixed(4)},${Number(p[1]).toFixed(4)}`).join(";");
+  if (osrmRouteCache.has(cacheKey)) return osrmRouteCache.get(cacheKey);
+
+  try {
+    const coordsStr = valid.map((p) => `${Number(p[1])},${Number(p[0])}`).join(";");
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 5000);
+    const res = await fetch(`${OSRM_BASE_URL}/route/v1/driving/${coordsStr}?overview=full&geometries=geojson`, {
+      signal: ctrl.signal,
+    });
+    clearTimeout(timer);
+    if (res.ok) {
+      const data = await res.json();
+      if (data.code === "Ok" && data.routes?.[0]?.geometry?.coordinates) {
+        const snapped = data.routes[0].geometry.coordinates.map((c) => [
+          Math.round(c[1] * 1e6) / 1e6,
+          Math.round(c[0] * 1e6) / 1e6,
+        ]);
+        if (snapped.length > 2) {
+          if (osrmRouteCache.size > 500) osrmRouteCache.clear();
+          osrmRouteCache.set(cacheKey, snapped);
+          return snapped;
+        }
+      }
+    }
+  } catch (_) {
+    // Graceful fallback: caller stores null or raw waypoints
+  }
+  return null;
+}
+
+const ROAD_FACTOR = 1.25; // standard city road curvature multiplier
+const AVG_CITY_SPEED_KMPH = 25; // average Indian metro city transit speed
+const STOP_BUFFER_MINS = 3; // buffer per employee boarding/de-boarding
+
+function haversineKm(lat1, lon1, lat2, lon2) {
+  const toRad = (d) => (d * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(a));
+}
+
+function roadDistanceKm(lat1, lon1, lat2, lon2) {
+  if ([lat1, lon1, lat2, lon2].some((v) => v == null || Number.isNaN(Number(v)))) return 2.0;
+  return Math.round(haversineKm(Number(lat1), Number(lon1), Number(lat2), Number(lon2)) * ROAD_FACTOR * 10) / 10;
+}
+
+/** Format minutes into HH:MM AM/PM string */
+function formatTime(totalMinutes) {
+  let m = Math.round(totalMinutes) % 1440;
+  if (m < 0) m += 1440;
+  const hrs = Math.floor(m / 60);
+  const mins = m % 60;
+  const period = hrs >= 12 ? "PM" : "AM";
+  const displayHrs = hrs % 12 === 0 ? 12 : hrs % 12;
+  return `${String(displayHrs).padStart(2, "0")}:${String(mins).padStart(2, "0")} ${period}`;
+}
+
+/** Parse "HH:MM:SS" into minutes from midnight */
+function parseTimeToMinutes(t) {
+  if (!t) return 9 * 60; // default 09:00 AM
+  const parts = String(t).split(":").map(Number);
+  return (parts[0] || 0) * 60 + (parts[1] || 0);
+}
+
+/**
+ * OPTIMIZE: Generates intelligent route proposals without saving to DB.
+ */
+async function optimizeRoutes({
+  tenantId,
+  customerId,
+  siteId,
+  shiftId,
+  rideDate,
+  direction = "login",
+  maxSeatsPerCab = 4,
+  minPaxPerCab = 3,
+  allowSmallCabs = false,
+  usedVehicleIds = new Set(),
+  usedDriverIds = new Set(),
+}) {
+  const tid = Number(tenantId);
+  const cid = Number(customerId);
+  const sid = Number(siteId);
+  const shid = Number(shiftId);
+
+  // 1. Fetch Site & Shift details
+  const site = await models.etms_sites.findOne({ where: { tenant_id: tid, id: sid } });
+  if (!site) throw new Error("Site not found");
+
+  const shift = await models.etms_shifts.findOne({ where: { tenant_id: tid, id: shid } });
+  if (!shift) throw new Error("Shift not found");
+
+  const siteLat = Number(site.lat) || 23.0131;
+  const siteLng = Number(site.lng) || 72.5097;
+
+  // Real-time Timing Validation: If ride date is in the past or shift departure has elapsed on today's date
+  const now = new Date();
+  const todayStr = now.toISOString().slice(0, 10);
+
+  if (rideDate < todayStr) {
+    throw new Error(`Shift departure date ${rideDate} has already passed. Past dates cannot be auto-routed.`);
+  }
+
+  if (rideDate === todayStr) {
+    const shiftTime = direction === "login" ? (shift.login_time || "10:00:00") : (shift.logout_time || "19:00:00");
+    const [h, m] = shiftTime.split(":").map(Number);
+    const shiftDt = new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, m, 0);
+    if (now.getTime() > shiftDt.getTime()) {
+      return {
+        ok: true,
+        summary: { total_employees: 0, total_routes: 0, total_distance_km: 0, total_duration_mins: 0 },
+        shift: { id: shift.id, code: shift.code, name: shift.name, is_night: !!shift.is_night },
+        site: { id: site.id, name: site.name, address: site.address, lat: siteLat, lng: siteLng },
+        ride_date: rideDate,
+        direction,
+        routes: [],
+        warning: `Shift departure time (${shiftTime.slice(0, 5)}) has already passed today. Unassigned demand is expired and cannot be auto-routed.`,
+      };
+    }
+  }
+
+  // 2. Fetch Unassigned Roster entries for this shift and date
+  const rosterEntries = await models.etms_rosters.findAll({
+    where: {
+      tenant_id: tid,
+      customer_id: cid,
+      site_id: sid,
+      shift_id: shid,
+      ride_date: rideDate,
+      direction,
+      trip_id: null,
+      status: { [Op.ne]: "cancelled" },
+    },
+    include: [{ model: models.etms_employees }],
+  });
+
+  if (!rosterEntries.length) {
+    return {
+      ok: true,
+      summary: { total_employees: 0, total_routes: 0, total_distance_km: 0, total_duration_mins: 0 },
+      shift: { id: shift.id, code: shift.code, name: shift.name, is_night: !!shift.is_night },
+      site: { id: site.id, name: site.name, address: site.address, lat: siteLat, lng: siteLng },
+      ride_date: rideDate,
+      direction,
+      routes: [],
+    };
+  }
+
+  // 3. Prepare normalized employee stop nodes
+  const nodes = rosterEntries.map((r) => {
+    const emp = r.etms_employee || {};
+    const lat = Number(emp.pickup_lat ?? emp.home_lat ?? siteLat + (Math.random() - 0.5) * 0.08);
+    const lng = Number(emp.pickup_lng ?? emp.home_lng ?? siteLng + (Math.random() - 0.5) * 0.08);
+    const distFromSite = roadDistanceKm(lat, lng, siteLat, siteLng);
+    return {
+      roster_id: r.id,
+      employee_id: emp.id,
+      emp_code: emp.emp_code || `EMP-${emp.id}`,
+      name: emp.name || "Employee",
+      gender: (emp.gender || "U").toUpperCase(),
+      phone: emp.phone || "-",
+      department: emp.department || "-",
+      address: emp.pickup_point || emp.home_address || "Pickup Point",
+      lat,
+      lng,
+      distFromSite,
+    };
+  });
+
+  // 4. Regional & Spatial Corridor Clustering
+  const isAuto = maxSeatsPerCab === "auto" || !Number(maxSeatsPerCab) || Number(maxSeatsPerCab) === 0;
+
+  // Function to partition a group of nodes into cab clusters
+  function clusterNodeGroup(groupNodes, maxSeats) {
+    const remaining = [...groupNodes].sort((a, b) => b.distFromSite - a.distFromSite);
+    const subClusters = [];
+    const limit = maxSeats;
+
+    while (remaining.length > 0) {
+      const seed = remaining.shift();
+      const cluster = [seed];
+
+      while (cluster.length < limit && remaining.length > 0) {
+        const current = cluster[cluster.length - 1];
+        let bestIdx = -1;
+        let minDistance = Infinity;
+
+        for (let i = 0; i < remaining.length; i++) {
+          const candidate = remaining[i];
+          const dist = roadDistanceKm(current.lat, current.lng, candidate.lat, candidate.lng);
+          if (dist < minDistance && dist <= 20.0) { // maximum corridor radius 20 km
+            minDistance = dist;
+            bestIdx = i;
+          }
+        }
+
+        if (bestIdx >= 0) {
+          cluster.push(remaining.splice(bestIdx, 1)[0]);
+        } else {
+          break;
+        }
+      }
+      subClusters.push(cluster);
+    }
+    return subClusters;
+  }
+
+  // Identify Ahmedabad vs Gandhinagar regional zones
+  const isAhd = (n) => (n.address && /ahmedabad|bopal|prahlad|vastrapur|kalupur|motera|paldi|navrangpura|maninagar/i.test(n.address)) || n.lat < 23.13;
+  const ahmedabadNodes = nodes.filter(isAhd);
+  const gandhinagarNodes = nodes.filter((n) => !isAhd(n));
+
+  const clusters = [];
+  if (isAuto) {
+    // In Smart Auto-Sizing, split by city zone into optimal 6, 7, or 8-seater corridors
+    if (ahmedabadNodes.length > 0 && gandhinagarNodes.length > 0) {
+      const ahdLimit = ahmedabadNodes.length <= 6 ? 6 : ahmedabadNodes.length <= 7 ? 7 : 8;
+      const gnLimit = gandhinagarNodes.length <= 6 ? 6 : gandhinagarNodes.length <= 7 ? 7 : 8;
+      clusters.push(...clusterNodeGroup(ahmedabadNodes, ahdLimit));
+      clusters.push(...clusterNodeGroup(gandhinagarNodes, gnLimit));
+    } else {
+      const autoLimit = nodes.length <= 6 ? 6 : nodes.length <= 7 ? 7 : 8;
+      clusters.push(...clusterNodeGroup(nodes, autoLimit));
+    }
+  } else {
+    // Fixed seat size (e.g. 4-seater Sedan, 6-seater SUV, 7-seater MUV, 8-seater MPV, or 12-seater Tempo)
+    const fixedSeats = Number(maxSeatsPerCab) || 6;
+    if (ahmedabadNodes.length > 0 && gandhinagarNodes.length > 0) {
+      clusters.push(...clusterNodeGroup(ahmedabadNodes, fixedSeats));
+      clusters.push(...clusterNodeGroup(gandhinagarNodes, fixedSeats));
+    } else {
+      clusters.push(...clusterNodeGroup(nodes, fixedSeats));
+    }
+  }
+
+  // 4b. Minimum Occupancy & Smart Spillover Merge (prevents booking a full cab for 1-2 leftover staff)
+  const overflowEmployees = [];
+  const effectiveLimit = isAuto ? 7 : (Number(maxSeatsPerCab) || 6);
+  const enforceMinPax = !allowSmallCabs && nodes.length >= 6 && clusters.length > 1;
+  if (enforceMinPax) {
+    const keptClusters = [];
+    const smallClusters = [];
+    for (const cl of clusters) {
+      if (cl.length < minPaxPerCab) smallClusters.push(cl);
+      else keptClusters.push(cl);
+    }
+    if (keptClusters.length > 0 && smallClusters.length > 0) {
+      for (const scl of smallClusters) {
+        for (const empNode of scl) {
+          let merged = false;
+          let bestCl = null;
+          let bestDist = Infinity;
+          for (const kcl of keptClusters) {
+            if (kcl.length >= effectiveLimit) continue;
+            for (const existingStop of kcl) {
+              const d = roadDistanceKm(empNode.lat, empNode.lng, existingStop.lat, existingStop.lng);
+              if (d <= 2.5 && d < bestDist) {
+                bestDist = d;
+                bestCl = kcl;
+              }
+            }
+          }
+          if (bestCl) {
+            empNode.spillover_nodal_km = Math.round(bestDist * 10) / 10;
+            bestCl.push(empNode);
+            merged = true;
+          }
+          if (!merged) {
+            overflowEmployees.push({
+              roster_id: empNode.roster_id,
+              employee_id: empNode.employee_id,
+              emp_code: empNode.emp_code,
+              name: empNode.name,
+              gender: empNode.gender,
+              phone: empNode.phone,
+              address: empNode.address,
+              lat: empNode.lat,
+              lng: empNode.lng,
+              reason: `Only ${scl.length} staff in zone (< ${minPaxPerCab} min occupancy) and nearby corridors within 2.5 km are full.`,
+            });
+          }
+        }
+      }
+      clusters.length = 0;
+      clusters.push(...keptClusters);
+    }
+  }
+
+  // 5. Sequence stops within each cluster & enforce Night Safety
+  const shiftTargetTime = direction === "login"
+    ? parseTimeToMinutes(shift.login_time || "09:00:00")
+    : parseTimeToMinutes(shift.logout_time || "18:00:00");
+
+  const isActualNight = !!shift.is_night || (shiftTargetTime < 6 * 60 || shiftTargetTime >= 20 * 60);
+
+  // Permutation generator for exact mathematical TSP optimization
+  function permuteNodes(arr) {
+    if (arr.length <= 1) return [arr];
+    const res = [];
+    for (let i = 0; i < arr.length; i++) {
+      const rest = [...arr.slice(0, i), ...arr.slice(i + 1)];
+      for (const p of permuteNodes(rest)) {
+        res.push([arr[i], ...p]);
+      }
+    }
+    return res;
+  }
+
+  // Exact TSP Optimization: finds the globally shortest road tour without zig-zags
+  function solveTSPRoute(clusterNodes, targetSiteLat, targetSiteLng, dir = "login") {
+    if (clusterNodes.length <= 1) return [...clusterNodes];
+
+    if (clusterNodes.length <= 7) {
+      const allPerms = permuteNodes(clusterNodes);
+      let bestTour = clusterNodes;
+      let minTotalKm = Infinity;
+
+      for (const p of allPerms) {
+        let totalKm = 0;
+        if (dir === "login") {
+          for (let i = 0; i < p.length - 1; i++) {
+            totalKm += roadDistanceKm(p[i].lat, p[i].lng, p[i + 1].lat, p[i + 1].lng);
+          }
+          totalKm += roadDistanceKm(p[p.length - 1].lat, p[p.length - 1].lng, targetSiteLat, targetSiteLng);
+        } else {
+          totalKm += roadDistanceKm(targetSiteLat, targetSiteLng, p[0].lat, p[0].lng);
+          for (let i = 0; i < p.length - 1; i++) {
+            totalKm += roadDistanceKm(p[i].lat, p[i].lng, p[i + 1].lat, p[i + 1].lng);
+          }
+        }
+        if (totalKm < minTotalKm) {
+          minTotalKm = totalKm;
+          bestTour = p;
+        }
+      }
+      return bestTour;
+    }
+
+    // Nearest-neighbor fallback for large groups (> 7 stops)
+    const unvisited = [...clusterNodes].sort((a, b) => b.distFromSite - a.distFromSite);
+    const sequenced = [unvisited.shift()];
+    while (unvisited.length > 0) {
+      const current = sequenced[sequenced.length - 1];
+      let bestIdx = 0;
+      let bestCost = Infinity;
+      for (let i = 0; i < unvisited.length; i++) {
+        const candidate = unvisited[i];
+        const legDist = roadDistanceKm(current.lat, current.lng, candidate.lat, candidate.lng);
+        if (legDist < bestCost) {
+          bestCost = legDist;
+          bestIdx = i;
+        }
+      }
+      sequenced.push(unvisited.splice(bestIdx, 1)[0]);
+    }
+    return sequenced;
+  }
+
+  const routes = [];
+  let totalKmAllRoutes = 0;
+  let totalMinsAllRoutes = 0;
+
+  // Fetch available fleet vehicles and drivers for auto-suggestion (with hard compliance filter)
+  const rawVehicles = await models.fleet_vehicles.findAll({
+    where: {
+      tenant_id: tid,
+      status: 1,
+      [Op.or]: [{ veh_status: "active" }, { veh_status: "1" }],
+    },
+    attributes: ["id", "registration_number", "brand_model", "seats", "veh_status", "rc_expiry", "insurance_expiry", "puc_expiry", "permit_expiry", "fitness_expiry"],
+    order: [["id", "ASC"]],
+    limit: 200,
+  });
+  const availableVehicles = rawVehicles.filter((v) =>
+    ["rc_expiry", "insurance_expiry", "puc_expiry", "permit_expiry", "fitness_expiry"].every(
+      (f) => !v[f] || String(v[f]).slice(0, 10) >= rideDate
+    )
+  );
+  const rawDrivers = await models.drivers.findAll({
+    where: {
+      tenant_id: tid,
+      status: 1,
+      [Op.or]: [{ driver_status: "active" }, { driver_status: "1" }],
+    },
+    attributes: ["id", "name", "phone_number", "driver_status", "dl_expiry", "psv_expiry"],
+    order: [["id", "ASC"]],
+    limit: 200,
+  });
+  const availableDrivers = rawDrivers.filter((d) =>
+    (!d.dl_expiry || String(d.dl_expiry).slice(0, 10) >= rideDate) &&
+    (!d.psv_expiry || String(d.psv_expiry).slice(0, 10) >= rideDate)
+  );
+
+  // Check if trips were already allocated/saved for this customer, shift & date to preserve previously chosen cabs/drivers
+  const existingTrips = await models.etms_trips.findAll({
+    where: {
+      tenant_id: tid,
+      customer_id: cid,
+      shift_id: shid,
+      ride_date: rideDate,
+      direction,
+      status: { [Op.ne]: "cancelled" },
+    },
+    include: [
+      { model: models.fleet_vehicles },
+      { model: models.drivers },
+    ],
+    order: [["id", "ASC"]],
+  });
+
+  // Multi-Trip Turnaround Window (90 mins): Vehicles/drivers on non-overlapping staggered shifts can be re-used!
+  const TURNAROUND_WINDOW_MINS = 90;
+  const targetMinForWindow = direction === "login"
+    ? parseTimeToMinutes(shift.login_time || "09:00:00")
+    : parseTimeToMinutes(shift.logout_time || "18:00:00");
+  const allSameDayTrips = await models.etms_trips.findAll({
+    where: {
+      tenant_id: tid,
+      ride_date: rideDate,
+      status: { [Op.in]: ["allocated", "dispatched", "arriving", "on_trip"] },
+    },
+    include: [{ model: models.etms_shifts, attributes: ["login_time", "logout_time"] }],
+    attributes: ["id", "shift_id", "direction", "vehicle_id", "driver_id"],
+  });
+  const reusableVehicleIds = new Set();
+  for (const at of allSameDayTrips) {
+    if (Number(at.shift_id) === shid && at.direction === direction) continue;
+    const atDir = at.direction || "login";
+    const atTime = atDir === "login" ? (at.etms_shift?.login_time || "09:00:00") : (at.etms_shift?.logout_time || "18:00:00");
+    const atMin = parseTimeToMinutes(atTime);
+    if (Math.abs(atMin - targetMinForWindow) < TURNAROUND_WINDOW_MINS) {
+      if (at.vehicle_id) usedVehicleIds.add(at.vehicle_id);
+      if (at.driver_id) usedDriverIds.add(at.driver_id);
+    } else if (at.vehicle_id) {
+      reusableVehicleIds.add(at.vehicle_id);
+    }
+  }
+
+  for (let cIdx = 0; cIdx < clusters.length; cIdx++) {
+    const cluster = clusters[cIdx];
+    let orderedEmployees = solveTSPRoute(cluster, siteLat, siteLng, direction);
+
+    if (direction === "login") {
+      // Night safety check: Female must not be first pickup on a night shift without escort
+      if (isActualNight && orderedEmployees.length > 1 && orderedEmployees[0].gender === "F") {
+        const maleIdx = orderedEmployees.findIndex((e) => e.gender === "M");
+        if (maleIdx > 0) {
+          const [male] = orderedEmployees.splice(maleIdx, 1);
+          orderedEmployees.unshift(male); // move male to first pickup
+        }
+      }
+    } else {
+      // Night safety check: Female must not be last drop on a night shift without escort
+      if (isActualNight && orderedEmployees.length > 1 && orderedEmployees[orderedEmployees.length - 1].gender === "F") {
+        const maleIdx = orderedEmployees.slice(0, -1).reverse().findIndex((e) => e.gender === "M");
+        if (maleIdx >= 0) {
+          const realIdx = orderedEmployees.length - 2 - maleIdx;
+          const [male] = orderedEmployees.splice(realIdx, 1);
+          orderedEmployees.push(male); // move male to final drop
+        }
+      }
+    }
+
+    // Calculate sequential distance and timeline
+    let routeDistanceKm = 0;
+    const stops = [];
+
+    if (direction === "login") {
+      for (let sIdx = 0; sIdx < orderedEmployees.length; sIdx++) {
+        const emp = orderedEmployees[sIdx];
+        if (sIdx > 0) {
+          const prev = orderedEmployees[sIdx - 1];
+          routeDistanceKm += roadDistanceKm(prev.lat, prev.lng, emp.lat, emp.lng);
+        }
+        stops.push({
+          seq: sIdx + 1,
+          kind: "pickup",
+          roster_id: emp.roster_id,
+          employee_id: emp.employee_id,
+          emp_code: emp.emp_code,
+          name: emp.name,
+          gender: emp.gender,
+          phone: emp.phone,
+          department: emp.department,
+          address: emp.address,
+          lat: emp.lat,
+          lng: emp.lng,
+          is_first: sIdx === 0,
+          is_last: false,
+          is_female: emp.gender === "F",
+        });
+      }
+      // Final leg to Site
+      const lastEmp = orderedEmployees[orderedEmployees.length - 1];
+      routeDistanceKm += roadDistanceKm(lastEmp.lat, lastEmp.lng, siteLat, siteLng);
+      stops.push({
+        seq: stops.length + 1,
+        kind: "site_drop",
+        name: site.name,
+        address: site.address,
+        lat: siteLat,
+        lng: siteLng,
+        is_first: false,
+        is_last: true,
+        is_female: false,
+      });
+    } else {
+      // Logout: Start at Site (Origin Hub)
+      stops.push({
+        seq: 0,
+        kind: "site_pickup",
+        name: site.name,
+        address: site.address,
+        lat: siteLat,
+        lng: siteLng,
+        is_first: true,
+        is_last: false,
+        is_female: false,
+      });
+      let currentLat = siteLat;
+      let currentLng = siteLng;
+      for (let sIdx = 0; sIdx < orderedEmployees.length; sIdx++) {
+        const emp = orderedEmployees[sIdx];
+        routeDistanceKm += roadDistanceKm(currentLat, currentLng, emp.lat, emp.lng);
+        currentLat = emp.lat;
+        currentLng = emp.lng;
+        stops.push({
+          seq: sIdx + 1,
+          kind: "drop",
+          roster_id: emp.roster_id,
+          employee_id: emp.employee_id,
+          emp_code: emp.emp_code,
+          name: emp.name,
+          gender: emp.gender,
+          phone: emp.phone,
+          department: emp.department,
+          address: emp.address,
+          lat: emp.lat,
+          lng: emp.lng,
+          is_first: false,
+          is_last: sIdx === orderedEmployees.length - 1,
+          is_female: emp.gender === "F",
+        });
+      }
+    }
+
+    routeDistanceKm = Math.round(routeDistanceKm * 10) / 10;
+    const estTransitMins = Math.round((routeDistanceKm / AVG_CITY_SPEED_KMPH) * 60) + (orderedEmployees.length * STOP_BUFFER_MINS);
+
+    // Calculate realistic backward ETAs for on-time arrival
+    if (direction === "login") {
+      // Target campus arrival: 10 minutes before shift starts (e.g. 09:50 AM for 10:00 AM shift)
+      const campusArrivalMin = shiftTargetTime - 10;
+      stops[stops.length - 1].eta = formatTime(campusArrivalMin);
+
+      let currentMin = campusArrivalMin;
+      // Work backwards from last employee drop to first pickup
+      for (let sIdx = stops.length - 2; sIdx >= 0; sIdx--) {
+        const thisStop = stops[sIdx];
+        const nextStop = stops[sIdx + 1];
+        const legDist = roadDistanceKm(thisStop.lat, thisStop.lng, nextStop.lat, nextStop.lng);
+        const transitMins = Math.max(4, Math.round((legDist / AVG_CITY_SPEED_KMPH) * 60)) + STOP_BUFFER_MINS;
+        currentMin -= transitMins;
+        thisStop.eta = formatTime(currentMin);
+      }
+    } else {
+      // Logout: Depart campus 10 minutes after shift logout time (e.g. 07:10 PM for 07:00 PM logout)
+      let currentMin = shiftTargetTime + 10;
+      stops[0].eta = formatTime(currentMin);
+      for (let sIdx = 1; sIdx < stops.length; sIdx++) {
+        const prevStop = stops[sIdx - 1];
+        const thisStop = stops[sIdx];
+        const legDist = roadDistanceKm(prevStop.lat, prevStop.lng, thisStop.lat, thisStop.lng);
+        const transitMins = Math.max(4, Math.round((legDist / AVG_CITY_SPEED_KMPH) * 60)) + STOP_BUFFER_MINS;
+        currentMin += transitMins;
+        thisStop.eta = formatTime(currentMin);
+      }
+    }
+
+    // Safety Audit flags (only active on night shifts)
+    const firstPickup = stops.find((s) => s.kind === "pickup");
+    const lastDrop = [...stops].reverse().find((s) => s.kind === "drop");
+    const femaleAtRisk = isActualNight && ((direction === "login" && firstPickup?.is_female) || (direction === "logout" && lastDrop?.is_female));
+
+    // Vehicle class & capacity selection
+    const assignedCount = orderedEmployees.length;
+    let vehicleType = "suv";
+    let vehicleClass = "6-Seater SUV (Ertiga / Innova Crysta)";
+    let seatsCapacity = 6;
+
+    const requestedSeats = Number(maxSeatsPerCab);
+
+    if (requestedSeats === 8) {
+      vehicleType = "mpv";
+      vehicleClass = "8-Seater MPV (Innova / Scorpio / Tavera)";
+      seatsCapacity = 8;
+    } else if (requestedSeats === 7) {
+      vehicleType = "mpv";
+      vehicleClass = "7-Seater MUV (Innova Crysta / Ertiga 7S)";
+      seatsCapacity = 7;
+    } else if (requestedSeats === 6) {
+      vehicleType = "suv";
+      vehicleClass = "6-Seater SUV (Ertiga / Innova Crysta)";
+      seatsCapacity = 6;
+    } else if (requestedSeats === 4) {
+      vehicleType = "sedan";
+      vehicleClass = "4-Seater Sedan (Dzire / Etios)";
+      seatsCapacity = 4;
+    } else if (requestedSeats === 12) {
+      vehicleType = "tempo";
+      vehicleClass = "12-Seater Tempo Traveller (Force Urbania)";
+      seatsCapacity = 12;
+    } else {
+      // Smart Auto-Sizing: 6, 7, or 8 seaters based on cluster count (enterprise fleet - no sedans)
+      if (assignedCount > 7) {
+        vehicleType = "mpv";
+        vehicleClass = "8-Seater MPV (Innova / Scorpio / Tavera)";
+        seatsCapacity = 8;
+      } else if (assignedCount === 7) {
+        vehicleType = "mpv";
+        vehicleClass = "7-Seater MUV (Innova Crysta / Ertiga 7S)";
+        seatsCapacity = 7;
+      } else {
+        vehicleType = "suv";
+        vehicleClass = "6-Seater SUV (Ertiga / Innova Crysta)";
+        seatsCapacity = 6;
+      }
+    }
+
+    // Vehicle suggestion: first check if previously allocated trip on this corridor had a cab
+    let matchedVeh = null;
+    let drv = null;
+
+    if (existingTrips && existingTrips[cIdx]) {
+      const prev = existingTrips[cIdx];
+      if (prev.fleet_vehicle && !usedVehicleIds.has(prev.fleet_vehicle.id)) {
+        matchedVeh = prev.fleet_vehicle;
+      } else if (prev.vehicle_id && !usedVehicleIds.has(prev.vehicle_id)) {
+        matchedVeh = availableVehicles.find((v) => v.id === prev.vehicle_id);
+      }
+      if (prev.driver && !usedDriverIds.has(prev.driver.id)) {
+        drv = prev.driver;
+      } else if (prev.driver_id && !usedDriverIds.has(prev.driver_id)) {
+        drv = availableDrivers.find((d) => d.id === prev.driver_id);
+      }
+    }
+
+    // If not matching an existing trip, pick an unused active vehicle with matching seats
+    if (!matchedVeh) {
+      matchedVeh = availableVehicles.find(
+        (v) => (v.seats || 4) >= assignedCount && !usedVehicleIds.has(v.id)
+      );
+    }
+    if (!matchedVeh) {
+      matchedVeh = availableVehicles.find((v) => !usedVehicleIds.has(v.id));
+    }
+    if (matchedVeh) usedVehicleIds.add(matchedVeh.id);
+
+    // If matched vehicle has an assigned driver, prefer that driver if not already used
+    if (matchedVeh && matchedVeh.assigned_driver_id && !drv) {
+      const assignedDrv = availableDrivers.find((d) => d.id === matchedVeh.assigned_driver_id && !usedDriverIds.has(d.id));
+      if (assignedDrv) drv = assignedDrv;
+    }
+
+    // Driver suggestion: pick an unused active driver
+    if (!drv) {
+      drv = availableDrivers.find((d) => !usedDriverIds.has(d.id));
+    }
+    if (drv) usedDriverIds.add(drv.id);
+
+    totalKmAllRoutes += routeDistanceKm;
+    totalMinsAllRoutes += estTransitMins;
+
+    // Detect primary corridor name
+    const corridorName = isAhd(orderedEmployees[0]) ? "Ahmedabad Main Corridor" : "Gandhinagar City Corridor";
+
+    routes.push({
+      route_index: cIdx + 1,
+      route_name: corridorName,
+      vehicle_type: vehicleType,
+      vehicle_class: vehicleClass,
+      seats_capacity: seatsCapacity,
+      seats_assigned: orderedEmployees.length,
+      distance_km: routeDistanceKm,
+      est_duration_mins: estTransitMins,
+      needs_escort: !!femaleAtRisk,
+      safety_alert: femaleAtRisk ? "Night shift: Female passenger at first/last stop. Escort guard required." : null,
+      suggested_vehicle: matchedVeh ? {
+        id: matchedVeh.id,
+        registration_number: matchedVeh.registration_number,
+        brand_model: matchedVeh.brand_model,
+        seats: matchedVeh.seats,
+        turnaround_reused: reusableVehicleIds.has(matchedVeh.id),
+        label: `${matchedVeh.registration_number} · ${matchedVeh.brand_model || vehicleClass}`,
+      } : { id: null, label: vehicleClass },
+      suggested_driver: drv ? { id: drv.id, name: drv.name, phone: drv.phone_number } : null,
+      roster_ids: orderedEmployees.map((e) => e.roster_id),
+      stops,
+    });
+  }
+
+  // Cross-Branch En-Route Backhaul Detection
+  const crossBranchOpportunities = [];
+  const otherSites = await models.etms_sites.findAll({
+    where: { tenant_id: tid, customer_id: cid, id: { [Op.ne]: sid }, status: 1 },
+    attributes: ["id", "name", "lat", "lng"],
+  });
+  for (const os of otherSites) {
+    if (!os.lat || !os.lng) continue;
+    const dSiteKm = roadDistanceKm(siteLat, siteLng, Number(os.lat), Number(os.lng));
+    if (dSiteKm <= 6.0) {
+      crossBranchOpportunities.push({
+        branch_id: os.id,
+        branch_name: os.name,
+        distance_km: dSiteKm,
+        note: `Branch "${os.name}" is ${dSiteKm} km away — eligible for en-route drop + cross-branch pickup chaining.`,
+      });
+    }
+  }
+
+  return {
+    ok: true,
+    summary: {
+      total_employees: nodes.length,
+      routed_employees: nodes.length - overflowEmployees.length,
+      overflow_count: overflowEmployees.length,
+      total_routes: routes.length,
+      total_distance_km: Math.round(totalKmAllRoutes * 10) / 10,
+      total_duration_mins: totalMinsAllRoutes,
+      co2_saved_kg: Math.round((nodes.length - overflowEmployees.length) * 2.4 * 10) / 10,
+    },
+    shift: {
+      id: shift.id,
+      code: shift.code,
+      name: shift.name,
+      direction,
+      target_time: direction === "login" ? shift.login_time : shift.logout_time,
+      is_night: !!shift.is_night,
+    },
+    site: {
+      id: site.id,
+      name: site.name,
+      address: site.address,
+      lat: siteLat,
+      lng: siteLng,
+    },
+    ride_date: rideDate,
+    direction,
+    routes,
+    overflow_employees: overflowEmployees,
+    cross_branch_opportunities: crossBranchOpportunities,
+  };
+}
+
+/**
+ * COMMIT: Takes approved routes and writes them into `etms_trips` and `etms_trip_stops`.
+ */
+async function commitRoutes({
+  tenantId,
+  customerId,
+  siteId,
+  shiftId,
+  rideDate,
+  direction,
+  routes,
+  actor = "admin",
+}) {
+  const tid = Number(tenantId);
+  const cid = Number(customerId);
+  const sid = Number(siteId);
+  const shid = Number(shiftId);
+
+  if (!Array.isArray(routes) || !routes.length) {
+    throw new Error("No routes provided to commit");
+  }
+
+  const createdTrips = [];
+  const committedVehicleIds = new Set();
+  const committedDriverIds = new Set();
+
+  const targetShift = await models.etms_shifts.findOne({ where: { tenant_id: tid, id: shid }, attributes: ["login_time", "logout_time"] });
+  const targetShiftMin = direction === "login"
+    ? parseTimeToMinutes(targetShift?.login_time || "09:00:00")
+    : parseTimeToMinutes(targetShift?.logout_time || "18:00:00");
+
+  // Find active trips on this ride date; only block vehicles/drivers whose shift overlaps within 90-min turnaround
+  const activeTripsOnDate = await models.etms_trips.findAll({
+    where: {
+      tenant_id: tid,
+      ride_date: rideDate,
+      status: { [Op.in]: ["allocated", "dispatched", "arriving", "on_trip"] },
+    },
+    include: [{ model: models.etms_shifts, attributes: ["login_time", "logout_time"] }],
+    attributes: ["id", "shift_id", "direction", "vehicle_id", "driver_id"],
+  });
+
+  const TURNAROUND_MINS = 90;
+  const alreadyBookedVehicles = new Set();
+  const alreadyBookedDrivers = new Set();
+  for (const t of activeTripsOnDate) {
+    const tDir = t.direction || "login";
+    const tTime = tDir === "login" ? (t.etms_shift?.login_time || "09:00:00") : (t.etms_shift?.logout_time || "18:00:00");
+    const tMin = parseTimeToMinutes(tTime);
+    if (Math.abs(tMin - targetShiftMin) < TURNAROUND_MINS) {
+      if (t.vehicle_id) alreadyBookedVehicles.add(t.vehicle_id);
+      if (t.driver_id) alreadyBookedDrivers.add(t.driver_id);
+    }
+  }
+
+  await ensurePlannedGeometryColumn();
+  const site = await models.etms_sites.findOne({ where: { tenant_id: tid, id: sid }, attributes: ["lat", "lng"] });
+  const hubPt = site?.lat && site?.lng ? [Number(site.lat), Number(site.lng)] : null;
+
+  // Pre-snap corridor road geometries outside DB transaction to avoid holding locks during OSRM calls
+  const snappedGeometries = await Promise.all(
+    routes.map(async (r) => {
+      const stopPts = (r.stops || [])
+        .filter((s) => s.lat && s.lng)
+        .map((s) => [Number(s.lat), Number(s.lng)]);
+      if (hubPt && !r.stops?.some((s) => s.kind === "site_drop" || s.kind === "site_pickup")) {
+        if (direction === "logout") stopPts.unshift(hubPt);
+        else stopPts.push(hubPt);
+      }
+      return snapCorridorGeometry(stopPts);
+    })
+  );
+
+  await sequelize.transaction(async (tx) => {
+    for (let rIdx = 0; rIdx < routes.length; rIdx++) {
+      const r = routes[rIdx];
+      const stopsData = r.stops || [];
+      const rosterIds = r.roster_ids || [];
+
+      let vehId = r.suggested_vehicle?.id ? Number(r.suggested_vehicle.id) : null;
+      let drvId = r.suggested_driver?.id ? Number(r.suggested_driver.id) : null;
+
+      // VALIDATION: Prevent double-booking same vehicle or driver to multiple active trips
+      if (vehId && (committedVehicleIds.has(vehId) || alreadyBookedVehicles.has(vehId))) {
+        const vReg = r.suggested_vehicle?.registration_number || `Vehicle #${vehId}`;
+        throw new Error(`Vehicle ${vReg} is already allocated to an active trip on ${rideDate}. Each trip requires an independent vehicle.`);
+      }
+      if (drvId && (committedDriverIds.has(drvId) || alreadyBookedDrivers.has(drvId))) {
+        const dName = r.suggested_driver?.name || `Driver #${drvId}`;
+        throw new Error(`Driver ${dName} is already allocated to an active trip on ${rideDate}. A chauffeur cannot drive two trips at once.`);
+      }
+
+      const assignedPax = r.seats_assigned || rosterIds.length || 0;
+      const vehicleCapacity = r.seats_capacity || r.suggested_vehicle?.seats || 4;
+      if (vehId && assignedPax > vehicleCapacity) {
+        const vReg = r.suggested_vehicle?.registration_number || `Vehicle #${vehId}`;
+        throw new Error(`Vehicle capacity exceeded: Corridor ${r.route_index || 1} has ${assignedPax} passengers, but ${vReg} only has ${vehicleCapacity} seats.`);
+      }
+
+      if (vehId) {
+        committedVehicleIds.add(vehId);
+        alreadyBookedVehicles.add(vehId);
+      }
+      if (drvId) {
+        committedDriverIds.add(drvId);
+        alreadyBookedDrivers.add(drvId);
+      }
+
+      const isFullyAllocated = !!(vehId && drvId);
+
+      // 1. Create Trip
+      const trip = await models.etms_trips.create({
+        tenant_id: tid,
+        customer_id: cid,
+        site_id: sid,
+        shift_id: r.shift_id || shid,
+        ride_date: rideDate,
+        direction,
+        cab_source: "owned",
+        vehicle_id: vehId,
+        vehicle_label: vehId ? (r.suggested_vehicle?.label || r.suggested_vehicle?.registration_number || "Fleet Cab") : "Unassigned Cab",
+        driver_id: drvId,
+        escort_id: r.escort_id || null,
+        seats_total: r.seats_capacity || 4,
+        seats_filled: r.seats_assigned || rosterIds.length,
+        is_night: r.needs_escort ? 1 : 0,
+        status: isFullyAllocated ? "allocated" : "planned",
+        planned_start: new Date(),
+        distance_km: r.distance_km || null,
+        planned_geometry: snappedGeometries[rIdx] ? JSON.stringify(snappedGeometries[rIdx]) : null,
+        slip_code: `ETMS-R${r.route_index}-${Date.now().toString(36).toUpperCase()}`,
+        notes: `${r.route_name} (Auto-Optimized VRP)`,
+      }, { transaction: tx });
+
+      // 2. Create Stops
+      let seq = 0;
+      for (const s of stopsData) {
+        if (s.kind === "site_drop" || s.kind === "site_pickup") continue; // site is terminus
+        seq++;
+        await models.etms_trip_stops.create({
+          tenant_id: tid,
+          trip_id: trip.id,
+          employee_id: s.employee_id,
+          seq,
+          kind: direction === "login" ? "pickup" : "drop",
+          point_addr: s.address,
+          lat: s.lat,
+          lng: s.lng,
+          eta: new Date(Date.now() + seq * 10 * 60000),
+          boarding_status: "pending",
+          otp_code: String(Math.floor(1000 + Math.random() * 9000)),
+          is_first: seq === 1 ? 1 : 0,
+          is_last: seq === r.seats_assigned ? 1 : 0,
+          is_female: s.is_female ? 1 : 0,
+        }, { transaction: tx });
+      }
+
+      // 3. Mark Rosters as Allocated
+      if (rosterIds.length) {
+        await models.etms_rosters.update(
+          { trip_id: trip.id, status: "allocated", updated_at: new Date() },
+          { where: { id: { [Op.in]: rosterIds }, tenant_id: tid }, transaction: tx }
+        );
+      }
+
+      createdTrips.push(trip);
+    }
+  });
+
+  return {
+    ok: true,
+    created_count: createdTrips.length,
+    trips: createdTrips.map((t) => ({ id: t.id, slip_code: t.slip_code, seats: t.seats_filled })),
+  };
+}
+
+module.exports = {
+  optimizeRoutes,
+  commitRoutes,
+  snapCorridorGeometry,
+  ensurePlannedGeometryColumn,
+  haversineKm,
+  roadDistanceKm,
+};

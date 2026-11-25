@@ -76,6 +76,37 @@ async function fire(tenantId, eventKey, payload) {
   try { const notify = require("./notify"); return await notify.emit({ tenantId }, eventKey, payload || {}); }
   catch (_) { return null; }
 }
+function wsEmit(tenantId, eventType, data) {
+  try { require("./etms-ws").broadcastEvent(tenantId, eventType, data); } catch (_) {}
+}
+/**
+ * Outbound Auto-IVR Hook: Calls ETMS_IVR_WEBHOOK_URL if configured (Twilio/Exotel),
+ * and falls back to notify.emit + audit log so every arrival/safe-reach trigger is recorded.
+ */
+async function triggerIvrCall({ tenantId, phone, eventKey, vars = {}, tripId = null, stopId = null }) {
+  const webhook = process.env.ETMS_IVR_WEBHOOK_URL;
+  let delivered = false;
+  if (webhook && phone) {
+    try {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 4000);
+      const res = await fetch(webhook, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tenant_id: tenantId, phone, event: eventKey, trip_id: tripId, stop_id: stopId, vars }),
+        signal: ctrl.signal,
+      });
+      clearTimeout(t);
+      delivered = res.ok;
+    } catch (_) {}
+  }
+  await fire(tenantId, eventKey, {
+    direct: phone ? { employee: { name: vars.employee_name || "Passenger", phone } } : {},
+    vars,
+  });
+  await audit(tenantId, { kind: "system", id: "ivr" }, "stop", stopId || tripId, eventKey, null, { phone, delivered, vars });
+  return { triggered: true, webhook_delivered: delivered };
+}
 const mapLink = (lat, lng) => (lat != null && lng != null ? `https://maps.google.com/?q=${lat},${lng}` : "");
 
 // ---------------------------------------------------------------- trip ops
@@ -120,6 +151,7 @@ async function dispatchTrip({ tenantId, tripId, actor }) {
   await moveTrip(tenantId, trip, DISPATCHABLE, "dispatched");
   await audit(tenantId, actor, "trip", trip.id, "dispatch", null, { stops: stops.length });
   await fire(tenantId, "etms.otp_boarding", { trip_id: trip.id });
+  wsEmit(tenantId, "trip_update", { trip_id: trip.id, status: "dispatched" });
   return { dispatched: stops.length };
 }
 
@@ -134,6 +166,7 @@ async function startTrip({ tenantId, tripId, actor, lat, lng }) {
   if (!trip.slip_code) extra.slip_code = newSlipCode();
   const out = await moveTrip(tenantId, trip, STARTABLE, "on_trip", extra);
   await audit(tenantId, actor, "trip", trip.id, "start", null, { lat, lng });
+  wsEmit(tenantId, "trip_update", { trip_id: trip.id, status: "on_trip" });
   return out;
 }
 
@@ -169,21 +202,65 @@ async function boardStop({ tenantId, stopId, otp, lat, lng, actor }) {
   return stop;
 }
 
-async function noShowStop({ tenantId, stopId, reason, actor }) {
+const _noShowPhotoCols = new WeakMap();
+function ensureNoShowPhotoColumn() {
+  const M = models.etms_trip_stops;
+  if (!M) return Promise.resolve();
+  const seq = M.sequelize;
+  if (!_noShowPhotoCols.has(seq)) {
+    _noShowPhotoCols.set(
+      seq,
+      (async () => {
+        const qi = seq.getQueryInterface();
+        const desc = await qi.describeTable(M.getTableName());
+        if (!desc.no_show_photo_url) {
+          await qi.addColumn(M.getTableName(), "no_show_photo_url", {
+            type: DataTypes.TEXT("long"),
+            allowNull: true,
+          });
+        }
+        if (!desc.safe_reach_confirmed_at) {
+          await qi.addColumn(M.getTableName(), "safe_reach_confirmed_at", {
+            type: DataTypes.DATE,
+            allowNull: true,
+          });
+        }
+      })().catch(() => {
+        _noShowPhotoCols.delete(seq);
+      })
+    );
+  }
+  return _noShowPhotoCols.get(seq);
+}
+
+async function noShowStop({ tenantId, stopId, lat, lng, reason, photo_url, actor }) {
+  await ensureNoShowPhotoColumn();
   const stop = await models.etms_trip_stops.findOne({ where: { tenant_id: tenantId, id: stopId } });
   if (!stop) throw new OpError(404, "NOT_FOUND", "Stop not found");
   // QA-2026-11: no-show only on a live trip and only for a passenger still pending
   const trip = await models.etms_trips.findOne({ where: { tenant_id: tenantId, id: stop.trip_id }, attributes: ["id", "status"] });
   if (!trip || !LIVE.includes(trip.status)) throw new OpError(409, "BAD_TRIP_STATUS", `A no-show can only be marked on a live trip (trip is ${trip ? trip.status : "missing"})`);
   if (stop.boarding_status !== "pending") throw new OpError(409, "NOT_PENDING", `This passenger is already ${stop.boarding_status}`);
+
+  // Geofence check: driver must be within 350m of stop location if lat/lng available
+  if (lat != null && lng != null && stop.lat != null && stop.lng != null) {
+    const distM = haversineM(Number(lat), Number(lng), Number(stop.lat), Number(stop.lng));
+    if (distM > 350) {
+      throw new OpError(422, "GEOFENCE_VIOLATION", `Geofence Violation: You are ${(distM / 1000).toFixed(1)} km away from pickup spot. Move within 350m of pickup point to mark No-Show.`);
+    }
+  }
+
   if (!stop.wait_started_at) {
     stop.wait_started_at = new Date(); stop.updated_at = new Date(); await stop.save();
     return { waiting: true, wait_secs_required: NO_SHOW_WAIT_SECS };
   }
   const waited = (Date.now() - new Date(stop.wait_started_at).getTime()) / 1000;
-  if (waited < NO_SHOW_WAIT_SECS) throw new OpError(422, "WAIT_NOT_ELAPSED", "Minimum wait has not elapsed");
+  if (waited < NO_SHOW_WAIT_SECS) throw new OpError(422, "WAIT_NOT_ELAPSED", "Minimum 120s wait timer has not elapsed at pickup spot.");
   stop.boarding_status = "no_show";
-  stop.no_show_reason = reason || null;
+  stop.no_show_reason = reason || "Passenger unreachable / not present after 120s wait";
+  if (photo_url) stop.no_show_photo_url = String(photo_url).slice(0, 2_000_000);
+  if (lat != null) stop.board_gps_lat = lat;
+  if (lng != null) stop.board_gps_lng = lng;
   stop.updated_at = new Date();
   await stop.save();
   await audit(tenantId, actor, "trip", stop.trip_id, "no_show", null, { stop_id: stop.id, reason });
@@ -207,11 +284,106 @@ async function dropStop({ tenantId, stopId, lat, lng, actor }) {
   return stop;
 }
 
-async function endTrip({ tenantId, tripId, distance_km, actor }) {
+async function endTrip({ tenantId, tripId, lat, lng, distance_km, reason, pending_action, actor }) {
   const trip = await models.etms_trips.findOne({ where: { tenant_id: tenantId, id: tripId } });
   if (!trip) throw new OpError(404, "NOT_FOUND", "Trip not found");
   // QA-2026-11 P0-8: only a running trip can end; completed/billed refuse (no distance overwrite)
   if (trip.status !== "on_trip") throw new OpError(409, "BAD_TRIP_STATUS", `This trip is ${trip.status}; only a running trip can be ended`);
+
+  // Check for unresolved pending stops
+  const pendingStops = await models.etms_trip_stops.findAll({
+    where: { tenant_id: tenantId, trip_id: trip.id, boarding_status: "pending" },
+    include: [{ model: models.etms_employees, attributes: ["id", "name"] }],
+  });
+
+  if (pendingStops.length > 0 && !pending_action) {
+    const names = pendingStops.map((s) => s.etms_employee?.name || `Stop #${s.seq}`).join(", ");
+    throw new OpError(
+      400,
+      "UNRESOLVED_PENDING_STOPS",
+      `Cannot close trip: ${pendingStops.length} passenger(s) still pending (${names}). Resolve them with No-Show or specify an early termination reason.`
+    );
+  }
+
+  // Get Site coordinates (Campus Hub) for geofence drop validation
+  let siteLat = 23.1950;
+  let siteLng = 72.6100;
+  if (trip.site_id) {
+    const site = await models.etms_sites.findByPk(trip.site_id);
+    if (site && site.lat && site.lng) {
+      siteLat = Number(site.lat);
+      siteLng = Number(site.lng);
+    }
+  }
+
+  // Determine current/end coordinates
+  let endLat = lat != null ? Number(lat) : null;
+  let endLng = lng != null ? Number(lng) : null;
+  if (endLat == null || endLng == null) {
+    const lastPing = await models.etms_gps_pings.findOne({
+      where: { tenant_id: tenantId, trip_id: trip.id },
+      order: [["recorded_at", "DESC"]],
+    });
+    if (lastPing) {
+      endLat = Number(lastPing.lat);
+      endLng = Number(lastPing.lng);
+    }
+  }
+
+  const distToCampusM = (endLat != null && endLng != null)
+    ? haversineM(endLat, endLng, siteLat, siteLng)
+    : 9999;
+
+  const isEnRouteHalt = pending_action === "early_termination" || distToCampusM > 400;
+
+  // Handle pending stops if resolution action provided
+  if (pendingStops.length > 0) {
+    if (pending_action === "early_termination" || isEnRouteHalt) {
+      // Pending passengers (e.g. Om) were never reached due to cab halt: NOT no_show!
+      for (const ps of pendingStops) {
+        await ps.update({
+          boarding_status: "relief_awaited",
+          board_gps_lat: endLat,
+          board_gps_lng: endLng,
+          no_show_reason: `🔄 Cab Failed En-Route: Trip aborted before reaching stop (${reason || "Early Termination"}). Relief cab required.`,
+        });
+      }
+    } else if (pending_action === "mark_noshow") {
+      for (const ps of pendingStops) {
+        await ps.update({
+          boarding_status: "no_show",
+          no_show_reason: reason || "Auto-resolved No-Show by Chauffeur upon trip completion",
+        });
+      }
+    }
+  }
+
+  // Transition boarded passengers:
+  // If halted away from Campus Hub -> 'stranded' (Atul is stranded en-route, NOT safely dropped!)
+  // If at Campus Hub (<= 400m) -> 'dropped' (Safely reached office!)
+  const boardedStops = await models.etms_trip_stops.findAll({
+    where: { tenant_id: tenantId, trip_id: trip.id, boarding_status: "boarded" },
+  });
+
+  for (const bs of boardedStops) {
+    if (isEnRouteHalt) {
+      const distKm = (distToCampusM / 1000).toFixed(1);
+      await bs.update({
+        boarding_status: "stranded",
+        board_gps_lat: endLat,
+        board_gps_lng: endLng,
+        no_show_reason: `🚨 Stranded En-Route: Cab halted ${distKm} km away from Campus Hub (${reason || "Emergency / Breakdown Halt"}). Relief cab required.`,
+      });
+    } else {
+      await bs.update({
+        boarding_status: "dropped",
+        board_gps_lat: endLat,
+        board_gps_lng: endLng,
+        no_show_reason: "✓ Safe drop confirmed at Campus Hub",
+      });
+    }
+  }
+
   let km = distance_km != null && distance_km !== "" ? Number(distance_km) : null;
   if (km != null && (!Number.isFinite(km) || km < 0 || km > 2000)) throw new OpError(400, "BAD_DISTANCE", "Distance must be a number of km between 0 and 2000");
   if (km == null) {
@@ -219,10 +391,28 @@ async function endTrip({ tenantId, tripId, distance_km, actor }) {
     let m = 0;
     for (let k = 1; k < pings.length; k++) m += haversineM(Number(pings[k - 1].lat), Number(pings[k - 1].lng), Number(pings[k].lat), Number(pings[k].lng));
     km = pings.length > 1 ? Math.round((m / 1000) * 100) / 100 : null;
+    // Ghost KM Billing Audit: if actual GPS exceeds planned KM by > 15%, clamp to Planned + 10%
+    const plannedKm = trip.distance_km != null ? Number(trip.distance_km) : null;
+    if (km != null && plannedKm != null && plannedKm > 0 && km > plannedKm * 1.15) {
+      const clampedKm = Math.round(plannedKm * 1.1 * 100) / 100;
+      await models.etms_alerts.create({
+        tenant_id: tenantId,
+        trip_id: trip.id,
+        kind: "ghost_km_clamp",
+        severity: "warn",
+        value: Math.round(((km - plannedKm) / plannedKm) * 100),
+        detail: `Ghost KM Clamp: GPS ${km} km exceeded Planned ${plannedKm} km (>15%). Clamped to ${clampedKm} km.`,
+        lat: endLat,
+        lng: endLng,
+        at: new Date(),
+      }).catch(() => {});
+      km = clampedKm;
+    }
   }
-  const boarded = await models.etms_trip_stops.count({ where: { tenant_id: tenantId, trip_id: trip.id, boarding_status: { [Op.in]: ["boarded", "dropped"] } } });
+  const boarded = await models.etms_trip_stops.count({ where: { tenant_id: tenantId, trip_id: trip.id, boarding_status: { [Op.in]: ["boarded", "dropped", "stranded", "transferred_to_rescue"] } } });
   const out = await moveTrip(tenantId, trip, ["on_trip"], "completed", { actual_end: new Date(), distance_km: km, seats_filled: boarded });
-  await audit(tenantId, actor, "trip", trip.id, "end", null, { distance_km: km, boarded });
+  await audit(tenantId, actor, "trip", trip.id, "end", null, { distance_km: km, boarded, reason, pending_action, isEnRouteHalt, distToCampusM });
+  wsEmit(tenantId, "trip_update", { trip_id: trip.id, status: "completed" });
   return out;
 }
 
@@ -235,6 +425,21 @@ async function ingestGps({ tenantId, pings }) {
   }));
   if (rows.length) await models.etms_gps_pings.bulkCreate(rows);
   const alerts = await detectAlerts(tenantId, rows);
+  try {
+    const etmsWs = require("./etms-ws");
+    // Broadcast latest coordinate per trip (hub filters out < 20m jitter)
+    const latestByTrip = new Map();
+    for (const r of rows) {
+      const prev = latestByTrip.get(r.trip_id);
+      if (!prev || new Date(r.recorded_at) >= new Date(prev.recorded_at)) {
+        latestByTrip.set(r.trip_id, r);
+      }
+    }
+    for (const ping of latestByTrip.values()) {
+      etmsWs.broadcastTelemetry(tenantId, ping);
+    }
+    if (alerts > 0) etmsWs.broadcastEvent(tenantId, "alert", { count: alerts });
+  } catch (_) {}
   return { accepted: rows.length, alerts };
 }
 
@@ -275,6 +480,7 @@ async function raiseSos({ tenantId, tripId, kind, byId, employeeId, lat, lng, ac
     direct: emp?.emergency_contact ? { emergency_contact: emp.emergency_contact } : {}, // QA-2026-11: keyed by role
     vars: { employee_name: emp?.name, employee_phone: emp?.phone, location_link: mapLink(lat, lng), raised_at: new Date().toISOString().slice(11, 16) },
   });
+  wsEmit(tenantId, "sos", { sos_id: ev.id, trip_id: tripId || null, employee_id: employeeId || null });
   return ev;
 }
 
@@ -511,7 +717,7 @@ function appAuth(aud) {
 }
 
 module.exports = {
-  OpError, GEOFENCE_DEFAULT_M, NO_SHOW_WAIT_SECS,
+  OpError, GEOFENCE_DEFAULT_M, NO_SHOW_WAIT_SECS, ensureNoShowPhotoColumn, triggerIvrCall,
   dOnly, haversineM, genCode, randCode, newSlipCode, driverIssues, vehicleIssues, audit, fire, mapLink,
   dispatchTrip, startTrip, boardStop, noShowStop, dropStop, endTrip, ingestGps, raiseSos,
   requestOtp, verifyOtp, appAuth,

@@ -47,9 +47,37 @@ function Branding({ data, reload, onSaved, setErr }) {
   const save = async () => { try { const { primary_color, accent_color, ...body } = f; await api("/settings/branding", { method: "PUT", body }); reload(); onSaved(); window.dispatchEvent(new Event("zenia:branding-changed")); } catch (e) { setErr(e.message); } };
   const pickLogo = (e) => {
     const file = e.target.files?.[0]; if (!file) return;
-    const r = new FileReader();
-    r.onload = async () => { try { const j = await api("/settings/logo", { method: "POST", body: { image: r.result } }); setLogo(j.logo); onSaved(); window.dispatchEvent(new Event("zenia:branding-changed")); } catch (er) { setErr(er.message); } };
-    r.readAsDataURL(file);
+    e.target.value = "";
+    if (/\.svg$/i.test(file.name) || file.type === "image/svg+xml") {
+      setErr("SVG logo is not supported. Please upload a PNG, JPG, WebP, or GIF image.");
+      return;
+    }
+    if (!file.type.startsWith("image/")) {
+      setErr("Please upload an image file only.");
+      return;
+    }
+    // Normalize common photo formats in the browser. This removes format and
+    // size surprises while preserving transparency; SVG stays intentionally
+    // blocked because it can contain markup/scripts.
+    const src = URL.createObjectURL(file);
+    const image = new Image();
+    image.onload = async () => {
+      URL.revokeObjectURL(src);
+      const maxSide = 1600;
+      const scale = Math.min(1, maxSide / Math.max(image.naturalWidth, image.naturalHeight));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+      const normalized = canvas.toDataURL("image/webp", 0.9);
+      try {
+        const j = await api("/settings/logo", { method: "POST", body: { image: normalized } });
+        setLogo(j.logo); onSaved(); window.dispatchEvent(new Event("zenia:branding-changed"));
+      } catch (er) { setErr(er.message); }
+    };
+    image.onerror = () => { URL.revokeObjectURL(src); setErr("Could not read image. Please try a PNG, JPG, or WebP file."); };
+    image.src = src;
   };
 
   return (
@@ -60,7 +88,8 @@ function Branding({ data, reload, onSaved, setErr }) {
           <div style={{ width: 120, height: 120, border: "1px dashed var(--line-strong,#ccc)", borderRadius: 12, display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", background: "#fff" }}>
             {logo ? <img src={logo} alt="logo" style={{ maxWidth: "100%", maxHeight: "100%" }} /> : <span className="sub">No logo</span>}
           </div>
-          <label className="btn small" style={{ marginTop: 8, display: "inline-block", cursor: "pointer" }}>Upload<input type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={pickLogo} /></label>
+          <label className="btn small" style={{ marginTop: 8, display: "inline-block", cursor: "pointer" }}>Upload<input type="file" accept="image/*" hidden onChange={pickLogo} /></label>
+          <div className="sub" style={{ marginTop: 5, fontSize: 10.5 }}>Photos accepted; SVG is not supported.</div>
         </div>
         <div style={{ flex: 1, minWidth: 260 }}>
           <div className="field-block"><label>Product name (shown in the apps)</label><input className="input" value={f.product_name} onChange={up("product_name")} placeholder="e.g. Acme Commute" /></div>

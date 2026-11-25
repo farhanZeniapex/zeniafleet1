@@ -270,8 +270,15 @@ router.post("/auth/platform_login", async (req, res) => {
 });
 
 router.use(async (req, res, next) => {
+  // Public ETMS Driver PWA Run Sheet & Device GPS telemetry (Zero-auth for mobile driver link)
+  const isDriverPublic = req.path.startsWith("/etms/driver") || req.path.startsWith("/etms/gps");
+
   const header = req.headers.authorization || "";
   const token = header.startsWith("Bearer ") ? header.slice(7) : null;
+  if (!token && isDriverPublic) {
+    req.tenantId = null;
+    return next();
+  }
   if (!token) return fail(res, 401, "Missing token");
   try {
     req.admin = jwt.verify(token, SECRET);
@@ -325,6 +332,9 @@ router.use(async (req, res, next) => {
  */
 router.use(async (req, res, next) => {
   try {
+    if (req.path.startsWith("/etms/driver") || req.path.startsWith("/etms/gps")) {
+      return next();
+    }
     const rule = moduleForPath(req.path, req.method);
     if (!rule) {
       console.warn(`[guard] refused unmapped ${req.method} ${req.path}`);
@@ -2945,10 +2955,36 @@ const stateScope = (req) => {
  * Gujarat's rates, so it is reported as provisional everywhere until reviewed.
  */
 router.get("/rates/states", async (req, res) => {
-  const cards = await models.fare_state_cards.findAll({
+  let cards = await models.fare_state_cards.findAll({
     where: scoped(req, {}),
     order: [["state", "ASC"]],
   });
+  // Auto-seed all 36 state fare cards for any new tenant so it is never empty
+  if (!cards.length && req.tenantId && req.tenantId !== 1) {
+    const masterCards = await models.fare_state_cards.findAll({ where: { tenant_id: 1 } });
+    if (masterCards.length) {
+      const clones = masterCards.map((c) => {
+        const j = c.toJSON(); delete j.id;
+        return { ...j, tenant_id: req.tenantId, created_at: new Date(), updated_at: new Date() };
+      });
+      await models.fare_state_cards.bulkCreate(clones);
+
+      for (const t of ["website_outstation_trip_fare", "website_local_trip_fare", "website_rental_trip_fare"]) {
+        const src = await models[t].findAll({ where: { tenant_id: 1 } });
+        if (src.length) {
+          await models[t].bulkCreate(src.map((r) => {
+            const j = r.toJSON(); delete j.id;
+            return { ...j, tenant_id: req.tenantId, created_at: new Date(), updated_at: new Date() };
+          }));
+        }
+      }
+
+      cards = await models.fare_state_cards.findAll({
+        where: scoped(req, {}),
+        order: [["state", "ASC"]],
+      });
+    }
+  }
   const rows = cards.map((c) => {
     const j = c.toJSON();
     return { ...j, reviewed: !!j.reviewed_at };
@@ -2987,14 +3023,14 @@ router.post("/rates/states/:code/review", async (req, res) => {
 
 router.get("/rates/outstation", async (req, res) => {
   const rows = await models.website_outstation_trip_fare.findAll({
-    where: { state_code: stateScope(req) },
+    where: scoped(req, { state_code: stateScope(req) }),
     include: [{ model: models.vehicle_types }],
     order: [["position", "ASC"]],
   });
   return ok(res, { rates: rows, state_code: stateScope(req) });
 });
 router.patch("/rates/outstation/:id", async (req, res) => {
-  const row = await models.website_outstation_trip_fare.findByPk(req.params.id);
+  const row = await models.website_outstation_trip_fare.findOne({ where: scoped(req, { id: req.params.id }) });
   if (!row) return fail(res, 404, "Rate not found");
   const editable = [
     "per_km", "driver_allowances", "local_driver_allowances",
@@ -3013,7 +3049,7 @@ router.patch("/rates/outstation/:id", async (req, res) => {
 
 router.get("/rates/local", async (req, res) => {
   const rows = await models.website_local_trip_fare.findAll({
-    where: { state_code: stateScope(req) },
+    where: scoped(req, { state_code: stateScope(req) }),
     include: [{ model: models.vehicle_types }, { model: models.website_local_trip_fare_ranges }],
   });
   return ok(res, { rates: rows, state_code: stateScope(req) });
@@ -3026,10 +3062,10 @@ router.post("/rates/local", async (req, res) => {
   if (!vehicle_type_id) return fail(res, 400, "vehicle_type_id is required");
   if (!(await models.vehicle_types.findByPk(vehicle_type_id))) return fail(res, 404, "Vehicle type not found");
   const state_code = stateScope(req);
-  const dup = await models.website_local_trip_fare.findOne({ where: { vehicle_type_id, state_code } });
+  const dup = await models.website_local_trip_fare.findOne({ where: scoped(req, { vehicle_type_id, state_code }) });
   if (dup) return fail(res, 409, "This vehicle already has a local fare on this card: edit it instead");
   const row = await models.website_local_trip_fare.create({
-    state_code, vehicle_type_id,
+    tenant_id: req.tenantId || 1, state_code, vehicle_type_id,
     base_fare: Number(b.base_fare) || 0,
     gst: b.gst !== undefined ? Number(b.gst) : 5,
     advance_booking: b.advance_booking !== undefined ? Number(b.advance_booking) : 20,
@@ -3051,7 +3087,7 @@ router.post("/rates/local", async (req, res) => {
   } catch (err) { console.error("[rates/local POST]", err.message); return fail(res, 500, err.message); }
 });
 router.patch("/rates/local/:id", async (req, res) => {
-  const row = await models.website_local_trip_fare.findByPk(req.params.id);
+  const row = await models.website_local_trip_fare.findOne({ where: scoped(req, { id: req.params.id }) });
   if (!row) return fail(res, 404, "Rate not found");
   const data = { updated_at: new Date() };
   for (const f of ["base_fare", "gst", "advance_booking", "status"]) if (req.body?.[f] !== undefined) data[f] = req.body[f];
@@ -3084,7 +3120,7 @@ router.patch("/rates/local/:id", async (req, res) => {
 
 router.get("/rates/rental", async (req, res) => {
   const rows = await models.website_rental_trip_fare.findAll({
-    where: { state_code: stateScope(req) },
+    where: scoped(req, { state_code: stateScope(req) }),
     include: [{ model: models.vehicle_types }, { model: models.website_rental_trip_fare_ranges }],
   });
   return ok(res, { rates: rows, state_code: stateScope(req) });
@@ -3097,10 +3133,10 @@ router.post("/rates/rental", async (req, res) => {
   if (!vehicle_type_id) return fail(res, 400, "vehicle_type_id is required");
   if (!(await models.vehicle_types.findByPk(vehicle_type_id))) return fail(res, 404, "Vehicle type not found");
   const state_code = stateScope(req);
-  const dup = await models.website_rental_trip_fare.findOne({ where: { vehicle_type_id, state_code } });
+  const dup = await models.website_rental_trip_fare.findOne({ where: scoped(req, { vehicle_type_id, state_code }) });
   if (dup) return fail(res, 409, "This vehicle already has a rental fare on this card: edit it instead");
   const row = await models.website_rental_trip_fare.create({
-    state_code, vehicle_type_id,
+    tenant_id: req.tenantId || 1, state_code, vehicle_type_id,
     gst: b.gst !== undefined ? Number(b.gst) : 5,
     advance_booking: b.advance_booking !== undefined ? Number(b.advance_booking) : 20,
     status: 1,
@@ -3121,7 +3157,7 @@ router.post("/rates/rental", async (req, res) => {
   } catch (err) { console.error("[rates/rental POST]", err.message); return fail(res, 500, err.message); }
 });
 router.patch("/rates/rental/:id", async (req, res) => {
-  const row = await models.website_rental_trip_fare.findByPk(req.params.id);
+  const row = await models.website_rental_trip_fare.findOne({ where: scoped(req, { id: req.params.id }) });
   if (!row) return fail(res, 404, "Rate not found");
   const data = { updated_at: new Date() };
   for (const f of ["gst", "advance_booking", "status"]) if (req.body?.[f] !== undefined) data[f] = req.body[f];
@@ -3158,7 +3194,7 @@ router.get("/rates/route_overrides", async (req, res) => {
   // pickup in that state. `shared` tells the console which is which.
   const sc = stateScope(req);
   const rows = await models.website_outstation_trip_fare_cities.findAll({
-    where: sc ? { [Op.or]: [{ state_code: sc }, { state_code: null }] } : { state_code: null },
+    where: { ...scoped(req, {}), ...(sc ? { [Op.or]: [{ state_code: sc }, { state_code: null }] } : { state_code: null }) },
     order: [["from_city", "ASC"]],
   });
   return ok(res, { overrides: rows.map((r) => ({ ...r.toJSON(), shared: r.state_code == null })), state_code: sc });
@@ -3167,14 +3203,14 @@ router.post("/rates/route_overrides", async (req, res) => {
   const { from_city, to_city, KM, vehicles_details } = req.body || {};
   if (!from_city || !to_city || !KM) return fail(res, 400, "from_city, to_city, KM are required");
   const row = await models.website_outstation_trip_fare_cities.create({
-    state_code: stateScope(req),
+    tenant_id: req.tenantId || 1, state_code: stateScope(req),
     from_city, to_city, KM,
     vehicles_details: typeof vehicles_details === "string" ? vehicles_details : JSON.stringify(vehicles_details || []),
   });
   return ok(res, { override: row });
 });
 router.patch("/rates/route_overrides/:id", async (req, res) => {
-  const row = await models.website_outstation_trip_fare_cities.findByPk(req.params.id);
+  const row = await models.website_outstation_trip_fare_cities.findOne({ where: scoped(req, { id: req.params.id }) });
   if (!row) return fail(res, 404, "Not found");
   const data = { updated_at: new Date() };
   for (const f of ["from_city", "to_city", "KM", "status"]) if (req.body?.[f] !== undefined) data[f] = req.body[f];
@@ -3189,7 +3225,7 @@ router.patch("/rates/route_overrides/:id", async (req, res) => {
 router.get("/rates/fixed_cities", async (req, res) => {
   const sc = stateScope(req);
   const rows = await models.website_outstation_trip_fare_fixed_cities.findAll({
-    where: sc ? { [Op.or]: [{ state_code: sc }, { state_code: null }] } : { state_code: null },
+    where: { ...scoped(req, {}), ...(sc ? { [Op.or]: [{ state_code: sc }, { state_code: null }] } : { state_code: null }) },
     order: [["city_name", "ASC"]],
   });
   return ok(res, { cities: rows.map((r) => ({ ...r.toJSON(), shared: r.state_code == null })), state_code: sc });
@@ -3197,12 +3233,12 @@ router.get("/rates/fixed_cities", async (req, res) => {
 router.post("/rates/fixed_cities", async (req, res) => {
   if (!req.body?.city_name) return fail(res, 400, "city_name is required");
   const row = await models.website_outstation_trip_fare_fixed_cities.create({
-    state_code: stateScope(req), city_name: req.body.city_name,
+    tenant_id: req.tenantId || 1, state_code: stateScope(req), city_name: req.body.city_name,
   });
   return ok(res, { city: row });
 });
 router.patch("/rates/fixed_cities/:id", async (req, res) => {
-  const row = await models.website_outstation_trip_fare_fixed_cities.findByPk(req.params.id);
+  const row = await models.website_outstation_trip_fare_fixed_cities.findOne({ where: scoped(req, { id: req.params.id }) });
   if (!row) return fail(res, 404, "Not found");
   await row.update({ city_name: req.body?.city_name ?? row.city_name, status: req.body?.status ?? row.status, updated_at: new Date() });
   return ok(res, { city: row });
@@ -3238,7 +3274,7 @@ router.post("/manual_quote", async (req, res) => {
 
     if (tripType === 2) {
       const hours = parseInt(b.package_type_in_hours, 10) || 8;
-      const fare = await rentalFare(hours, b);
+      const fare = await rentalFare(hours, { ...b, tenant_id: req.tenantId });
       return ok(res, { cards: fare.cards, distance: fare.distance, source: fare.source, source_label: "Rental package slab", ...stateInfo });
     }
 
@@ -3250,7 +3286,7 @@ router.post("/manual_quote", async (req, res) => {
     const roundTrip = Number(b.is_round_trip) === 1;
 
     if (tripType === 3 && !roundTrip) {
-      const override = await routeOverrideFare(from, to, stateCode);
+      const override = await routeOverrideFare(from, to, stateCode, req.tenantId);
       if (override) {
         return ok(res, { cards: override.cards, distance: override.distance, source: override.source,
           source_label: "Fixed price for this exact route", ...stateInfo });
@@ -3259,7 +3295,7 @@ router.post("/manual_quote", async (req, res) => {
 
     if (!Number.isFinite(km) || km <= 0) {
       const known = await models.website_outstation_trip_fare_cities.findAll({
-        where: { status: 1 }, attributes: ["from_city", "to_city"], limit: 400,
+        where: scoped(req, { status: 1 }), attributes: ["from_city", "to_city"], limit: 400,
       });
       return fail(res, 400,
         `“${from} → ${to}” has no fixed price stored, so a distance is needed to price it. ` +
@@ -3268,7 +3304,7 @@ router.post("/manual_quote", async (req, res) => {
 
     if (tripType === 1) {
       // Local is band-priced on distance alone: no coordinates involved.
-      const fare = await localFare({ ...b, known_km: km });
+      const fare = await localFare({ ...b, known_km: km, tenant_id: req.tenantId });
       return ok(res, { cards: fare.cards, distance: fare.distance, source: fare.source, source_label: "Local distance slab", ...stateInfo });
     }
 
@@ -3284,11 +3320,11 @@ router.post("/manual_quote", async (req, res) => {
       else if (days > 1) chargeKm = Math.max(chargeKm, 300 * days);
     }
 
-    const fixed = roundTrip ? null : await fixedCityFare(from, to, km, stateCode);
+    const fixed = roundTrip ? null : await fixedCityFare(from, to, km, stateCode, req.tenantId);
     if (fixed) {
       return ok(res, { cards: fixed.cards, distance: fixed.distance, source: fixed.source, source_label: "Fixed-city rate card", ...stateInfo });
     }
-    const std = await defaultOutstationFare(chargeKm, { roundTrip, stateCode });
+    const std = await defaultOutstationFare(chargeKm, { roundTrip, stateCode, tenantId: req.tenantId });
     return ok(res, {
       cards: std.cards, distance: std.distance, source: std.source,
       source_label: roundTrip ? "Standard outstation rate card · round trip" : "Standard outstation rate card",
@@ -3305,9 +3341,9 @@ router.post("/fare_simulator", async (req, res) => {
     const b = req.body || {};
     const trip_type = Number(b.trip_type);
     const fare =
-      trip_type === 3 ? await outstationFare(b)
-      : trip_type === 2 ? await rentalFare(parseInt(b.package_type_in_hours, 10) || 8, b) // QA-2026-11: priced on the pickup's state
-      : trip_type === 1 ? await localFare(b)
+      trip_type === 3 ? await outstationFare({ ...b, tenant_id: req.tenantId })
+      : trip_type === 2 ? await rentalFare(parseInt(b.package_type_in_hours, 10) || 8, { ...b, tenant_id: req.tenantId }) // QA-2026-11: priced on the pickup's state
+      : trip_type === 1 ? await localFare({ ...b, tenant_id: req.tenantId })
       : null;
     if (!fare) return fail(res, 400, "Invalid trip type");
     return ok(res, { quote: fare.cards, distance: fare.distance, fare_source: fare.source, rate_state: fare.state || null, rate_state_code: fare.state_code || null });

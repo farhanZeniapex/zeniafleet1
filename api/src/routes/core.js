@@ -1112,8 +1112,8 @@ router.delete("/customers/:id/contacts/:contactId", async (req, res) => {
 // ---------------- pricing & fares (consumed by Fleet Ops) ----------------
 router.get("/pricing", async (req, res) => {
   const [cities, fixed] = await Promise.all([
-    models.website_outstation_trip_fare_cities.findAll({ order: [["from_city", "ASC"], ["KM", "ASC"]], limit: 200 }),
-    models.website_outstation_trip_fare_fixed_cities.findAll({ order: [["city_name", "ASC"]], limit: 200 }),
+    models.website_outstation_trip_fare_cities.findAll({ where: sc(req), order: [["from_city", "ASC"], ["KM", "ASC"]], limit: 200 }),
+    models.website_outstation_trip_fare_fixed_cities.findAll({ where: sc(req), order: [["city_name", "ASC"]], limit: 200 }),
   ]);
   const fareLogic = {
     name: "Local Fare Logic",
@@ -1137,7 +1137,7 @@ router.get("/pricing", async (req, res) => {
   // the local fare table itself: base fare, slabs, GST and advance % per vehicle class.
   // Editable here so the Tariff Master is the master; Fleet Ops /rates is a consumer view.
   const [fares, ranges, types] = await Promise.all([
-    models.website_local_trip_fare.findAll({ order: [["vehicle_type_id", "ASC"]] }),
+    models.website_local_trip_fare.findAll({ where: sc(req), order: [["vehicle_type_id", "ASC"]] }),
     models.website_local_trip_fare_ranges.findAll({ order: [["website_local_trip_fare_id", "ASC"], ["from_km_range", "ASC"]] }),
     models.vehicle_types.findAll(),
   ]);
@@ -1171,10 +1171,10 @@ router.get("/pricing", async (req, res) => {
 router.post("/pricing/fares", async (req, res) => {
   const b = req.body || {};
   if (!b.vehicle_type_id) return fail(res, 400, "vehicle_type_id is required");
-  const dupe = await models.website_local_trip_fare.findOne({ where: { vehicle_type_id: b.vehicle_type_id } });
+  const dupe = await models.website_local_trip_fare.findOne({ where: sc(req, { vehicle_type_id: b.vehicle_type_id }) });
   if (dupe) return fail(res, 409, "That vehicle class already has a list fare");
   const f = await models.website_local_trip_fare.create({
-    vehicle_type_id: b.vehicle_type_id,
+    tenant_id: req.tenantId, vehicle_type_id: b.vehicle_type_id,
     base_fare: Number(b.base_fare) || 0, gst: b.gst ?? 5, advance_booking: b.advance_booking ?? 20, status: 1,
   });
   await models.website_local_trip_fare_ranges.create({
@@ -1187,7 +1187,7 @@ router.post("/pricing/fares", async (req, res) => {
 
 // ---- Tariff Master writes (A6). Every workspace prices from these rows. ----
 router.patch("/pricing/fares/:id", async (req, res) => {
-  const f = await models.website_local_trip_fare.findByPk(req.params.id);
+  const f = await models.website_local_trip_fare.findOne({ where: sc(req, { id: req.params.id }) });
   if (!f) return fail(res, 404, "Fare row not found");
   const b = req.body || {};
   const data = {};
@@ -1243,13 +1243,13 @@ router.post("/pricing/outstation", async (req, res) => {
   const b = req.body || {};
   if (!b.from_city || !b.to_city) return fail(res, 400, "from_city and to_city are required");
   const row = await models.website_outstation_trip_fare_cities.create({
-    from_city: b.from_city, to_city: b.to_city, KM: Number(b.km) || 0, status: 1,
+    tenant_id: req.tenantId, from_city: b.from_city, to_city: b.to_city, KM: Number(b.km) || 0, status: 1,
   });
   return ok(res, { city: { id: row.id, from_city: row.from_city, to_city: row.to_city, km: row.KM, status: row.status } });
 });
 
 router.patch("/pricing/outstation/:id", async (req, res) => {
-  const row = await models.website_outstation_trip_fare_cities.findByPk(req.params.id);
+  const row = await models.website_outstation_trip_fare_cities.findOne({ where: sc(req, { id: req.params.id }) });
   if (!row) return fail(res, 404, "City pair not found");
   const b = req.body || {};
   const data = {};
@@ -1262,14 +1262,14 @@ router.patch("/pricing/outstation/:id", async (req, res) => {
 router.post("/pricing/fixed", async (req, res) => {
   const b = req.body || {};
   if (!b.city_name) return fail(res, 400, "city_name is required");
-  const dupe = await models.website_outstation_trip_fare_fixed_cities.findOne({ where: { city_name: b.city_name } });
+  const dupe = await models.website_outstation_trip_fare_fixed_cities.findOne({ where: sc(req, { city_name: b.city_name }) });
   if (dupe) return fail(res, 409, `${b.city_name} is already a fixed city`);
-  const row = await models.website_outstation_trip_fare_fixed_cities.create({ city_name: b.city_name, status: 1 });
+  const row = await models.website_outstation_trip_fare_fixed_cities.create({ tenant_id: req.tenantId, city_name: b.city_name, status: 1 });
   return ok(res, { city: { id: row.id, city_name: row.city_name, status: row.status } });
 });
 
 router.patch("/pricing/fixed/:id", async (req, res) => {
-  const row = await models.website_outstation_trip_fare_fixed_cities.findByPk(req.params.id);
+  const row = await models.website_outstation_trip_fare_fixed_cities.findOne({ where: sc(req, { id: req.params.id }) });
   if (!row) return fail(res, 404, "Fixed city not found");
   if (req.body?.status !== undefined) await row.update({ status: req.body.status ? 1 : 0, updated_at: new Date() });
   return ok(res, { city: { id: row.id, city_name: row.city_name, status: row.status } });

@@ -9,6 +9,7 @@
 module.exports = (sequelize, DataTypes) => {
   const M = sequelize.define("website_outstation_trip_fare", {
     id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+    tenant_id: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 1 },
     // Which state's card this row belongs to. NULL is the DEFAULT card: used
     // when a pickup cannot be placed in a state, and as the fallback for any
     // state that has no card of its own. Additive: production has no such

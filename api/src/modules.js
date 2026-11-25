@@ -98,6 +98,11 @@ const MODULES = [
   M("etms.dispatcher", "corporate_live", "Dispatcher Tower"),
   M("etms.billing", "corporate_live", "Transport Billing"),
   M("etms.sos", "corporate_live", "SOS & OTP Boarding"),
+  M("etms.driver_app", "corporate_live", "Driver Mobile Cockpit"),
+  M("etms.passenger_app", "corporate_live", "Passenger Commute Tracking"),
+  M("etms.escort_desk", "corporate_live", "Escort Guard Desk"),
+  M("etms.vendor_settlement", "corporate_live", "Vendor Settlements & Recon"),
+  M("etms.scorecard", "corporate_live", "Executive SLA Scorecard"),
 
   // ---- Vehicle Rental - likewise ----
   M("rental.reservations", "vehicle_rental", "Reservations"),
@@ -248,12 +253,14 @@ const ROUTE_MAP = [
   // Employee Transport (ETMS - corporate_live). Mounted under /admin/v1/etms.
   [/^\/etms\/(tower|live|map)\b/, () => "etms.tower"],
   [/^\/etms\/(employees|sites)\b/, () => "etms.employees"],
-  [/^\/etms\/(roster|shifts|calendar|leaves)\b/, () => "etms.roster"],
+  [/^\/etms\/(roster|rosters|shifts|calendar|leaves)\b/, () => "etms.roster"],
   [/^\/etms\/(routes|geofences)\b/, () => "etms.routes"],
-  [/^\/etms\/(allocation|trips|vendor-availability)\b/, () => "etms.allocation"],
-  [/^\/etms\/(dispatcher|gps|attendance)\b/, () => "etms.dispatcher"],
+  [/^\/etms\/(allocation|compliance|trips|vendor-availability)\b/, () => "etms.allocation"],
+  [/^\/etms\/(dispatcher|driver|commute|gps|attendance)\b/, () => "@any:etms.dispatcher,etms.driver_app,etms.passenger_app"],
   [/^\/etms\/(billing|invoices)\b/, () => "etms.billing"],
-  [/^\/etms\/(sos|boarding|escorts|consents|incidents)\b/, () => "etms.sos"],
+  [/^\/etms\/(vendor-recon|settlements|vendor\/settlements)\b/, () => "@any:etms.vendor_settlement,etms.billing"],
+  [/^\/etms\/(analytics|scorecard|metrics)\b/, () => "@any:etms.scorecard,etms.tower"],
+  [/^\/etms\/(sos|boarding|escorts|consents|incidents)\b/, () => "@any:etms.sos,etms.escort_desk"],
 
   // Self-Drive Rental (vehicle_rental). Mounted under /admin/v1/rental.
   // QA-2026-11 P2: money and custody steps on a booking gate on their own modules

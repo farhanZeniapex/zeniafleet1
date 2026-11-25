@@ -190,7 +190,7 @@ router.get("/dashboard", async (req, res) => {
 // ---------- clients ----------
 router.get("/clients", async (req, res) => {
   const clients = await models.customers.findAll({
-    where: sc(req, { segment: "corporate" }), // govt accounts live in Enterprise Core Customers Master
+    where: sc(req, { segment: "corporate", status: 1 }), // govt accounts live in Enterprise Core Customers Master
     order: [["name", "ASC"]],
     include: [{ model: models.corporate_guests, attributes: ["id"] }],
   });
@@ -207,6 +207,50 @@ router.get("/clients", async (req, res) => {
   }
   return ok(res, { clients: out });
 });
+
+async function resolveSiteCoords(cleanAddr) {
+  if (!cleanAddr) return { lat: null, lng: null };
+  const clean = String(cleanAddr).trim();
+  const lower = clean.toLowerCase();
+
+  // 1. Exact Landmark dictionary for corporate campuses (Gandhinagar / Ahmedabad / Gujarat)
+  const dict = [
+    { k: "capitol icon", lat: 23.1857, lng: 72.6183 },
+    { k: "sargasan", lat: 23.1857, lng: 72.6183 },
+    { k: "kudasan", lat: 23.1780, lng: 72.6288 },
+    { k: "gift city", lat: 23.1610, lng: 72.6840 },
+    { k: "gift", lat: 23.1610, lng: 72.6840 },
+    { k: "infocity", lat: 23.1890, lng: 72.6280 },
+    { k: "sector 24", lat: 23.242147, lng: 72.643867 },
+    { k: "sector 21", lat: 23.2198, lng: 72.6509 },
+    { k: "sector 7", lat: 23.2189, lng: 72.6505 },
+    { k: "gandhinagar", lat: 23.2156, lng: 72.6369 },
+    { k: "prahlad", lat: 23.0125, lng: 72.5085 },
+    { k: "vastrapur", lat: 23.0360, lng: 72.5310 },
+    { k: "sg highway", lat: 23.0338, lng: 72.5126 },
+    { k: "vadgam", lat: 24.1030, lng: 72.5140 },
+  ];
+  for (const item of dict) {
+    if (lower.includes(item.k)) {
+      return { lat: Number(item.lat.toFixed(6)), lng: Number(item.lng.toFixed(6)) };
+    }
+  }
+
+  // 2. OpenStreetMap Nominatim fallback
+  try {
+    const osmUrl = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(clean)}&format=json&limit=1&countrycodes=in`;
+    const r = await fetch(osmUrl, {
+      headers: { "User-Agent": "ZeniaFleets/1.0 (fleet operations)" },
+      signal: AbortSignal.timeout(3000),
+    });
+    const j = await r.json();
+    if (Array.isArray(j) && j.length > 0 && j[0].lat && j[0].lon) {
+      return { lat: Number(Number(j[0].lat).toFixed(6)), lng: Number(Number(j[0].lon).toFixed(6)) };
+    }
+  } catch (_) {}
+
+  return { lat: 23.1950, lng: 72.6100 };
+}
 
 router.post("/clients", async (req, res) => {
   const b = req.body || {};
@@ -225,6 +269,27 @@ router.post("/clients", async (req, res) => {
     contract_status: b.contract_status || "pending", docs: b.docs || null,
     has_rate_card: b.has_rate_card ? 1 : 0,
   });
+  // Automatically create a default office campus/site for ETMS if none exists
+  try {
+    if (models.etms_sites) {
+      const coords = await resolveSiteCoords(row.address);
+      await models.etms_sites.create({
+        tenant_id: req.tenantId,
+        customer_id: row.id,
+        name: `${row.name} - Main Campus`,
+        code: `SITE-${row.id}-01`,
+        address: row.address || `${row.name} Office`,
+        lat: coords.lat,
+        lng: coords.lng,
+        geofence_radius_m: 200,
+        timezone: "Asia/Kolkata",
+        status: 1,
+      });
+    }
+  } catch (siteErr) {
+    console.warn("[corporate] auto-site creation skipped:", siteErr.message);
+  }
+
   await notify.emit(req, "corp.client_onboarded", {
     entity: { type: "customer", id: row.id },
     hints: { customer_id: row.id },
@@ -254,6 +319,41 @@ router.patch("/clients/:id", async (req, res) => {
     data[f] = v;
   }
   await row.update(data);
+
+  // Auto-sync ETMS Office Site when client address or name is updated
+  if ((data.address !== undefined || data.name !== undefined) && models.etms_sites) {
+    try {
+      let site = await models.etms_sites.findOne({
+        where: { tenant_id: req.tenantId, customer_id: row.id },
+      });
+      const siteAddr = data.address || row.address;
+      const coords = await resolveSiteCoords(siteAddr);
+      if (site) {
+        await site.update({
+          address: siteAddr || site.address,
+          name: site.name || `${row.name} - Main Campus`,
+          lat: coords.lat || site.lat,
+          lng: coords.lng || site.lng,
+        });
+      } else if (siteAddr) {
+        await models.etms_sites.create({
+          tenant_id: req.tenantId,
+          customer_id: row.id,
+          name: `${row.name} - Main Campus`,
+          code: `SITE-${row.id}-01`,
+          address: siteAddr,
+          lat: coords.lat,
+          lng: coords.lng,
+          geofence_radius_m: 200,
+          timezone: "Asia/Kolkata",
+          status: 1,
+        });
+      }
+    } catch (e) {
+      console.warn("[corporate] site sync error:", e.message);
+    }
+  }
+
   return ok(res, { client: row });
 });
 
@@ -757,12 +857,30 @@ router.post("/trips", async (req, res) => {
   // GST follows the company rule, not a number in the request body
   const tenantRow = await models.tenants.findByPk(req.tenantId || client.tenant_id, { attributes: ["gst_pct"] });
 
+  // Keep the traveller directory in sync with the booking form. The booking
+  // may carry guest details as free text, but Guests 360 needs a stable master
+  // row to count trips and billed value. Reuse the same guest for repeated
+  // bookings from this client when name + phone match; otherwise create it.
+  let guestId = b.guest_id || null;
+  if (!guestId && String(b.guest_name || "").trim()) {
+    const guestName = String(b.guest_name).trim();
+    const guestPhone = b.guest_phone ? String(b.guest_phone).trim() : null;
+    const guestWhere = sc(req, { client_id: b.client_id, name: guestName });
+    if (guestPhone) guestWhere.phone = guestPhone;
+    const guest = await models.corporate_guests.findOne({ where: guestWhere });
+    const row = guest || await models.corporate_guests.create({
+      tenant_id: req.tenantId, client_id: b.client_id, name: guestName,
+      phone: guestPhone, email: b.guest_email || null, status: 1,
+    });
+    guestId = row.id;
+  }
+
   // Next code comes from the highest code ever issued, not the row count:
   // once delete exists, a count reuses the code of whatever was removed.
   const row = await models.corporate_trips.create({
     tenant_id: req.tenantId,
     trip_code: await rules.nextTripCode(req.tenantId || client.tenant_id),
-    client_id: b.client_id, guest_id: b.guest_id || null, guest_name: b.guest_name || null,
+    client_id: b.client_id, guest_id: guestId, guest_name: b.guest_name || null,
     guest_phone: b.guest_phone || null, guest_email: b.guest_email || null,
     booker_name: b.booker_name || null, booker_phone: b.booker_phone || null, booker_email: b.booker_email || null,
     service_type: b.service_type || null,
@@ -3619,7 +3737,9 @@ router.post("/rate-cards/ingest", async (req, res) => {
   })));
   const states = new Set(cells.map((c) => c.state));
   await client.update({
-    has_rate_card: 1, rate_card_states: states.size,
+    has_rate_card: 1,
+    contract_status: "live",
+    rate_card_states: states.size,
     rate_card_effective: b.effective_from || client.rate_card_effective,
     home_state: cells.find((c) => c.is_home_state)?.state || client.home_state,
     updated_at: new Date(),
@@ -3747,7 +3867,20 @@ router.post("/leads/:id/convert", async (req, res) => {
 
 // ---------- state rate master ----------
 router.get("/state-rates", async (req, res) => {
-  const rows = await models.crm_state_rates.findAll({ where: sc(req, {}), order: [["state", "ASC"]] });
+  let rows = await models.crm_state_rates.findAll({ where: sc(req, {}), order: [["state", "ASC"]] });
+  // Auto-seed default state rate master from master tenant if this tenant has none yet
+  if (!rows.length) {
+    const masterRows = await models.crm_state_rates.findAll({ where: { tenant_id: 1 } });
+    if (masterRows.length) {
+      const clones = masterRows.map((r) => {
+        const j = r.toJSON();
+        delete j.id;
+        return { ...j, tenant_id: req.tenantId, created_at: new Date(), updated_at: new Date() };
+      });
+      await models.crm_state_rates.bulkCreate(clones);
+      rows = await models.crm_state_rates.findAll({ where: sc(req, {}), order: [["state", "ASC"]] });
+    }
+  }
   const states = {};
   for (const r of rows) {
     if (!states[r.state]) states[r.state] = { state: r.state, state_code: r.state_code, version_label: r.version_label, is_sample: r.is_sample, cells: [] };

@@ -109,6 +109,35 @@ function initials(name) {
 // the slots on screen are the ones the server enforces: including which of
 // them refuse an upload without an expiry date.
 
+const DEFAULT_RATES = {
+  // Rental
+  rental_sedan_8h: 1800, rental_sedan_12h: 2400, rental_sedan_km: 14, rental_sedan_hr: 150,
+  rental_suv_8h: 2200, rental_suv_12h: 3000, rental_suv_km: 18, rental_suv_hr: 200,
+  rental_crysta_8h: 3000, rental_crysta_12h: 4000, rental_crysta_km: 24, rental_crysta_hr: 300,
+  // Airport
+  airport_sedan_15: 850, airport_sedan_25: 1200, airport_sedan_50: 1800, airport_sedan_km: 14,
+  airport_suv_15: 1100, airport_suv_25: 1500, airport_suv_50: 2200, airport_suv_km: 18,
+  airport_crysta_15: 1600, airport_crysta_25: 2100, airport_crysta_50: 2900, airport_crysta_km: 24,
+  // Outstation
+  outstation_sedan_km: 14, outstation_sedan_min: 300, outstation_sedan_allow: 400, outstation_sedan_night: 300,
+  outstation_suv_km: 18, outstation_suv_min: 300, outstation_suv_allow: 400, outstation_suv_night: 300,
+  outstation_crysta_km: 24, outstation_crysta_min: 300, outstation_crysta_allow: 500, outstation_crysta_night: 400,
+};
+
+function ratesToCells(r, homeState = "Gujarat") {
+  return [
+    { state: homeState, state_code: "GJ", region_label: "Home State", is_home_state: true, border_levy: "No permit levy (home)", service: "rental", vehicle_class: "Sedan", vehicle_examples: "Dzire, Etios, Aura", slab1: Number(r.rental_sedan_8h) || 1800, slab2: Number(r.rental_sedan_12h) || 2400, extra_km: Number(r.rental_sedan_km) || 14, extra_hr: Number(r.rental_sedan_hr) || 150 },
+    { state: homeState, state_code: "GJ", region_label: "Home State", is_home_state: true, border_levy: "No permit levy (home)", service: "rental", vehicle_class: "SUV", vehicle_examples: "Ertiga, Carens, Rumion", slab1: Number(r.rental_suv_8h) || 2200, slab2: Number(r.rental_suv_12h) || 3000, extra_km: Number(r.rental_suv_km) || 18, extra_hr: Number(r.rental_suv_hr) || 200 },
+    { state: homeState, state_code: "GJ", region_label: "Home State", is_home_state: true, border_levy: "No permit levy (home)", service: "rental", vehicle_class: "Innova Crysta", vehicle_examples: "Innova Crysta, Hycross", slab1: Number(r.rental_crysta_8h) || 3000, slab2: Number(r.rental_crysta_12h) || 4000, extra_km: Number(r.rental_crysta_km) || 24, extra_hr: Number(r.rental_crysta_hr) || 300 },
+    { state: homeState, state_code: "GJ", region_label: "Home State", is_home_state: true, border_levy: "No permit levy (home)", service: "airport", vehicle_class: "Sedan", vehicle_examples: "Dzire, Etios, Aura", slab1: Number(r.airport_sedan_15) || 850, slab2: Number(r.airport_sedan_25) || 1200, slab3: Number(r.airport_sedan_50) || 1800, extra_km: Number(r.airport_sedan_km) || 14 },
+    { state: homeState, state_code: "GJ", region_label: "Home State", is_home_state: true, border_levy: "No permit levy (home)", service: "airport", vehicle_class: "SUV", vehicle_examples: "Ertiga, Carens, Rumion", slab1: Number(r.airport_suv_15) || 1100, slab2: Number(r.airport_suv_25) || 1500, slab3: Number(r.airport_suv_50) || 2200, extra_km: Number(r.airport_suv_km) || 18 },
+    { state: homeState, state_code: "GJ", region_label: "Home State", is_home_state: true, border_levy: "No permit levy (home)", service: "airport", vehicle_class: "Innova Crysta", vehicle_examples: "Innova Crysta, Hycross", slab1: Number(r.airport_crysta_15) || 1600, slab2: Number(r.airport_crysta_25) || 2100, slab3: Number(r.airport_crysta_50) || 2900, extra_km: Number(r.airport_crysta_km) || 24 },
+    { state: homeState, state_code: "GJ", region_label: "Home State", is_home_state: true, border_levy: "No permit levy (home)", service: "outstation", vehicle_class: "Sedan", vehicle_examples: "Dzire, Etios, Aura", extra_km: Number(r.outstation_sedan_km) || 14, min_km_day: Number(r.outstation_sedan_min) || 300, driver_allow: Number(r.outstation_sedan_allow) || 400, night_charge: Number(r.outstation_sedan_night) || 300 },
+    { state: homeState, state_code: "GJ", region_label: "Home State", is_home_state: true, border_levy: "No permit levy (home)", service: "outstation", vehicle_class: "SUV", vehicle_examples: "Ertiga, Carens, Rumion", extra_km: Number(r.outstation_suv_km) || 18, min_km_day: Number(r.outstation_suv_min) || 300, driver_allow: Number(r.outstation_suv_allow) || 400, night_charge: Number(r.outstation_suv_night) || 300 },
+    { state: homeState, state_code: "GJ", region_label: "Home State", is_home_state: true, border_levy: "No permit levy (home)", service: "outstation", vehicle_class: "Innova Crysta", vehicle_examples: "Innova Crysta, Hycross", extra_km: Number(r.outstation_crysta_km) || 24, min_km_day: Number(r.outstation_crysta_min) || 300, driver_allow: Number(r.outstation_crysta_allow) || 500, night_charge: Number(r.outstation_crysta_night) || 400 },
+  ];
+}
+
 function OnboardModal({ client, clients, onClose, onDone }) {
   const editing = !!client;
   const [f, setF] = useState({
@@ -125,9 +154,34 @@ function OnboardModal({ client, clients, onClose, onDone }) {
   const [copyMsg, setCopyMsg] = useState(client?.contract_status === "live" ? `Rate card live · ${client.rate_card_states} states · standard card` : "");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [showCustomRates, setShowCustomRates] = useState(false);
+  const [customRates, setCustomRates] = useState(DEFAULT_RATES);
   const set = (k, v) => setF((s) => ({ ...s, [k]: v }));
+  const setRate = (k, v) => setCustomRates((s) => ({ ...s, [k]: v }));
 
   const sources = clients.filter((c) => c.has_rate_card && c.id !== client?.id);
+
+  const applyStandardTemplate = async () => {
+    if (!savedId) { setError("Save client details first, then attach rate card."); return; }
+    setBusy(true); setError("");
+    try {
+      const cells = ratesToCells(DEFAULT_RATES, f.home_state || "Gujarat");
+      await api("/corporate/rate-cards/ingest", { method: "POST", body: { client_id: savedId, cells } });
+      setCopyMsg("Rate card live · 1 state · Standard Gujarat rates attached");
+      setShowCustomRates(false);
+    } catch (err) { setError(err.message); } finally { setBusy(false); }
+  };
+
+  const saveCustomRates = async () => {
+    if (!savedId) { setError("Save client details first, then attach rate card."); return; }
+    setBusy(true); setError("");
+    try {
+      const cells = ratesToCells(customRates, f.home_state || "Gujarat");
+      await api("/corporate/rate-cards/ingest", { method: "POST", body: { client_id: savedId, cells } });
+      setCopyMsg("Rate card live · 1 state · Custom pricing saved");
+      setShowCustomRates(false);
+    } catch (err) { setError(err.message); } finally { setBusy(false); }
+  };
 
   const copyCard = async () => {
     if (!copyFrom || !savedId) { setError("Save the client first, then copy a card."); return; }
@@ -176,22 +230,202 @@ function OnboardModal({ client, clients, onClose, onDone }) {
       )}
 
       {/* rate card */}
-      <div className="ob-label" style={{ marginTop: 16 }}>Contract rate card</div>
-      {copyMsg
-        ? <div className="ob-ok">✓ {copyMsg}</div>
-        : sources.length > 0 ? (
-          <div className="ob-copy">
-            <div className="ob-copy__t">Copy rate card from another contract</div>
-            <div className="ob-copy__h">Reuse a signed client's state-wise rate card instead of re-keying it{sources[0] ? `: e.g. apply ${sources[0].name.split(/\s+/).slice(0, 2).join(" ")}'s card` : ""}.</div>
-            <div className="ob-copy__row">
-              <select className="input" value={copyFrom} onChange={(e) => setCopyFrom(e.target.value)}>
-                <option value="">Select source contract…</option>
-                {sources.map((s) => <option key={s.id} value={s.id}>{s.name.split(/\s+/).slice(0, 2).join(" ")}</option>)}
-              </select>
-              <button className="btn" style={{ background: "var(--indigo)" }} onClick={copyCard} disabled={busy || !copyFrom}>Copy card</button>
-            </div>
+      <div className="ob-label" style={{ marginTop: 16 }}>Contract rate card &amp; pricing</div>
+      {copyMsg && (
+        <div className="ob-ok" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+          <span>✓ {copyMsg}</span>
+          <button
+            type="button"
+            className="btn ghost small"
+            style={{ fontSize: 11, padding: "2px 8px" }}
+            onClick={() => setShowCustomRates(!showCustomRates)}
+          >
+            {showCustomRates ? "Hide Rate Editor ▲" : "✏️ View / Edit Custom Rates ▼"}
+          </button>
+        </div>
+      )}
+
+      {(!copyMsg || showCustomRates) && (
+        <div style={{ background: "var(--surface-2)", border: "1px solid var(--line)", borderRadius: 8, padding: 12, marginBottom: 14 }}>
+          {/* Quick Action Buttons */}
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: showCustomRates ? 12 : 6, alignItems: "center" }}>
+            <button
+              type="button"
+              className="btn small"
+              style={{ background: "var(--indigo)", fontWeight: 700 }}
+              onClick={applyStandardTemplate}
+              disabled={busy || !savedId}
+              title="Auto-attach standard Gujarat pricing (Sedan ₹14/km, SUV ₹18/km, Crysta ₹24/km)"
+            >
+              ⚡ Pre-fill Standard Template (Gujarat)
+            </button>
+            <button
+              type="button"
+              className="btn ghost small"
+              style={{ fontWeight: 700 }}
+              onClick={() => setShowCustomRates(!showCustomRates)}
+            >
+              {showCustomRates ? "▲ Close Custom Form" : "✏️ Enter / Edit Custom Rates Manually"}
+            </button>
+
+            {sources.length > 0 && (
+              <div style={{ display: "inline-flex", gap: 6, alignItems: "center", marginLeft: "auto" }}>
+                <span style={{ fontSize: 11, color: "var(--text-3)" }}>or clone:</span>
+                <select className="input" style={{ width: "auto", padding: "3px 8px", fontSize: 11 }} value={copyFrom} onChange={(e) => setCopyFrom(e.target.value)}>
+                  <option value="">Select client…</option>
+                  {sources.map((s) => <option key={s.id} value={s.id}>{s.name.split(/\s+/).slice(0, 2).join(" ")}</option>)}
+                </select>
+                <button type="button" className="btn ghost small" onClick={copyCard} disabled={busy || !copyFrom}>Copy</button>
+              </div>
+            )}
           </div>
-        ) : <div className="ob-hint">Upload a filled rate-card sheet (state × vehicle × slab) or copy from a signed contract once one exists.</div>}
+
+          {/* Custom Editable Pricing Table */}
+          {showCustomRates && (
+            <div style={{ background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 8, padding: 12 }}>
+              <div style={{ fontSize: 12, fontWeight: 800, color: "var(--text-1)", marginBottom: 6 }}>
+                🏢 1. Local Rental Packages (8H/80KM, 12H/120KM, Extra Rates)
+              </div>
+              <div style={{ overflowX: "auto", marginBottom: 14 }}>
+                <table className="etms-table" style={{ fontSize: 11 }}>
+                  <thead>
+                    <tr>
+                      <th>Vehicle Class</th>
+                      <th>8 Hr / 80 KM (₹)</th>
+                      <th>12 Hr / 120 KM (₹)</th>
+                      <th>Extra ₹/KM</th>
+                      <th>Extra ₹/HR</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td><b>🚗 Sedan</b> (Dzire, Etios)</td>
+                      <td><input className="input" style={{ width: 90, padding: 4 }} type="number" value={customRates.rental_sedan_8h} onChange={(e) => setRate("rental_sedan_8h", e.target.value)} /></td>
+                      <td><input className="input" style={{ width: 90, padding: 4 }} type="number" value={customRates.rental_sedan_12h} onChange={(e) => setRate("rental_sedan_12h", e.target.value)} /></td>
+                      <td><input className="input" style={{ width: 70, padding: 4 }} type="number" value={customRates.rental_sedan_km} onChange={(e) => setRate("rental_sedan_km", e.target.value)} /></td>
+                      <td><input className="input" style={{ width: 70, padding: 4 }} type="number" value={customRates.rental_sedan_hr} onChange={(e) => setRate("rental_sedan_hr", e.target.value)} /></td>
+                    </tr>
+                    <tr>
+                      <td><b>🚙 SUV</b> (Ertiga, Carens)</td>
+                      <td><input className="input" style={{ width: 90, padding: 4 }} type="number" value={customRates.rental_suv_8h} onChange={(e) => setRate("rental_suv_8h", e.target.value)} /></td>
+                      <td><input className="input" style={{ width: 90, padding: 4 }} type="number" value={customRates.rental_suv_12h} onChange={(e) => setRate("rental_suv_12h", e.target.value)} /></td>
+                      <td><input className="input" style={{ width: 70, padding: 4 }} type="number" value={customRates.rental_suv_km} onChange={(e) => setRate("rental_suv_km", e.target.value)} /></td>
+                      <td><input className="input" style={{ width: 70, padding: 4 }} type="number" value={customRates.rental_suv_hr} onChange={(e) => setRate("rental_suv_hr", e.target.value)} /></td>
+                    </tr>
+                    <tr>
+                      <td><b>🚐 Innova Crysta</b></td>
+                      <td><input className="input" style={{ width: 90, padding: 4 }} type="number" value={customRates.rental_crysta_8h} onChange={(e) => setRate("rental_crysta_8h", e.target.value)} /></td>
+                      <td><input className="input" style={{ width: 90, padding: 4 }} type="number" value={customRates.rental_crysta_12h} onChange={(e) => setRate("rental_crysta_12h", e.target.value)} /></td>
+                      <td><input className="input" style={{ width: 70, padding: 4 }} type="number" value={customRates.rental_crysta_km} onChange={(e) => setRate("rental_crysta_km", e.target.value)} /></td>
+                      <td><input className="input" style={{ width: 70, padding: 4 }} type="number" value={customRates.rental_crysta_hr} onChange={(e) => setRate("rental_crysta_hr", e.target.value)} /></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <div style={{ fontSize: 12, fontWeight: 800, color: "var(--text-1)", marginBottom: 6 }}>
+                ✈️ 2. Airport Transfer Slabs (Fixed Transfers &amp; Extra KM)
+              </div>
+              <div style={{ overflowX: "auto", marginBottom: 14 }}>
+                <table className="etms-table" style={{ fontSize: 11 }}>
+                  <thead>
+                    <tr>
+                      <th>Vehicle Class</th>
+                      <th>≤ 15 KM (₹)</th>
+                      <th>15 - 25 KM (₹)</th>
+                      <th>25 - 50 KM (₹)</th>
+                      <th>50 KM+ (₹/KM)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td><b>🚗 Sedan</b> (Dzire, Etios)</td>
+                      <td><input className="input" style={{ width: 90, padding: 4 }} type="number" value={customRates.airport_sedan_15} onChange={(e) => setRate("airport_sedan_15", e.target.value)} /></td>
+                      <td><input className="input" style={{ width: 90, padding: 4 }} type="number" value={customRates.airport_sedan_25} onChange={(e) => setRate("airport_sedan_25", e.target.value)} /></td>
+                      <td><input className="input" style={{ width: 90, padding: 4 }} type="number" value={customRates.airport_sedan_50} onChange={(e) => setRate("airport_sedan_50", e.target.value)} /></td>
+                      <td><input className="input" style={{ width: 80, padding: 4 }} type="number" value={customRates.airport_sedan_km} onChange={(e) => setRate("airport_sedan_km", e.target.value)} /></td>
+                    </tr>
+                    <tr>
+                      <td><b>🚙 SUV</b> (Ertiga, Carens)</td>
+                      <td><input className="input" style={{ width: 90, padding: 4 }} type="number" value={customRates.airport_suv_15} onChange={(e) => setRate("airport_suv_15", e.target.value)} /></td>
+                      <td><input className="input" style={{ width: 90, padding: 4 }} type="number" value={customRates.airport_suv_25} onChange={(e) => setRate("airport_suv_25", e.target.value)} /></td>
+                      <td><input className="input" style={{ width: 90, padding: 4 }} type="number" value={customRates.airport_suv_50} onChange={(e) => setRate("airport_suv_50", e.target.value)} /></td>
+                      <td><input className="input" style={{ width: 80, padding: 4 }} type="number" value={customRates.airport_suv_km} onChange={(e) => setRate("airport_suv_km", e.target.value)} /></td>
+                    </tr>
+                    <tr>
+                      <td><b>🚐 Innova Crysta</b></td>
+                      <td><input className="input" style={{ width: 90, padding: 4 }} type="number" value={customRates.airport_crysta_15} onChange={(e) => setRate("airport_crysta_15", e.target.value)} /></td>
+                      <td><input className="input" style={{ width: 90, padding: 4 }} type="number" value={customRates.airport_crysta_25} onChange={(e) => setRate("airport_crysta_25", e.target.value)} /></td>
+                      <td><input className="input" style={{ width: 90, padding: 4 }} type="number" value={customRates.airport_crysta_50} onChange={(e) => setRate("airport_crysta_50", e.target.value)} /></td>
+                      <td><input className="input" style={{ width: 80, padding: 4 }} type="number" value={customRates.airport_crysta_km} onChange={(e) => setRate("airport_crysta_km", e.target.value)} /></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <div style={{ fontSize: 12, fontWeight: 800, color: "var(--text-1)", marginBottom: 6 }}>
+                🛣️ 3. Outstation Pricing (Per KM + Driver Allowances)
+              </div>
+              <div style={{ overflowX: "auto", marginBottom: 14 }}>
+                <table className="etms-table" style={{ fontSize: 11 }}>
+                  <thead>
+                    <tr>
+                      <th>Vehicle Class</th>
+                      <th>Per KM (₹)</th>
+                      <th>Min KM / Day</th>
+                      <th>Driver Bata (₹/Day)</th>
+                      <th>Night Charge (₹)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td><b>🚗 Sedan</b></td>
+                      <td><input className="input" style={{ width: 80, padding: 4 }} type="number" value={customRates.outstation_sedan_km} onChange={(e) => setRate("outstation_sedan_km", e.target.value)} /></td>
+                      <td><input className="input" style={{ width: 90, padding: 4 }} type="number" value={customRates.outstation_sedan_min} onChange={(e) => setRate("outstation_sedan_min", e.target.value)} /></td>
+                      <td><input className="input" style={{ width: 90, padding: 4 }} type="number" value={customRates.outstation_sedan_allow} onChange={(e) => setRate("outstation_sedan_allow", e.target.value)} /></td>
+                      <td><input className="input" style={{ width: 90, padding: 4 }} type="number" value={customRates.outstation_sedan_night} onChange={(e) => setRate("outstation_sedan_night", e.target.value)} /></td>
+                    </tr>
+                    <tr>
+                      <td><b>🚙 SUV</b></td>
+                      <td><input className="input" style={{ width: 80, padding: 4 }} type="number" value={customRates.outstation_suv_km} onChange={(e) => setRate("outstation_suv_km", e.target.value)} /></td>
+                      <td><input className="input" style={{ width: 90, padding: 4 }} type="number" value={customRates.outstation_suv_min} onChange={(e) => setRate("outstation_suv_min", e.target.value)} /></td>
+                      <td><input className="input" style={{ width: 90, padding: 4 }} type="number" value={customRates.outstation_suv_allow} onChange={(e) => setRate("outstation_suv_allow", e.target.value)} /></td>
+                      <td><input className="input" style={{ width: 90, padding: 4 }} type="number" value={customRates.outstation_suv_night} onChange={(e) => setRate("outstation_suv_night", e.target.value)} /></td>
+                    </tr>
+                    <tr>
+                      <td><b>🚐 Innova Crysta</b></td>
+                      <td><input className="input" style={{ width: 80, padding: 4 }} type="number" value={customRates.outstation_crysta_km} onChange={(e) => setRate("outstation_crysta_km", e.target.value)} /></td>
+                      <td><input className="input" style={{ width: 90, padding: 4 }} type="number" value={customRates.outstation_crysta_min} onChange={(e) => setRate("outstation_crysta_min", e.target.value)} /></td>
+                      <td><input className="input" style={{ width: 90, padding: 4 }} type="number" value={customRates.outstation_crysta_allow} onChange={(e) => setRate("outstation_crysta_allow", e.target.value)} /></td>
+                      <td><input className="input" style={{ width: 90, padding: 4 }} type="number" value={customRates.outstation_crysta_night} onChange={(e) => setRate("outstation_crysta_night", e.target.value)} /></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Save or Reset Buttons */}
+              <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+                <button
+                  type="button"
+                  className="btn ghost small"
+                  onClick={() => setCustomRates(DEFAULT_RATES)}
+                >
+                  🔄 Reset to Standard Values
+                </button>
+                <button
+                  type="button"
+                  className="btn small"
+                  style={{ background: "#059669", color: "#fff", fontWeight: 800 }}
+                  onClick={saveCustomRates}
+                  disabled={busy || !savedId}
+                >
+                  💾 Save Custom Rate Card
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* statutory & billing */}
       <div className="ob-label" style={{ marginTop: 16 }}>Statutory &amp; billing details</div>

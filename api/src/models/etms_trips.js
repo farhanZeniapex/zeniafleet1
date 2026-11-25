@@ -25,14 +25,15 @@ module.exports = (sequelize, DataTypes) => {
     seats_total: { type: DataTypes.INTEGER, allowNull: true },
     seats_filled: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
     is_night: { type: DataTypes.TINYINT, allowNull: false, defaultValue: 0 },
-    // planned | allocated | dispatched | arriving | on_trip | completed | billed | cancelled
-    status: { type: DataTypes.STRING(12), allowNull: false, defaultValue: "planned" },
+    // planned | allocated | dispatched | arriving | on_trip | breakdown_halted | rescue_dispatched | completed | billed | cancelled
+    status: { type: DataTypes.STRING(32), allowNull: false, defaultValue: "planned" },
     planned_start: { type: DataTypes.DATE, allowNull: true },
     actual_start: { type: DataTypes.DATE, allowNull: true },
     actual_end: { type: DataTypes.DATE, allowNull: true },
     distance_km: { type: DataTypes.DECIMAL(8, 2), allowNull: true },
+    planned_geometry: { type: DataTypes.TEXT("long"), allowNull: true },
     slip_code: { type: DataTypes.STRING(24), allowNull: true },
-    notes: { type: DataTypes.STRING(400), allowNull: true },
+    notes: { type: DataTypes.TEXT, allowNull: true },
     created_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
     updated_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
   }, {
@@ -44,10 +45,13 @@ module.exports = (sequelize, DataTypes) => {
     ],
   });
   M.associate = (models) => {
+    M.belongsTo(models.customers, { foreignKey: "customer_id", constraints: false });
+    M.belongsTo(models.etms_sites, { foreignKey: "site_id", constraints: false });
     M.belongsTo(models.etms_shifts, { foreignKey: "shift_id", constraints: false });
     M.belongsTo(models.drivers, { foreignKey: "driver_id", constraints: false });
     M.belongsTo(models.fleet_vehicles, { foreignKey: "vehicle_id", constraints: false });
     M.belongsTo(models.vendors, { foreignKey: "vendor_id", constraints: false });
+    M.belongsTo(models.etms_escorts, { foreignKey: "escort_id", constraints: false });
     M.hasMany(models.etms_trip_stops, { foreignKey: "trip_id", constraints: false });
   };
   return M;

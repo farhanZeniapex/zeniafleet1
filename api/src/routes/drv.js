@@ -98,13 +98,21 @@ router.post("/stops/:id/board", (req, res) => run(res, async () => {
 router.post("/stops/:id/no-show", (req, res) => run(res, async () => {
   await ownStop(req, req.params.id);
   const b = req.body || {};
-  return ops.noShowStop({ tenantId: req.tenantId, stopId: Number(req.params.id), reason: b.reason, actor: actor(req) });
+  return ops.noShowStop({
+    tenantId: req.tenantId,
+    stopId: Number(req.params.id),
+    lat: b.lat != null ? Number(b.lat) : null,
+    lng: b.lng != null ? Number(b.lng) : null,
+    reason: b.reason,
+    photo_url: b.photo_url || null,
+    actor: actor(req),
+  });
 }));
 
 router.post("/trips/:id/end", (req, res) => run(res, async () => {
   await ownTrip(req, req.params.id);
   const b = req.body || {};
-  const trip = await ops.endTrip({ tenantId: req.tenantId, tripId: Number(req.params.id), distance_km: b.distance_km, actor: actor(req) });
+  const trip = await ops.endTrip({ tenantId: req.tenantId, tripId: Number(req.params.id), distance_km: b.distance_km, reason: b.reason, pending_action: b.pending_action, actor: actor(req) });
   return { trip };
 }));
 

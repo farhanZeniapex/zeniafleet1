@@ -20,7 +20,7 @@ const TYPES = [
   { ext: "webp", mime: "image/webp", test: (b) => b.slice(0, 4).toString("latin1") === "RIFF" && b.slice(8, 12).toString("latin1") === "WEBP" },
 ];
 
-const MAX_BYTES = 512 * 1024; // a logo, not a photo shoot
+const MAX_BYTES = 5 * 1024 * 1024; // accept real photos; the UI normalizes them first
 
 /** Decode a data-URI (or bare base64) upload. Returns {buffer, type} or throws. */
 function decode(image) {

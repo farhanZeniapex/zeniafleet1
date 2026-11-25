@@ -6,6 +6,9 @@
  */
 require("./env");
 const bcrypt = require("bcryptjs");
+const fs = require("fs");
+const path = require("path");
+const { execFileSync } = require("child_process");
 const { sequelize, models } = require("./db");
 const billing = require("./services/billing");
 const { ensureAll } = require("./schema-sync");
@@ -13,17 +16,48 @@ const { ensureAll } = require("./schema-sync");
 const ADMIN_EMAIL = "admin@pulpitcabs.local";
 const ADMIN_PASSWORD = "FleetOps@2026";
 
+function backupBeforeDestructiveSeed() {
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const dir = process.env.SEED_BACKUP_DIR || path.join(__dirname, "..", "backups");
+  const file = path.join(dir, `pre-seed-${stamp}.sql`);
+  fs.mkdirSync(dir, { recursive: true });
+  const args = [
+    `--host=${process.env.DB_HOST || "127.0.0.1"}`,
+    `--port=${process.env.DB_PORT || "3307"}`,
+    `--user=${process.env.DB_USER || "fleetops"}`,
+    `--password=${process.env.DB_PASS || "fleetops_local"}`,
+    "--single-transaction", "--routines", "--triggers", process.env.DB_NAME || "pulpit_fleet_ops",
+  ];
+  let fd;
+  try {
+    fd = fs.openSync(file, "w");
+    execFileSync("mysqldump", args, { stdio: ["ignore", fd, "inherit"] });
+    console.log(`[seed] safety backup created: ${file}`);
+  } catch (e) {
+    try { if (fd != null) fs.closeSync(fd); } catch {}
+    try { fs.unlinkSync(file); } catch {}
+    throw new Error(`Safety backup failed; seed was NOT run. ${e.message}`);
+  } finally {
+    try { if (fd != null) fs.closeSync(fd); } catch {}
+  }
+}
+
 async function main() {
   // This script DELETES every operational row before re-inserting demo data.
   // On a server that is a data-loss event, so it refuses to run unless the
   // caller says so explicitly.
-  if (process.env.NODE_ENV === "production" && process.env.ALLOW_DESTRUCTIVE_SEED !== "yes") {
+  if (process.env.ALLOW_DESTRUCTIVE_SEED !== "yes") {
     console.error(
-      "[seed] REFUSED: this wipes all data and NODE_ENV=production.\n" +
-      "       If you really mean it: ALLOW_DESTRUCTIVE_SEED=yes npm run seed"
+      "[seed] REFUSED: this wipes all operational data.\n" +
+      "       A safety backup is required. If you really mean it: " +
+      "ALLOW_DESTRUCTIVE_SEED=yes npm run seed"
     );
     process.exit(1);
   }
+
+  // Never allow a destructive seed to run without a recoverable snapshot,
+  // including on local/dev machines where NODE_ENV is commonly unset.
+  backupBeforeDestructiveSeed();
 
   await sequelize.authenticate();
 

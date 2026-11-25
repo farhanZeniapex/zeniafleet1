@@ -454,9 +454,10 @@ router.post("/get_trip_fare", limited("fare", Number(process.env.WEBSITE_FARE_LI
     }
     let fare;
 
-    if (trip_type === 3) fare = await outstationFare(b);
-    else if (trip_type === 2) fare = await rentalFare(parseInt(b.package_type_in_hours, 10) || 8, b);
-    else if (trip_type === 1) fare = await localFare(b);
+    const fareInput = { ...b, tenant_id: funnelTenantId(req) };
+    if (trip_type === 3) fare = await outstationFare(fareInput);
+    else if (trip_type === 2) fare = await rentalFare(parseInt(b.package_type_in_hours, 10) || 8, fareInput);
+    else if (trip_type === 1) fare = await localFare(fareInput);
     else return bad(res, 400, "Invalid trip type");
 
     // Every quote creates a visitor row (same as production; the admin's
@@ -646,9 +647,10 @@ router.post("/quote_only", limited("quote_only", 600, 60 * 1000), async (req, re
     const b = req.body || {};
     const trip_type = Number(b.trip_type);
     let fare;
-    if (trip_type === 3) fare = await outstationFare(b);
-    else if (trip_type === 2) fare = await rentalFare(parseInt(b.package_type_in_hours, 10) || 8, b);
-    else if (trip_type === 1) fare = await localFare(b);
+    const fareInput = { ...b, tenant_id: funnelTenantId(req) };
+    if (trip_type === 3) fare = await outstationFare(fareInput);
+    else if (trip_type === 2) fare = await rentalFare(parseInt(b.package_type_in_hours, 10) || 8, fareInput);
+    else if (trip_type === 1) fare = await localFare(fareInput);
     else return bad(res, 400, "Invalid trip type");
 
     return ok(res, {
@@ -738,9 +740,9 @@ router.post("/visitors_trip_fare", async (req, res) => {
     };
     const tripType = Number(visitor.trip_type);
     const fare =
-      tripType === 3 ? await outstationFare(p)
-      : tripType === 2 ? await rentalFare(Math.round(visitor.KM) || 8, p)
-      : await localFare(p);
+      tripType === 3 ? await outstationFare({ ...p, tenant_id: funnelTenantId(req) })
+      : tripType === 2 ? await rentalFare(Math.round(visitor.KM) || 8, { ...p, tenant_id: funnelTenantId(req) })
+      : await localFare({ ...p, tenant_id: funnelTenantId(req) });
 
     // Returning to the quote re-prices it at today's rates, so the snapshot is
     // refreshed: the enquiry should show what they were last shown, not what

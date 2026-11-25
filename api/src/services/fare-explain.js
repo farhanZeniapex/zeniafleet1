@@ -76,6 +76,8 @@ function totalOf(comp, discount) {
 /** Rate-card candidates that could have priced this booking, likeliest first. */
 async function candidates(b) {
   const out = [];
+  const tenantId = b.tenant_id ?? b.tenantId ?? null;
+  const tenantWhere = (where = {}) => tenantId == null ? where : { ...where, tenant_id: tenantId };
   const km = Number(b.KM) || 0;
   const tripType = Number(b.trip_type);
   const rt = Number(b.is_round_trip) === 1;
@@ -83,7 +85,7 @@ async function candidates(b) {
 
   if (tripType === 3) {
     const rate = await models.website_outstation_trip_fare.findOne({
-      where: { vehicle_type_id: b.vehicle_id, status: 1 },
+      where: tenantWhere({ vehicle_type_id: b.vehicle_id, status: 1 }),
     });
     if (rate) {
       const per_km = Number(rate.per_km) || 0;
@@ -110,7 +112,7 @@ async function candidates(b) {
         driver_allowance: 0, gst_pct: Number(vt.gst) || 0,
         subtotal: round2(km * per_km + base_fare),
       });
-      const flat = await routeOverridePrice(b, vt.name);
+      const flat = await routeOverridePrice(b, vt.name, tenantId);
       if (flat != null) {
         out.push({
           tier: "route_override", flat_price: flat, subtotal: round2(flat),
@@ -121,7 +123,7 @@ async function candidates(b) {
   } else if (tripType === 1) {
     const billable = Math.max(km, 10);
     const fare = await models.website_local_trip_fare.findOne({
-      where: { vehicle_type_id: b.vehicle_id, status: 1 },
+      where: tenantWhere({ vehicle_type_id: b.vehicle_id, status: 1 }),
       include: [{ model: models.website_local_trip_fare_ranges, required: false }],
     });
     if (fare) {
@@ -145,12 +147,13 @@ async function candidates(b) {
 }
 
 /** The negotiated price for this exact city pair, if there is one. */
-async function routeOverridePrice(b, vehicleName) {
+async function routeOverridePrice(b, vehicleName, tenantId = null) {
   const norm = (s) => String(s || "").split(",")[0].trim().toLowerCase();
   const from = norm(b.pickup_city || b.pickup_address);
   const to = norm(b.drop_city || b.drop_address);
   if (!from || !to || !vehicleName) return null;
-  const rows = await models.website_outstation_trip_fare_cities.findAll({ where: { status: 1 } });
+  const where = tenantId == null ? { status: 1 } : { status: 1, tenant_id: tenantId };
+  const rows = await models.website_outstation_trip_fare_cities.findAll({ where });
   const match = rows.find(
     (r) =>
       (norm(r.from_city) === from && norm(r.to_city) === to) ||

@@ -1,0 +1,2815 @@
+import React, { useState, useEffect, useRef, useMemo } from "react";
+import L from "leaflet";
+import "leaflet/dist/leaflet.css";
+import "leaflet.markercluster";
+import "leaflet.markercluster/dist/MarkerCluster.css";
+import "leaflet.markercluster/dist/MarkerCluster.Default.css";
+import { api } from "../../api.js";
+import { getSnappedRoadRoute, estimateDeadReckoningPosition } from "../etms/etmsRouting.js";
+import { useEtmsWebSocket } from "../etms/useEtmsWebSocket.js";
+
+// Map Tile Providers (100% Free & Zero Watermarks)
+const OSM_TILES = "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
+const SATELLITE_TILES = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
+
+// Vibrant NOC Palette for Distinct ETMS Corridors
+export const TV_ROUTE_PALETTE = [
+  { stroke: "#38bdf8", glow: "#0284c7", fill: "rgba(56, 189, 248, 0.12)", text: "#38bdf8", name: "Sky Cyan" },     // Corridor 1: Sky Cyan
+  { stroke: "#f97316", glow: "#ea580c", fill: "rgba(249, 115, 22, 0.12)", text: "#f97316", name: "Amber Orange" }, // Corridor 2: Amber Orange
+  { stroke: "#10b981", glow: "#059669", fill: "rgba(16, 185, 129, 0.12)", text: "#10b981", name: "Emerald" },      // Corridor 3: Emerald Green
+  { stroke: "#a855f7", glow: "#9333ea", fill: "rgba(168, 85, 247, 0.12)", text: "#a855f7", name: "Purple" },       // Corridor 4: Purple
+  { stroke: "#ec4899", glow: "#db2777", fill: "rgba(236, 72, 153, 0.12)", text: "#ec4899", name: "Pink" },         // Corridor 5: Pink
+  { stroke: "#eab308", glow: "#ca8a04", fill: "rgba(234, 179, 8, 0.12)", text: "#eab308", name: "Yellow" },        // Corridor 6: Gold Yellow
+];
+
+// ======================== Sleek Minimal SVG Icons (Zero Consumer Emojis) ========================
+const IconRadar = ({ size = 18, color = "currentColor" }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M19.07 4.93a10 10 0 0 0-14.14 0" />
+    <path d="M16.24 7.76a6 6 0 0 0-8.48 0" />
+    <path d="M13.41 10.59a2 2 0 0 0-2.82 0" />
+    <line x1="2" y1="12" x2="22" y2="12" />
+    <line x1="12" y1="2" x2="12" y2="22" />
+  </svg>
+);
+
+const IconClock = ({ size = 12, color = "currentColor" }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <circle cx="12" cy="12" r="10" />
+    <polyline points="12 6 12 12 16 14" />
+  </svg>
+);
+
+const IconMaximize = ({ size = 12, color = "currentColor" }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3" />
+  </svg>
+);
+
+const IconMinimize = ({ size = 12, color = "currentColor" }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M4 14h6m0 0v6m0-6L3 21m17-7h-6m0 0v6m0-6l7 7M10 4v6m0 0H4m6 0L3 3m10 7h6m-6 0V4m0 6l7-7" />
+  </svg>
+);
+
+const IconClose = ({ size = 12, color = "currentColor" }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <line x1="18" y1="6" x2="6" y2="18" />
+    <line x1="6" y1="6" x2="18" y2="18" />
+  </svg>
+);
+
+const IconCrosshair = ({ size = 12, color = "currentColor" }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <circle cx="12" cy="12" r="10" />
+    <line x1="22" y1="12" x2="18" y2="12" />
+    <line x1="6" y1="12" x2="2" y2="12" />
+    <line x1="12" y1="6" x2="12" y2="2" />
+    <line x1="12" y1="22" x2="12" y2="18" />
+  </svg>
+);
+
+const IconSearch = ({ size = 12, color = "currentColor" }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <circle cx="11" cy="11" r="8" />
+    <line x1="21" y1="21" x2="16.65" y2="16.65" />
+  </svg>
+);
+
+// Inline SVG strings for Leaflet Marker HTML
+const carSvgStr = (color) =>
+  `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9C2.1 11.2 2 11.6 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/></svg>`;
+
+const sosSvgStr =
+  `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>`;
+
+const overspeedSvgStr =
+  `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>`;
+
+const parkSvgStr = (color) =>
+  `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M9 17V7h4a3 3 0 0 1 0 6H9"/></svg>`;
+
+// Clean formatter for stop ETA timestamps
+const formatEtaDisplay = (val) => {
+  if (!val) return "";
+  if (typeof val === "string") {
+    if (val.includes("T") || val.includes("-") || val.includes(":")) {
+      try {
+        const d = new Date(val);
+        if (!isNaN(d.getTime())) {
+          return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: true });
+        }
+      } catch (_) {}
+    }
+    const cleanNum = parseInt(val.replace(/[^\d]/g, ""), 10);
+    if (!isNaN(cleanNum) && cleanNum > 0 && cleanNum < 300) {
+      return `~${cleanNum}m`;
+    }
+  }
+  const n = parseInt(val, 10);
+  if (!isNaN(n) && n > 0 && n < 300) {
+    return `~${n}m`;
+  }
+  return String(val);
+};
+
+export default function UnifiedFleetTvWall() {
+  const [etmsData, setEtmsData] = useState(null);
+  const [rentalLive, setRentalLive] = useState(null);
+  const [rentalOps, setRentalOps] = useState(null);
+  const [etmsAlerts, setEtmsAlerts] = useState([]);
+  const [openSos, setOpenSos] = useState([]);
+  const [rentalAlerts, setRentalAlerts] = useState([]);
+  const [corporateClients, setCorporateClients] = useState([]);
+  const [clientFilter, setClientFilter] = useState("all");
+  const [snappedRoutes, setSnappedRoutes] = useState({});
+  const routeCacheRef = useRef({});
+  const [activeFilter, setActiveFilter] = useState("all"); // "all" | "corporate" | "rental" | "alerts"
+  const [autoCycle, setAutoCycle] = useState(false);
+  const [cycleSecondsLeft, setCycleSecondsLeft] = useState(30);
+  const [selectedVehicleId, setSelectedVehicleId] = useState(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [clock, setClock] = useState(new Date());
+  const [lastSyncTime, setLastSyncTime] = useState(new Date());
+  const [activeRightTab, setActiveRightTab] = useState("all"); // "all" | "corporate" | "rental" | "alerts"
+  const [mapTheme, setMapTheme] = useState("dark_noc"); // "dark_noc" | "satellite" | "street"
+
+  // Commute Direction & Cluster Circle Visibility Controls
+  const [showCircles, setShowCircles] = useState(true);
+  const [dismissedAlarmIds, setDismissedAlarmIds] = useState(() => new Set());
+  const [tickerDismissed, setTickerDismissed] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState(false);
+  const lastBeepTsRef = useRef(0);
+  const playNocAlertBeep = () => {
+    if (!soundEnabled || typeof window === "undefined") return;
+    if (Date.now() - lastBeepTsRef.current < 10000) return;
+    lastBeepTsRef.current = Date.now();
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      const ctx = new Ctx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(880, ctx.currentTime);
+      gain.gain.setValueAtTime(0.08, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.35);
+    } catch (_) {}
+  };
+  const getAutoDirection = () => (new Date().getHours() < 14 ? "login" : "logout");
+  const [directionFilter, setDirectionFilter] = useState("auto"); // "auto" | "login" | "logout"
+  const effectiveDirection = directionFilter === "auto" ? getAutoDirection() : directionFilter;
+  const prevPayloadHashRef = useRef("");
+
+  const mapContainerRef = useRef(null);
+  const mapInstanceRef = useRef(null);
+  const layerGroupRef = useRef(null);
+  const stopClusterRef = useRef(null);
+  const tileLayerRef = useRef(null);
+  const hasFittedRef = useRef(false);
+  const userInteractedRef = useRef(false);
+
+  // Live clock
+  useEffect(() => {
+    const t = setInterval(() => setClock(new Date()), 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  // Fullscreen state listener
+  useEffect(() => {
+    const onFsChange = () => setIsFullscreen(!!document.fullscreenElement);
+    document.addEventListener("fullscreenchange", onFsChange);
+    return () => document.removeEventListener("fullscreenchange", onFsChange);
+  }, []);
+
+  const toggleFullscreen = () => {
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen().catch(() => {});
+    } else {
+      document.exitFullscreen().catch(() => {});
+    }
+  };
+
+  // Master fetch function with anti-flicker deep memoization
+  const fetchAllFleetData = async () => {
+    try {
+      const [etmsRes, rentalLiveRes, rentalOpsRes, etmsAlertsRes, sosRes, rentalAlertsRes, clientsRes, sitesRes] =
+        await Promise.allSettled([
+          api("/etms/tower/live"),
+          api("/rental/gps/live"),
+          api("/rental/ops-board"),
+          api("/etms/tower/alerts?unacked=1"),
+          api("/etms/sos?status=raised"),
+          api("/rental/alerts?open=1"),
+          api("/corporate/clients"),
+          api("/etms/sites"),
+        ]);
+
+      // Anti-flicker: Compare signature to avoid re-rendering map when data has not moved
+      const payloadSig = JSON.stringify({
+        e: (etmsRes.value?.corridors || []).map((c) => ({
+          id: c.id,
+          lat: c.live_telemetry?.lat,
+          lng: c.live_telemetry?.lng,
+          speed: c.live_telemetry?.speed_kmh,
+          stops: c.stops?.map((s) => s.status),
+        })),
+        r: (rentalLiveRes.value?.vehicles || []).map((v) => ({ id: v.vehicle_id, lat: v.lat, lng: v.lng })),
+        sos: sosRes.value?.sos?.length || 0,
+      });
+
+      if (prevPayloadHashRef.current === payloadSig && prevPayloadHashRef.current !== "") {
+        setLastSyncTime(new Date());
+        return;
+      }
+      prevPayloadHashRef.current = payloadSig;
+
+      if (etmsRes.status === "fulfilled") setEtmsData(etmsRes.value);
+      if (rentalLiveRes.status === "fulfilled") setRentalLive(rentalLiveRes.value);
+      if (rentalOpsRes.status === "fulfilled") setRentalOps(rentalOpsRes.value);
+      if (etmsAlertsRes.status === "fulfilled") setEtmsAlerts(etmsAlertsRes.value?.alerts || []);
+      if (sosRes.status === "fulfilled") setOpenSos(sosRes.value?.sos || []);
+      if (rentalAlertsRes.status === "fulfilled") setRentalAlerts(rentalAlertsRes.value?.alerts || []);
+      if (clientsRes.status === "fulfilled") setCorporateClients(clientsRes.value?.clients || []);
+      if (sitesRes.status === "fulfilled" && sitesRes.value?.sites?.length) {
+        setEtmsData((prev) => ({ ...(prev || {}), sites: sitesRes.value.sites }));
+      }
+
+      setLastSyncTime(new Date());
+    } catch (_) {}
+  };
+
+  const { wsConnected } = useEtmsWebSocket({
+    enabled: true,
+    onTelemetry: (msg) => {
+      setEtmsData((prev) => {
+        if (!prev?.corridors?.length) return prev;
+        let updated = false;
+        const nextCorridors = prev.corridors.map((c) => {
+          if (Number(c.trip_id) !== Number(msg.trip_id)) return c;
+          updated = true;
+          return {
+            ...c,
+            status: msg.speed_kmh > 0 ? "in_transit" : "halted",
+            live_telemetry: {
+              ...(c.live_telemetry || {}),
+              lat: msg.lat,
+              lng: msg.lng,
+              speed_kmh: msg.speed_kmh,
+              heading: msg.heading,
+              is_halted: msg.speed_kmh === 0,
+              last_ping: msg.recorded_at,
+            },
+          };
+        });
+        return updated ? { ...prev, corridors: nextCorridors } : prev;
+      });
+      setLastSyncTime(new Date());
+    },
+    onEvent: () => {
+      fetchAllFleetData();
+    },
+  });
+
+  // Fallback polling: 60s when WebSocket is connected, 15s when disconnected
+  useEffect(() => {
+    fetchAllFleetData();
+    const interval = setInterval(fetchAllFleetData, wsConnected ? 60000 : 15000);
+    return () => clearInterval(interval);
+  }, [wsConnected]);
+
+  // Auto-cycle (30s) timer
+  useEffect(() => {
+    if (!autoCycle) return;
+    const t = setInterval(() => {
+      setCycleSecondsLeft((prev) => {
+        if (prev <= 1) {
+          setActiveFilter((cur) => {
+            if (cur === "all") return "corporate";
+            if (cur === "corporate") return "rental";
+            if (cur === "rental") return "alerts";
+            return "all";
+          });
+          return 30;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(t);
+  }, [autoCycle]);
+
+  // Sync right tab when filter changes
+  useEffect(() => {
+    setActiveRightTab(activeFilter);
+  }, [activeFilter]);
+
+  // All Corporate Company Sites
+  const allCompanySites = useMemo(() => {
+    const fromApi = etmsData?.sites || [];
+    if (fromApi.length > 0) return fromApi;
+    const defaultSite = etmsData?.default_hub || etmsData?.corridors?.[0]?.etms_site || null;
+    return defaultSite ? [defaultSite] : [];
+  }, [etmsData]);
+
+  // Parse Corporate Fleet (filter by selected client if any)
+  const corporateCorridors = etmsData?.corridors || [];
+  const filteredCorporateCorridors = useMemo(() => {
+    if (clientFilter === "all") return corporateCorridors;
+    return corporateCorridors.filter((c) => String(c.customer_id) === String(clientFilter));
+  }, [corporateCorridors, clientFilter]);
+
+  const corporateVehicles = useMemo(() => {
+    return filteredCorporateCorridors.map((c, idx) => {
+      const live = c.live_telemetry || {};
+      const veh = c.vehicle || {};
+      const speed = live.speed_kmh != null ? Math.round(Number(live.speed_kmh)) : 0;
+      const isOverspeed = speed > 80;
+      const isSos = openSos.some((s) => s.trip_id === c.trip_id);
+      const palette = TV_ROUTE_PALETTE[idx % TV_ROUTE_PALETTE.length];
+      const rawDir = (c.direction && c.direction !== "all") ? c.direction.toLowerCase() : "logout";
+      const tripDir = effectiveDirection;
+      const shouldReverse = tripDir !== rawDir;
+      const sortedRawStops = [...(c.stops || [])].sort((a, b) => (Number(a.seq) || 0) - (Number(b.seq) || 0));
+      const orientedStops = (shouldReverse ? [...sortedRawStops].reverse() : sortedRawStops).map((s, sIdx) => ({
+        ...s,
+        seq: sIdx + 1,
+      }));
+      const orientedSnapped = Array.isArray(c.snapped_polyline) && c.snapped_polyline.length > 2
+        ? (shouldReverse ? [...c.snapped_polyline].reverse() : c.snapped_polyline)
+        : null;
+
+      return {
+        id: `corp-${c.trip_id}`,
+        stream: "corporate",
+        trip_id: c.trip_id,
+        trip_code: c.trip_code,
+        direction: tripDir,
+        distance_km: c.distance_km || c.ghost_km_shield?.planned_km || 21.5,
+        duration_mins: c.duration_mins || 60,
+        name: c.name || `Trip #${c.trip_id} Corridor`,
+        reg_no: veh.registration_number || "ETMS Cab",
+        model: veh.model || "Fleet Cab",
+        driver_name: c.driver?.name || "Chauffeur",
+        driver_phone: c.driver?.phone || "",
+        passengers_count: orientedStops.length || 4,
+        seats_total: veh.seats_total || 6,
+        stops: orientedStops,
+        polyline: shouldReverse ? [...(c.polyline || [])].reverse() : (c.polyline || []),
+        snapped_polyline: orientedSnapped,
+        site_id: c.site_id,
+        site: c.etms_site || c.site || null,
+        hub_lat: c.hub_lat,
+        hub_lng: c.hub_lng,
+        lat: Number(live.lat || 23.0338),
+        lng: Number(live.lng || 72.5126),
+        speed_kmh: speed,
+        is_halted: !!live.is_halted || speed === 0,
+        halt_duration_s: live.halt_duration_s || 0,
+        is_overspeed: isOverspeed,
+        is_sos: isSos,
+        status: isSos ? "sos" : isOverspeed ? "overspeed" : live.is_halted ? "halted" : "in_transit",
+        status_label: isSos ? "SOS" : isOverspeed ? "OVERSPEED" : live.is_halted ? "HALTED" : "IN TRANSIT",
+        badge_color: isSos ? "#ef4444" : isOverspeed ? "#f59e0b" : palette.stroke,
+        palette,
+        raw_corridor: c,
+      };
+    });
+  }, [filteredCorporateCorridors, openSos, effectiveDirection]);
+
+  useEffect(() => {
+    const hasDrift = corporateVehicles.some((v) => v.raw_corridor?.eta_drift_alert);
+    if (openSos.length > 0 || hasDrift) {
+      playNocAlertBeep();
+    }
+  }, [openSos.length, corporateVehicles, soundEnabled]);
+
+  // Pre-fetch snapped road geometries for active corridors
+  useEffect(() => {
+    let isMounted = true;
+    const loadRoutes = async () => {
+      const siteObj = etmsData?.default_hub || etmsData?.corridors?.[0]?.etms_site || null;
+      const hubLat = Number(siteObj?.lat) || 23.1864;
+      const hubLng = Number(siteObj?.lng) || 72.6178;
+      let hasNew = false;
+
+      for (const c of corporateVehicles) {
+        if (!c.trip_id) continue;
+        const cacheKey = `${c.trip_id}-${c.direction}`;
+        if (routeCacheRef.current[cacheKey] && routeCacheRef.current[cacheKey].length > 2) {
+          continue;
+        }
+
+        // Prefer backend pre-computed OSRM geometry (eliminates client-side OSRM rate limits)
+        if (Array.isArray(c.snapped_polyline) && c.snapped_polyline.length > 2) {
+          routeCacheRef.current[cacheKey] = c.snapped_polyline;
+          hasNew = true;
+          continue;
+        }
+
+        const sortedStops = [...(c.stops || [])].sort(
+          (a, b) => (Number(a.seq) || 0) - (Number(b.seq) || 0)
+        );
+        const stopCoords = sortedStops
+          .filter((s) => s.lat && s.lng)
+          .map((s) => [Number(s.lat), Number(s.lng)]);
+
+        const cSite = c.site || allCompanySites.find((s) => s.id === c.site_id) || etmsData?.default_hub || allCompanySites[0] || null;
+        const cHubLat = Number(cSite?.lat) || hubLat;
+        const cHubLng = Number(cSite?.lng) || hubLng;
+
+        if (stopCoords.length > 0) {
+          // Flow direction:
+          // Logout (Drop): Hub -> Stop 1 -> Stop 2 -> ... -> Stop N
+          // Login (Pickup): Stop 1 -> Stop 2 -> ... -> Stop N -> Hub
+          const waypoints = (c.direction || "logout") === "logout"
+            ? [[cHubLat, cHubLng], ...stopCoords]
+            : [...stopCoords, [cHubLat, cHubLng]];
+
+          const snapped = await getSnappedRoadRoute(waypoints);
+          if (snapped && snapped.length > 2) {
+            routeCacheRef.current[cacheKey] = snapped;
+            routeCacheRef.current[c.trip_id] = snapped;
+            hasNew = true;
+          }
+        }
+      }
+
+      if (isMounted && hasNew) {
+        setSnappedRoutes({ ...routeCacheRef.current });
+      }
+    };
+
+    loadRoutes();
+    return () => {
+      isMounted = false;
+    };
+  }, [corporateVehicles, allCompanySites, etmsData, effectiveDirection]);
+
+  // Parse Rental Fleet
+  const rentalVehiclesRaw = rentalLive?.vehicles || [];
+  const rentalVehicles = useMemo(() => {
+    return rentalVehiclesRaw.map((v) => {
+      const speed = v.speed_kmph != null ? Math.round(Number(v.speed_kmph)) : 0;
+      const isOverspeed = speed > 80;
+      const isOnRent = !!v.booking_id || v.rental_status === "on_rent";
+      const isAvailable = !isOnRent && v.online;
+
+      return {
+        id: `rental-${v.vehicle_id}`,
+        stream: "rental",
+        vehicle_id: v.vehicle_id,
+        reg_no: v.registration_number || `Car #${v.vehicle_id}`,
+        model: v.brand_model || "Rental Car",
+        booking_no: v.booking_no || (v.booking_id ? `BK-${v.booking_id}` : null),
+        booking_id: v.booking_id,
+        lat: Number(v.lat || 23.0225),
+        lng: Number(v.lng || 72.5714),
+        speed_kmh: speed,
+        is_halted: speed === 0,
+        online: !!v.online,
+        rental_status: v.rental_status || "available",
+        is_on_rent: isOnRent,
+        is_idle: isAvailable,
+        is_overspeed: isOverspeed,
+        status: isOverspeed ? "overspeed" : isOnRent ? "on_rent" : "idle",
+        status_label: isOverspeed ? "OVERSPEED" : isOnRent ? "ON-RENT" : "STANDBY",
+        badge_color: isOverspeed ? "#ef4444" : isOnRent ? "#f97316" : "#10b981",
+        home_location: v.home_location || "Central Yard",
+      };
+    });
+  }, [rentalVehiclesRaw]);
+
+  // All Tracked Vehicles Unified List
+  const allVehicles = useMemo(() => {
+    return [...corporateVehicles, ...rentalVehicles];
+  }, [corporateVehicles, rentalVehicles]);
+
+  // Selected Active Vehicle / Corridor for Smart Cockpit
+  const selectedVehicle = useMemo(() => {
+    if (!selectedVehicleId) return null;
+    return allVehicles.find((v) => v.id === selectedVehicleId) || null;
+  }, [allVehicles, selectedVehicleId]);
+
+  // Active Filtered Vehicles
+  const filteredVehicles = useMemo(() => {
+    let list = allVehicles;
+    if (activeFilter === "corporate") {
+      list = corporateVehicles;
+    } else if (activeFilter === "rental") {
+      list = rentalVehicles;
+    } else if (activeFilter === "alerts") {
+      list = allVehicles.filter(
+        (v) => v.is_overspeed || v.is_sos || (v.is_halted && v.halt_duration_s > 300)
+      );
+    }
+
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase();
+      list = list.filter(
+        (v) =>
+          v.reg_no.toLowerCase().includes(q) ||
+          v.model?.toLowerCase().includes(q) ||
+          v.driver_name?.toLowerCase().includes(q) ||
+          v.booking_no?.toLowerCase().includes(q)
+      );
+    }
+    return list;
+  }, [allVehicles, corporateVehicles, rentalVehicles, activeFilter, searchQuery]);
+
+  // Critical Alerts List (includes SOS, ETA Drift >12m, Overspeed, Halt, ETMS & Rental Alerts)
+  const criticalAlertsList = useMemo(() => {
+    const list = [];
+    openSos.forEach((s) => {
+      list.push({
+        id: `sos-${s.id}`,
+        rawId: s.id,
+        kind: "sos",
+        title: "SOS Panic Alert",
+        desc: s.note || `Emergency signal triggered onboard`,
+        time: s.created_at,
+        severity: "critical",
+      });
+    });
+    allVehicles.forEach((v) => {
+      if (v.stream === "corporate" && v.raw_corridor?.eta_drift_alert) {
+        list.push({
+          id: `drift-${v.id}`,
+          kind: "eta_drift",
+          title: `ETA Drift: ${v.reg_no} (+${v.raw_corridor.eta_drift_mins}m)`,
+          desc: `${v.driver_name} · Running >12m behind shift schedule`,
+          time: new Date().toISOString(),
+          severity: "critical",
+          vehicle: v,
+        });
+      }
+      if (v.is_overspeed) {
+        list.push({
+          id: `speed-${v.id}`,
+          kind: "overspeed",
+          title: `Overspeed: ${v.reg_no} (${v.speed_kmh} km/h)`,
+          desc: `Vehicle exceeded 80 km/h limit (${v.stream === "corporate" ? v.driver_name : "Self-Drive"})`,
+          time: new Date().toISOString(),
+          severity: "high",
+          vehicle: v,
+        });
+      }
+      if (v.stream === "corporate" && v.is_halted && v.halt_duration_s > 300) {
+        list.push({
+          id: `halt-${v.id}`,
+          kind: "halt",
+          title: `Stationary: ${v.reg_no} (${Math.round(v.halt_duration_s / 60)}m)`,
+          desc: `Mid-route stop without boarding event`,
+          time: new Date().toISOString(),
+          severity: "medium",
+          vehicle: v,
+        });
+      }
+    });
+    etmsAlerts.slice(0, 8).forEach((a) => {
+      list.push({
+        id: `etms-${a.id}`,
+        rawId: a.id,
+        kind: "etms",
+        title: a.title || a.kind || "Transport Alert",
+        desc: a.message || a.detail || "Operational telemetry deviation",
+        time: a.created_at || a.at,
+        severity: a.severity === "critical" ? "critical" : "medium",
+      });
+    });
+    rentalAlerts.slice(0, 5).forEach((a) => {
+      list.push({
+        id: `rent-${a.id}`,
+        rawId: a.id,
+        kind: "rental",
+        title: `Rental: ${a.kind}`,
+        desc: a.detail || "Rental vehicle telemetry notification",
+        time: a.created_at,
+        severity: "medium",
+      });
+    });
+    return list.filter((a) => !dismissedAlarmIds.has(a.id));
+  }, [openSos, allVehicles, etmsAlerts, rentalAlerts, dismissedAlarmIds]);
+
+  const handleDismissAlarm = async (alarm) => {
+    setDismissedAlarmIds((prev) => {
+      const next = new Set(prev);
+      next.add(alarm.id);
+      return next;
+    });
+    if (alarm.kind === "etms" && alarm.rawId) {
+      api(`/etms/tower/alerts/${alarm.rawId}/ack`, { method: "POST" }).catch(() => {});
+    } else if (alarm.kind === "sos" && alarm.rawId) {
+      api(`/etms/sos/${alarm.rawId}/ack`, { method: "POST" }).catch(() => {});
+    }
+  };
+
+  const handleDismissAllAlarms = () => {
+    setDismissedAlarmIds((prev) => {
+      const next = new Set(prev);
+      criticalAlertsList.forEach((a) => next.add(a.id));
+      return next;
+    });
+    api("/etms/tower/alerts/ack-all", { method: "POST" }).catch(() => {});
+  };
+
+  // Executive KPI Counters
+  const kpiTotalTracked = allVehicles.length;
+  const kpiCorporateTrips = corporateVehicles.length;
+  const kpiCorporateStaff = corporateVehicles.reduce((acc, v) => acc + (v.passengers_count || 0), 0);
+  const kpiOnRent = rentalVehicles.filter((v) => v.is_on_rent).length;
+  const kpiIdleYard = rentalVehicles.filter((v) => v.is_idle).length;
+  const kpiCriticalAlerts = criticalAlertsList.length;
+
+  // Initialize Leaflet Map
+  useEffect(() => {
+    if (!mapContainerRef.current || mapInstanceRef.current) return;
+
+    const map = L.map(mapContainerRef.current, {
+      center: [23.14, 72.58],
+      zoom: 12,
+      minZoom: 9,
+      maxZoom: 19,
+      zoomControl: false,
+      attributionControl: false,
+      preferCanvas: true,
+      renderer: L.canvas({ padding: 0.5 }),
+    });
+
+    const layerGroup = L.layerGroup().addTo(map);
+    const stopCluster = L.markerClusterGroup({
+      chunkedLoading: true,
+      disableClusteringAtZoom: 15,
+      maxClusterRadius: 45,
+      spiderfyOnMaxZoom: true,
+      showCoverageOnHover: false,
+    }).addTo(map);
+    mapInstanceRef.current = map;
+    layerGroupRef.current = layerGroup;
+    stopClusterRef.current = stopCluster;
+
+    // Detect user manual pan & zoom so background polls never snap map back
+    map.on("dragstart zoomstart", () => {
+      userInteractedRef.current = true;
+    });
+
+    setTimeout(() => {
+      try {
+        map.invalidateSize();
+      } catch (_) {}
+    }, 200);
+
+    return () => {
+      map.remove();
+      mapInstanceRef.current = null;
+      layerGroupRef.current = null;
+      stopClusterRef.current = null;
+      tileLayerRef.current = null;
+    };
+  }, []);
+
+  // Synchronize Tile Layer based on mapTheme
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map) return;
+
+    if (tileLayerRef.current) {
+      try {
+        map.removeLayer(tileLayerRef.current);
+      } catch (_) {}
+      tileLayerRef.current = null;
+    }
+
+    let url = OSM_TILES;
+    let subdomains = ["a", "b", "c"];
+    let className = "zf-noc-osm-tiles";
+    let maxZoom = 19;
+
+    if (mapTheme === "satellite") {
+      url = SATELLITE_TILES;
+      subdomains = [];
+      className = "zf-tv-satellite-tiles";
+      maxZoom = 19;
+    } else if (mapTheme === "street") {
+      url = OSM_TILES;
+      subdomains = ["a", "b", "c"];
+      className = "zf-tv-street-tiles";
+      maxZoom = 19;
+    }
+
+    const tl = L.tileLayer(url, {
+      maxZoom,
+      subdomains,
+      className,
+    }).addTo(map);
+
+    tileLayerRef.current = tl;
+  }, [mapTheme]);
+
+  // Render Map Markers, Corridors & Bounds
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    const layerGroup = layerGroupRef.current;
+    if (!map || !layerGroup) return;
+
+    layerGroup.clearLayers();
+    if (stopClusterRef.current) stopClusterRef.current.clearLayers();
+    const bounds = [];
+
+    // 1. Dynamic Office Campus Hub Markers (Plot ALL corporate company campuses!)
+    const displayedSites = clientFilter === "all"
+      ? (allCompanySites.length > 0 ? allCompanySites : (etmsData?.default_hub ? [etmsData.default_hub] : []))
+      : allCompanySites.filter((s) => String(s.customer_id) === String(clientFilter));
+
+    displayedSites.forEach((siteObj) => {
+      const hubLat = Number(siteObj.lat);
+      const hubLng = Number(siteObj.lng);
+      if (!hubLat || !hubLng) return;
+      bounds.push([hubLat, hubLng]);
+
+      const isFocused = clientFilter !== "all" && String(siteObj.customer_id) === String(clientFilter);
+      const hubRadius = Number(siteObj.geofence_radius_m) || 200;
+      const hubName = siteObj.name || "Corporate Campus";
+      const hubAddr = siteObj.city || siteObj.address || "Corporate Campus";
+      const campusColor = isFocused ? "#38bdf8" : "#22c55e";
+
+      const hubIcon = L.divIcon({
+        className: "zf-tv-hub-marker",
+        html: `
+          <div style="display:flex; flex-direction:column; align-items:center; cursor:pointer;">
+            <div style="
+              width: 36px; height: 36px; border-radius: 50%;
+              background: #090d16; border: 2px solid ${campusColor};
+              box-shadow: 0 0 16px ${campusColor}99;
+              display: flex; align-items: center; justify-content: center;
+              transition: all 0.2s ease;
+            ">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="${campusColor}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2" ry="2"/><path d="M9 22v-4h6v4"/><path d="M8 6h.01M16 6h.01M8 10h.01M16 10h.01M8 14h.01M16 14h.01"/></svg>
+            </div>
+            <div style="
+              background: rgba(9, 13, 22, 0.95); color: ${campusColor}; font-size: 9.5px; font-weight: 800;
+              padding: 2px 7px; border-radius: 4px; border: 1px solid ${campusColor}; margin-top: 3px;
+              white-space: nowrap; box-shadow: 0 4px 10px rgba(0,0,0,0.6); letter-spacing: 0.04em;
+            ">
+              ${hubName.toUpperCase()}
+            </div>
+          </div>
+        `,
+        iconSize: [160, 54],
+        iconAnchor: [80, 18],
+      });
+
+      const hubMarker = L.marker([hubLat, hubLng], { icon: hubIcon, zIndexOffset: 700 })
+        .bindTooltip(`<strong>${hubName}</strong><br/>${hubAddr} (${hubRadius}m Geofence Gate)<br/><span style="color:${campusColor};font-weight:700;">Click to focus campus</span>`, { direction: "top" })
+        .addTo(layerGroup);
+
+      hubMarker.on("click", () => {
+        if (siteObj.customer_id) {
+          setClientFilter(String(siteObj.customer_id));
+        }
+      });
+
+      // Geofence circle around Campus Hub
+      if (showCircles) {
+        L.circle([hubLat, hubLng], {
+          radius: hubRadius,
+          color: campusColor,
+          fillColor: campusColor,
+          fillOpacity: 0.08,
+          weight: 1.5,
+          dashArray: "4, 4",
+        }).addTo(layerGroup);
+      }
+    });
+
+    // 2. Render Corporate Corridors & Stops with Dynamic Colors & Flow Animation
+    if (activeFilter === "all" || activeFilter === "corporate") {
+      corporateVehicles.forEach((c, cIdx) => {
+        const sortedStops = [...(c.stops || [])].sort(
+          (a, b) => (Number(a.seq) || 0) - (Number(b.seq) || 0)
+        );
+        const stopCoords = sortedStops
+          .filter((s) => s.lat && s.lng)
+          .map((s) => [Number(s.lat), Number(s.lng)]);
+        const cSite = c.site || allCompanySites.find((s) => s.id === c.site_id) || etmsData?.default_hub || allCompanySites[0] || null;
+        const cHubLat = Number(cSite?.lat) || 23.185768;
+        const cHubLng = Number(cSite?.lng) || 72.618352;
+        const isLogout = (c.direction || "logout") === "logout";
+        const fallbackCoords = stopCoords.length > 0
+          ? (isLogout ? [[cHubLat, cHubLng], ...stopCoords] : [...stopCoords, [cHubLat, cHubLng]])
+          : [];
+        const routeCoords =
+          snappedRoutes[`${c.trip_id}-${c.direction}`] ||
+          routeCacheRef.current[`${c.trip_id}-${c.direction}`] ||
+          snappedRoutes[c.trip_id] ||
+          routeCacheRef.current[c.trip_id] ||
+          (fallbackCoords.length > 1 ? fallbackCoords : []);
+
+        if (routeCoords.length < 2) return;
+
+        const palette = c.palette || TV_ROUTE_PALETTE[cIdx % TV_ROUTE_PALETTE.length];
+        const isSelected = selectedVehicleId === c.id;
+        const hasSelection = !!selectedVehicleId;
+        const isDimmed = hasSelection && !isSelected;
+
+        const mainColor = isDimmed ? "#334155" : c.eta_drift_alert ? "#ef4444" : palette.stroke;
+        const glowColor = c.eta_drift_alert ? "#dc2626" : palette.glow;
+
+        // A. Glowing Neon Underlay on Selection
+        if (isSelected) {
+          L.polyline(routeCoords, {
+            color: glowColor,
+            weight: 14,
+            opacity: 0.5,
+            lineCap: "round",
+            lineJoin: "round",
+            interactive: false,
+          }).addTo(layerGroup);
+        }
+
+        // B. Base Polyline (Solid route road)
+        const baseLine = L.polyline(routeCoords, {
+          color: mainColor,
+          weight: isSelected ? 6 : isDimmed ? 2 : 4,
+          opacity: isSelected ? 0.95 : isDimmed ? 0.2 : 0.75,
+          lineCap: "round",
+          lineJoin: "round",
+          interactive: true,
+        }).addTo(layerGroup);
+
+        baseLine.on("click", (e) => {
+          L.DomEvent.stopPropagation(e);
+          handleFocusVehicle(c);
+        });
+
+        // C. Flowing Water Animation Line (SVG renderer required for CSS stroke-dashoffset flow)
+        if (!isDimmed) {
+          const svgRenderer = map._zfSvgRenderer || (map._zfSvgRenderer = L.svg({ padding: 0.5 }).addTo(map));
+          const flowLine = L.polyline(routeCoords, {
+            renderer: svgRenderer,
+            color: "#ffffff",
+            weight: isSelected ? 3 : 2,
+            opacity: isSelected ? 0.95 : 0.7,
+            dashArray: "8, 14",
+            className: isSelected ? "zf-tv-flow-line-fast" : "zf-tv-flow-line",
+            interactive: true,
+          }).addTo(layerGroup);
+
+          flowLine.on("click", (e) => {
+            L.DomEvent.stopPropagation(e);
+            handleFocusVehicle(c);
+          });
+        }
+
+        // D. Directional Flow Chevrons (Water flow direction indicator)
+        if (!isDimmed && routeCoords.length >= 2) {
+          const totalPts = routeCoords.length;
+          const arrowCount = Math.min(4, Math.max(2, Math.floor(totalPts / 3)));
+          const step = Math.max(1, Math.floor(totalPts / (arrowCount + 1)));
+
+          for (let aIdx = 1; aIdx <= arrowCount; aIdx++) {
+            const pIdx = aIdx * step;
+            const p1 = routeCoords[pIdx - 1];
+            const p2 = routeCoords[pIdx];
+            if (!p1 || !p2) continue;
+            const midLat = (p1[0] + p2[0]) / 2;
+            const midLng = (p1[1] + p2[1]) / 2;
+            const dLat = p2[0] - p1[0];
+            const dLng = p2[1] - p1[1];
+            const deg = (Math.atan2(dLat, dLng) * 180) / Math.PI;
+            const cssAngle = -deg;
+
+            const arrowIcon = L.divIcon({
+              className: "zf-tv-flow-arrow",
+              html: `
+                <div style="
+                  transform: rotate(${cssAngle.toFixed(1)}deg);
+                  color: ${isSelected ? "#ffffff" : palette.stroke};
+                  font-size: ${isSelected ? "14px" : "11px"};
+                  line-height: 1;
+                  display: flex;
+                  align-items: center;
+                  justify-content: center;
+                  text-shadow: 0 0 6px ${palette.stroke};
+                  opacity: ${isSelected ? 1.0 : 0.85};
+                  pointer-events: none;
+                ">
+                  ➤
+                </div>
+              `,
+              iconSize: [16, 16],
+              iconAnchor: [8, 8],
+            });
+
+            L.marker([midLat, midLng], {
+              icon: arrowIcon,
+              interactive: false,
+              zIndexOffset: isSelected ? 1300 : 700,
+            }).addTo(layerGroup);
+          }
+        }
+
+        // E. Road-Shaped Corridor Ribbon (Replaces giant overlapping circles!)
+        if ((isSelected || showCircles) && !isDimmed && routeCoords.length >= 2) {
+          L.polyline(routeCoords, {
+            color: mainColor,
+            weight: isSelected ? 26 : 16,
+            opacity: isSelected ? 0.16 : 0.08,
+            lineCap: "round",
+            lineJoin: "round",
+            interactive: false,
+          }).addTo(layerGroup);
+        }
+
+        // F. Stop Pins + 300m Micro Geofence Rings (with zIndexOffset: 1600 so NEVER occluded)
+        c.stops.forEach((s) => {
+          if (!s.lat || !s.lng) return;
+          const sLat = Number(s.lat);
+          const sLng = Number(s.lng);
+          bounds.push([sLat, sLng]);
+
+          if (showCircles && isSelected && s.status !== "boarded" && s.status !== "dropped") {
+            L.circle([sLat, sLng], {
+              radius: 300,
+              color: mainColor,
+              fillColor: mainColor,
+              fillOpacity: 0.08,
+              weight: 1.2,
+              dashArray: "3, 5",
+              interactive: false,
+            }).addTo(layerGroup);
+          }
+
+          const isBoarded = s.status === "boarded";
+          const isNoShow = s.status === "no_show";
+          const isMid = s.boarding_status === "dropped" || String(s.status).includes("drop");
+          const stopColor = isNoShow ? "#ef4444" : isMid ? "#f59e0b" : isBoarded ? "#10b981" : palette.stroke;
+
+          const stopIcon = L.divIcon({
+            className: "zf-tv-stop-marker",
+            html: `
+              <div style="display:flex; flex-direction:column; align-items:center; cursor:pointer;">
+                <div style="
+                  width: ${isSelected ? "24px" : "21px"};
+                  height: ${isSelected ? "24px" : "21px"};
+                  border-radius: 50%;
+                  background: #090d16;
+                  border: 2px solid ${stopColor};
+                  color: #ffffff;
+                  font-weight: 900;
+                  font-size: ${isSelected ? "11px" : "10px"};
+                  display: flex;
+                  align-items: center;
+                  justify-content: center;
+                  box-shadow: 0 0 ${isSelected ? "12px" : "6px"} ${stopColor};
+                  transition: all 0.2s ease;
+                ">
+                  ${isBoarded ? "✓" : isNoShow ? "✕" : isMid ? "•" : s.seq}
+                </div>
+                ${isSelected ? `
+                  <div style="
+                    background: rgba(9, 13, 22, 0.95);
+                    color: #e2e8f0;
+                    font-size: 8.5px;
+                    font-weight: 700;
+                    padding: 1px 5px;
+                    border-radius: 3px;
+                    border: 1px solid ${stopColor};
+                    margin-top: 2px;
+                    white-space: nowrap;
+                    box-shadow: 0 2px 6px rgba(0,0,0,0.6);
+                  ">
+                    #${s.seq} ${s.passenger_name ? s.passenger_name.split(' ')[0] : ''}
+                  </div>
+                ` : ''}
+              </div>
+            `,
+            iconSize: isSelected ? [80, 42] : [22, 22],
+            iconAnchor: isSelected ? [40, 12] : [11, 11],
+          });
+
+          const stopMarker = L.marker([sLat, sLng], {
+            icon: stopIcon,
+            zIndexOffset: isSelected ? 1750 : 1600, // Always above vehicle markers!
+          })
+            .bindTooltip(`
+              <div style="font-family:Inter,sans-serif; min-width:170px;">
+                <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:4px; border-bottom:1px solid rgba(255,255,255,0.1); padding-bottom:3px;">
+                  <strong style="color:${palette.stroke}; font-size:11px;">Stop #${s.seq} (${isLogout ? 'Drop' : 'Pickup'})</strong>
+                  <span style="font-size:9px; background:${stopColor}20; color:${stopColor}; padding:1px 5px; border-radius:3px; font-weight:800; text-transform:uppercase;">
+                    ${s.status || 'pending'}
+                  </span>
+                </div>
+                <div style="font-size:11.5px; font-weight:800; color:#fff;">${s.passenger_name || 'Passenger'}</div>
+                <div style="font-size:9.5px; color:#cbd5e1; margin-top:2px;">${s.name || s.society || ''}</div>
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-top:4px; font-size:9px;">
+                  <span style="color:#64748b;">${s.emp_code || ''}</span>
+                  ${s.otp ? `<span style="color:#f59e0b; font-weight:700;">OTP ${s.otp}</span>` : ''}
+                </div>
+              </div>
+            `, { direction: "top" })
+            .addTo(stopClusterRef.current || layerGroup);
+
+          stopMarker.on("click", (e) => {
+            L.DomEvent.stopPropagation(e);
+            handleFocusVehicle(c);
+          });
+        });
+      });
+    }
+
+    // 3. Render Vehicle Markers with radial de-collision
+    const coordCounts = new Map();
+
+    filteredVehicles.forEach((v) => {
+      const coordKey = `${Number(v.lat).toFixed(4)},${Number(v.lng).toFixed(4)}`;
+      const cIndex = coordCounts.get(coordKey) || 0;
+      coordCounts.set(coordKey, cIndex + 1);
+
+      let markerLat = Number(v.lat);
+      let markerLng = Number(v.lng);
+
+      if (cIndex > 0) {
+        const angle = (cIndex * 60 * Math.PI) / 180;
+        const radius = 0.0016;
+        markerLat += Math.sin(angle) * radius;
+        markerLng += Math.cos(angle) * radius;
+      }
+
+      bounds.push([markerLat, markerLng]);
+
+      const isCorp = v.stream === "corporate";
+      const isOverspeed = v.is_overspeed;
+      const isSos = v.is_sos;
+      const isSelected = selectedVehicleId === v.id;
+
+      let markerBg = v.badge_color;
+      let markerIconSvg = isCorp ? carSvgStr(markerBg) : v.is_on_rent ? carSvgStr(markerBg) : parkSvgStr(markerBg);
+
+      if (isSos) {
+        markerBg = "#ef4444";
+        markerIconSvg = sosSvgStr;
+      } else if (isOverspeed) {
+        markerBg = "#f59e0b";
+        markerIconSvg = overspeedSvgStr;
+      }
+
+      const pulseRing =
+        isSos || isOverspeed
+          ? `box-shadow: 0 0 20px ${markerBg}, 0 0 8px #ffffff;`
+          : isSelected
+          ? `box-shadow: 0 0 16px #ffffff, 0 0 8px ${markerBg};`
+          : `box-shadow: 0 0 10px ${markerBg}60;`;
+
+      const dr = isCorp
+        ? estimateDeadReckoningPosition(
+            v.raw?.live_telemetry,
+            snappedRoutes[`${v.trip_id}-${v.direction}`] || snappedRoutes[v.trip_id] || v.raw?.polyline
+          )
+        : null;
+      const finalLat = dr?.isEstimated ? dr.lat : markerLat;
+      const finalLng = dr?.isEstimated ? dr.lng : markerLng;
+
+      const subLabel = isCorp
+        ? `${dr?.isEstimated ? "~Est · " : ""}${v.passengers_count} Staff · ${v.speed_kmh} km/h`
+        : v.is_on_rent
+        ? `${v.booking_no || "Rental"} · ${v.speed_kmh} km/h`
+        : `Standby · 0 km/h`;
+
+      const isActiveMoving = isCorp ? (v.speed_kmh > 0 || v.is_sos || v.raw_corridor?.eta_drift_alert) : v.is_on_rent;
+      const vIcon = L.divIcon({
+        className: "zf-tv-vehicle-marker",
+        html: `
+          <div style="display:flex; flex-direction:column; align-items:center; cursor:pointer; position:relative; ${dr?.isEstimated ? "opacity:0.68;" : ""}">
+            ${isActiveMoving ? `<div class="zf-tv-radar-ring" style="border-color: ${v.is_sos ? "#ef4444" : markerBg};"></div>` : ""}
+            <div style="
+              position: relative; z-index: 2;
+              width: ${isSelected ? "38px" : "32px"};
+              height: ${isSelected ? "38px" : "32px"};
+              border-radius: 50%;
+              background: #090d16;
+              border: 2px ${dr?.isEstimated ? "dashed" : "solid"} ${markerBg};
+              ${pulseRing}
+              display: flex; align-items: center; justify-content: center;
+              transition: all 0.2s ease;
+            ">
+              ${markerIconSvg}
+            </div>
+            <div style="
+              background: rgba(9, 13, 22, 0.95);
+              color: #ffffff;
+              font-size: 9.5px;
+              font-weight: 800;
+              padding: 2px 6px;
+              border-radius: 4px;
+              border: 1px solid ${markerBg};
+              margin-top: 3px;
+              white-space: nowrap;
+              box-shadow: 0 3px 8px rgba(0,0,0,0.6);
+              letter-spacing: 0.03em;
+            ">
+              ${v.reg_no}
+            </div>
+            <div style="
+              color: ${markerBg};
+              font-size: 8px;
+              font-weight: 700;
+              margin-top: 1px;
+              white-space: nowrap;
+              text-shadow: 0 1px 3px rgba(0,0,0,0.9);
+            ">
+              ${subLabel}
+            </div>
+          </div>
+        `,
+        iconSize: [120, 62],
+        iconAnchor: [60, 16],
+      });
+
+      const marker = L.marker([finalLat, finalLng], {
+        icon: vIcon,
+        zIndexOffset: isSos ? 990 : isOverspeed ? 950 : isSelected ? 900 : 800,
+      }).addTo(layerGroup);
+
+      marker.on("click", (e) => {
+        L.DomEvent.stopPropagation(e);
+        handleFocusVehicle(v);
+      });
+
+      marker.bindTooltip(
+        `
+        <div style="font-family:Inter,sans-serif; min-width:170px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid rgba(255,255,255,0.12); padding-bottom:3px; margin-bottom:5px;">
+            <strong style="font-size:12px; color:#ffffff;">${v.reg_no}</strong>
+            <span style="font-size:9px; background:${markerBg}; color:#fff; padding:1px 5px; border-radius:3px; font-weight:800; text-transform:uppercase;">
+              ${v.stream === "corporate" ? "Corporate" : "Rental"}
+            </span>
+          </div>
+          <div style="font-size:10.5px; color:#cbd5e1; line-height:1.4;">
+            <div>Model: <strong>${v.model}</strong></div>
+            <div>Speed: <strong style="color:${v.speed_kmh > 0 ? "#22c55e" : "#94a3b8"}">${v.speed_kmh} km/h</strong></div>
+            ${
+              isCorp
+                ? `<div>Driver: <strong>${v.driver_name}</strong></div><div>Staff: <strong>${v.passengers_count} Onboard</strong></div>`
+                : `<div>Booking: <strong>${v.booking_no || "Idle"}</strong></div><div>Yard: <strong>${v.home_location}</strong></div>`
+            }
+          </div>
+        </div>
+      `,
+        { direction: "top", offset: [0, -10] }
+      );
+    });
+
+    if (bounds.length > 0 && !hasFittedRef.current && !userInteractedRef.current) {
+      try {
+        map.fitBounds(bounds, { padding: [50, 50], maxZoom: 14 });
+        hasFittedRef.current = true;
+      } catch (_) {}
+    }
+  }, [filteredVehicles, corporateVehicles, activeFilter, clientFilter, allCompanySites, selectedVehicleId, snappedRoutes, showCircles, effectiveDirection]);
+
+  // Manual corporate client switch handler (Zoom/Fly ONLY on explicit user click, never on 15s background poll)
+  const handleClientFilterChange = (newClientId) => {
+    setClientFilter(newClientId);
+    userInteractedRef.current = false;
+    const map = mapInstanceRef.current;
+    if (!map) return;
+    if (newClientId === "all") {
+      const validPts = allCompanySites.filter((s) => s.lat && s.lng).map((s) => [Number(s.lat), Number(s.lng)]);
+      if (validPts.length > 1) {
+        map.fitBounds(validPts, { padding: [70, 70], maxZoom: 14 });
+      } else if (validPts.length === 1) {
+        map.flyTo(validPts[0], 13, { duration: 0.8 });
+      }
+    } else {
+      const match = allCompanySites.find((s) => String(s.customer_id) === String(newClientId));
+      if (match && match.lat && match.lng) {
+        map.flyTo([Number(match.lat), Number(match.lng)], 14, { duration: 1.0 });
+      }
+    }
+  };
+
+  const handleFocusVehicle = (v) => {
+    setSelectedVehicleId(v.id);
+    const map = mapInstanceRef.current;
+    if (!map) return;
+
+    if (v.stream === "corporate" && (v.stops?.length > 0 || v.polyline?.length > 0)) {
+      const stopPts = (v.stops || []).filter((s) => s.lat && s.lng).map((s) => [Number(s.lat), Number(s.lng)]);
+      const cSite = v.site || allCompanySites.find((s) => s.id === v.site_id) || etmsData?.default_hub || allCompanySites[0] || null;
+      if (cSite && cSite.lat && cSite.lng) {
+        stopPts.push([Number(cSite.lat), Number(cSite.lng)]);
+      }
+      if (stopPts.length > 1) {
+        map.fitBounds(stopPts, { padding: [90, 90], maxZoom: 14 });
+        return;
+      }
+    }
+
+    if (v.lat && v.lng) {
+      map.flyTo([Number(v.lat), Number(v.lng)], 15, { animate: true });
+    }
+  };
+
+  return (
+    <div
+      style={{
+        position: "fixed",
+        inset: 0,
+        backgroundColor: "#070b12",
+        color: "#e2e8f0",
+        fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+        display: "flex",
+        flexDirection: "column",
+        zIndex: 99999,
+        overflow: "hidden",
+      }}
+    >
+      <style>{`
+        .zf-noc-osm-tiles .leaflet-tile {
+          filter: invert(100%) hue-rotate(180deg) brightness(85%) contrast(125%) saturate(35%) !important;
+        }
+        .zf-tv-satellite-tiles .leaflet-tile {
+          filter: brightness(88%) contrast(115%) !important;
+        }
+        .zf-tv-street-tiles .leaflet-tile {
+          filter: none !important;
+        }
+        .leaflet-container {
+          background: #050811 !important;
+        }
+        .leaflet-tooltip {
+          background: rgba(9, 13, 22, 0.96) !important;
+          border: 1px solid rgba(56, 189, 248, 0.35) !important;
+          color: #f8fafc !important;
+          border-radius: 8px !important;
+          box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65) !important;
+          padding: 8px 10px !important;
+        }
+        .leaflet-tooltip-top::before { border-top-color: rgba(9, 13, 22, 0.96) !important; }
+        .leaflet-tooltip-bottom::before { border-bottom-color: rgba(9, 13, 22, 0.96) !important; }
+        .leaflet-tooltip-left::before { border-left-color: rgba(9, 13, 22, 0.96) !important; }
+        .leaflet-tooltip-right::before { border-right-color: rgba(9, 13, 22, 0.96) !important; }
+        @keyframes zfTvFlowForward {
+          0% {
+            stroke-dashoffset: 48;
+          }
+          100% {
+            stroke-dashoffset: 0;
+          }
+        }
+        .zf-tv-flow-line {
+          stroke-dasharray: 8, 16;
+          animation: zfTvFlowForward 1.4s linear infinite;
+        }
+        .zf-tv-flow-line-fast {
+          stroke-dasharray: 8, 12;
+          animation: zfTvFlowForward 0.8s linear infinite;
+        }
+        .zf-tv-flow-arrow {
+          pointer-events: none;
+        }
+        @keyframes zfTvFadeIn {
+          from { opacity: 0; transform: translateY(6px); }
+          to { opacity: 1; transform: translateY(0); }
+        }
+        @keyframes zfTvRadarPulse {
+          0% { transform: scale(0.85); opacity: 0.85; }
+          100% { transform: scale(2.15); opacity: 0; }
+        }
+        .zf-tv-radar-ring {
+          position: absolute;
+          top: -3px;
+          width: 38px;
+          height: 38px;
+          border-radius: 50%;
+          border: 2px solid #38bdf8;
+          animation: zfTvRadarPulse 1.8s cubic-bezier(0.2, 0.7, 0.3, 1) infinite;
+          pointer-events: none;
+          z-index: 1;
+        }
+        @keyframes zfTvAlertPulse {
+          0%, 100% { opacity: 1; }
+          50% { opacity: 0.55; }
+        }
+        .zf-tv-alert-ticker {
+          animation: zfTvAlertPulse 1.6s ease-in-out infinite;
+        }
+      `}</style>
+
+      {/* ===================== 1. TOP EXECUTIVE HEADER & KPI BAR ===================== */}
+      <header
+        style={{
+          height: 60,
+          background: "#080c16",
+          borderBottom: "1px solid rgba(255, 255, 255, 0.09)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          padding: "0 16px",
+          gap: 10,
+          flexShrink: 0,
+          boxShadow: "0 4px 18px rgba(0,0,0,0.4)",
+          zIndex: 100,
+          overflowX: "auto",
+          boxSizing: "border-box",
+        }}
+      >
+        {/* Left Title & Status */}
+        <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 200, flexShrink: 0 }}>
+          <div
+            style={{
+              width: 36,
+              height: 36,
+              borderRadius: 8,
+              background: "linear-gradient(135deg, #1e40af 0%, #0284c7 100%)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              boxShadow: "0 0 12px rgba(2, 132, 199, 0.35)",
+              flexShrink: 0,
+              color: "#ffffff",
+            }}
+          >
+            <IconRadar size={18} color="#ffffff" />
+          </div>
+          <div>
+            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <span style={{ fontSize: 14, fontWeight: 900, letterSpacing: "0.04em", color: "#ffffff" }}>
+                ZENIA FLEET NOC
+              </span>
+              <span
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 4,
+                  background: "rgba(34, 197, 94, 0.12)",
+                  border: "1px solid rgba(34, 197, 94, 0.4)",
+                  borderRadius: 10,
+                  padding: "1px 6px",
+                  fontSize: 9,
+                  fontWeight: 800,
+                  color: "#22c55e",
+                  letterSpacing: "0.04em",
+                }}
+              >
+                <span
+                  style={{
+                    width: 5,
+                    height: 5,
+                    borderRadius: "50%",
+                    background: "#22c55e",
+                    boxShadow: "0 0 6px #22c55e",
+                  }}
+                />
+                LIVE
+              </span>
+            </div>
+            <div style={{ fontSize: 10, color: "#64748b", marginTop: 1, letterSpacing: "0.02em" }}>
+              Command Tower Radar
+            </div>
+          </div>
+        </div>
+
+        {/* Center: 5 Executive KPI Counters */}
+        <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 1 }}>
+          {/* KPI 1: Total */}
+          <div
+            style={{
+              background: "rgba(255,255,255,0.03)",
+              border: "1px solid rgba(255,255,255,0.08)",
+              borderRadius: 7,
+              padding: "4px 8px", textAlign: "center", minWidth: 70,
+            }}
+          >
+            <div style={{ fontSize: 17, fontWeight: 900, color: "#ffffff", fontVariantNumeric: "tabular-nums", lineHeight: 1.1 }}>
+              {kpiTotalTracked}
+            </div>
+            <div style={{ fontSize: 8.5, color: "#94a3b8", textTransform: "uppercase", fontWeight: 700, letterSpacing: "0.06em", marginTop: 2 }}>
+              TOTAL UNITS
+            </div>
+          </div>
+
+          {/* KPI 2: Corporate */}
+          <div
+            style={{
+              background: "rgba(6, 182, 212, 0.06)",
+              border: "1px solid rgba(6, 182, 212, 0.25)",
+              borderRadius: 7,
+              padding: "4px 8px", textAlign: "center", minWidth: 95,
+            }}
+          >
+            <div style={{ fontSize: 17, fontWeight: 900, color: "#06b6d4", fontVariantNumeric: "tabular-nums", lineHeight: 1.1 }}>
+              {kpiCorporateTrips} <span style={{ fontSize: 11, fontWeight: 700, color: "#94a3b8" }}>({kpiCorporateStaff} Staff)</span>
+            </div>
+            <div style={{ fontSize: 8.5, color: "#06b6d4", textTransform: "uppercase", fontWeight: 700, letterSpacing: "0.06em", marginTop: 2 }}>
+              CORPORATE
+            </div>
+          </div>
+
+          {/* KPI 3: On-Rent */}
+          <div
+            style={{
+              background: "rgba(249, 115, 22, 0.06)",
+              border: "1px solid rgba(249, 115, 22, 0.25)",
+              borderRadius: 7,
+              padding: "4px 8px", textAlign: "center", minWidth: 70,
+            }}
+          >
+            <div style={{ fontSize: 17, fontWeight: 900, color: "#f97316", fontVariantNumeric: "tabular-nums", lineHeight: 1.1 }}>
+              {kpiOnRent}
+            </div>
+            <div style={{ fontSize: 8.5, color: "#f97316", textTransform: "uppercase", fontWeight: 700, letterSpacing: "0.06em", marginTop: 2 }}>
+              ON-RENT
+            </div>
+          </div>
+
+          {/* KPI 4: Standby */}
+          <div
+            style={{
+              background: "rgba(34, 197, 94, 0.06)",
+              border: "1px solid rgba(34, 197, 94, 0.25)",
+              borderRadius: 7,
+              padding: "4px 8px", textAlign: "center", minWidth: 70,
+            }}
+          >
+            <div style={{ fontSize: 17, fontWeight: 900, color: "#22c55e", fontVariantNumeric: "tabular-nums", lineHeight: 1.1 }}>
+              {kpiIdleYard}
+            </div>
+            <div style={{ fontSize: 8.5, color: "#22c55e", textTransform: "uppercase", fontWeight: 700, letterSpacing: "0.06em", marginTop: 2 }}>
+              STANDBY
+            </div>
+          </div>
+
+          {/* KPI 5: Alerts */}
+          <div
+            style={{
+              background: kpiCriticalAlerts > 0 ? "rgba(239, 68, 68, 0.12)" : "rgba(255,255,255,0.03)",
+              border: `1px solid ${kpiCriticalAlerts > 0 ? "#ef4444" : "rgba(255,255,255,0.08)"}`,
+              borderRadius: 7,
+              padding: "4px 8px", textAlign: "center", minWidth: 70,
+            }}
+          >
+            <div style={{ fontSize: 17, fontWeight: 900, color: kpiCriticalAlerts > 0 ? "#ef4444" : "#64748b", fontVariantNumeric: "tabular-nums", lineHeight: 1.1 }}>
+              {kpiCriticalAlerts}
+            </div>
+            <div style={{ fontSize: 8.5, color: kpiCriticalAlerts > 0 ? "#ef4444" : "#94a3b8", textTransform: "uppercase", fontWeight: 700, letterSpacing: "0.06em", marginTop: 2 }}>
+              ALERTS
+            </div>
+          </div>
+        </div>
+
+        {/* Right: Filter Pills, Auto-Cycle, Clock & TV Controls */}
+        <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+          {/* Corporate Client Selector Dropdown */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+              background: "rgba(15, 23, 42, 0.9)",
+              border: "1px solid rgba(56, 189, 248, 0.35)",
+              borderRadius: 6,
+              padding: "3px 8px",
+              height: 28,
+            }}
+          >
+            <span style={{ fontSize: 10, fontWeight: 800, color: "#38bdf8", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+              Client:
+            </span>
+            <select
+              value={clientFilter}
+              onChange={(e) => handleClientFilterChange(e.target.value)}
+              style={{
+                background: "transparent",
+                border: "none",
+                color: "#ffffff",
+                fontSize: 11,
+                fontWeight: 700,
+                outline: "none",
+                cursor: "pointer",
+              }}
+            >
+              <option value="all" style={{ background: "#0b0f19", color: "#38bdf8" }}>
+                All Corporate Clients ({allCompanySites.length} Locations)
+              </option>
+              {corporateClients.map((c) => (
+                <option key={c.id} value={c.id} style={{ background: "#0b0f19", color: "#ffffff" }}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Commute Direction Switcher (Morning Pickup vs Evening Drop) */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              background: "rgba(15, 23, 42, 0.9)",
+              border: "1px solid rgba(56, 189, 248, 0.35)",
+              borderRadius: 6,
+              padding: 2,
+              height: 28,
+              boxSizing: "border-box",
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => setDirectionFilter("login")}
+              style={{
+                background: effectiveDirection === "login" ? "#0284c7" : "transparent",
+                color: effectiveDirection === "login" ? "#ffffff" : "#94a3b8",
+                border: "none",
+                borderRadius: 4,
+                padding: "3px 8px",
+                fontSize: 10,
+                fontWeight: 800,
+                cursor: "pointer",
+                display: "flex",
+                alignItems: "center",
+                gap: 4,
+                transition: "all 0.15s ease",
+              }}
+              title="Show Morning Pickup Flow (Homes ➔ Campus Hub)"
+            >
+              <span>🌅 Pickup</span>
+              {directionFilter === "auto" && effectiveDirection === "login" && (
+                <span style={{ fontSize: 7.5, background: "#22c55e", color: "#080c16", padding: "0 3px", borderRadius: 3, fontWeight: 900 }}>AUTO</span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setDirectionFilter("logout")}
+              style={{
+                background: effectiveDirection === "logout" ? "#ea580c" : "transparent",
+                color: effectiveDirection === "logout" ? "#ffffff" : "#94a3b8",
+                border: "none",
+                borderRadius: 4,
+                padding: "3px 8px",
+                fontSize: 10,
+                fontWeight: 800,
+                cursor: "pointer",
+                display: "flex",
+                alignItems: "center",
+                gap: 4,
+                transition: "all 0.15s ease",
+              }}
+              title="Show Evening Drop Flow (Campus Hub ➔ Homes)"
+            >
+              <span>🌙 Drop</span>
+              {directionFilter === "auto" && effectiveDirection === "logout" && (
+                <span style={{ fontSize: 7.5, background: "#22c55e", color: "#080c16", padding: "0 3px", borderRadius: 3, fontWeight: 900 }}>AUTO</span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setDirectionFilter("auto")}
+              style={{
+                background: directionFilter === "auto" ? "rgba(255,255,255,0.14)" : "transparent",
+                color: directionFilter === "auto" ? "#38bdf8" : "#64748b",
+                border: "none",
+                borderRadius: 4,
+                padding: "3px 6px",
+                fontSize: 9,
+                fontWeight: 700,
+                cursor: "pointer",
+              }}
+              title="Auto time-of-day: Morning Pickup (< 14:00) / Evening Drop (>= 14:00)"
+            >
+              Auto ⏱
+            </button>
+          </div>
+
+          {/* Auto-Cycle Button */}
+          <button
+            type="button"
+            onClick={() => setAutoCycle(!autoCycle)}
+            style={{
+              background: autoCycle ? "rgba(16, 185, 129, 0.15)" : "rgba(255,255,255,0.04)",
+              color: autoCycle ? "#10b981" : "#94a3b8",
+              border: `1px solid ${autoCycle ? "rgba(16, 185, 129, 0.4)" : "rgba(255,255,255,0.08)"}`,
+              borderRadius: 6,
+              padding: "5px 9px",
+              fontSize: 10.5,
+              fontWeight: 700,
+              cursor: "pointer",
+              display: "flex",
+              alignItems: "center",
+              gap: 5,
+            }}
+            title="Auto-cycles through views every 30 seconds"
+          >
+            <IconClock size={12} color={autoCycle ? "#10b981" : "#94a3b8"} />
+            <span>{autoCycle ? `${cycleSecondsLeft}s` : "Cycle"}</span>
+          </button>
+
+          {/* NOC Audio Siren Mute/Unmute */}
+          <button
+            type="button"
+            onClick={() => setSoundEnabled((s) => !s)}
+            style={{
+              background: soundEnabled ? "rgba(239, 68, 68, 0.16)" : "rgba(255,255,255,0.04)",
+              color: soundEnabled ? "#fca5a5" : "#94a3b8",
+              border: `1px solid ${soundEnabled ? "rgba(239, 68, 68, 0.45)" : "rgba(255,255,255,0.08)"}`,
+              borderRadius: 6,
+              padding: "5px 8px",
+              fontSize: 10.5,
+              fontWeight: 700,
+              cursor: "pointer",
+            }}
+            title="Toggle audible NOC alert beep for SOS & >12m ETA drift"
+          >
+            {soundEnabled ? "🔊" : "🔇"}
+          </button>
+
+          {/* Clean Monospace Clock */}
+          <div
+            style={{
+              background: "rgba(0,0,0,0.3)",
+              border: "1px solid rgba(255,255,255,0.08)",
+              borderRadius: 6,
+              padding: "5px 9px",
+              fontSize: 11,
+              fontWeight: 700,
+              color: "#38bdf8",
+              fontFamily: "monospace",
+            }}
+          >
+            {clock.toLocaleTimeString("en-US", { hour12: false })} IST
+          </div>
+
+          {/* Fullscreen Button */}
+          <button
+            type="button"
+            onClick={toggleFullscreen}
+            style={{
+              background: "rgba(255,255,255,0.04)",
+              color: "#cbd5e1",
+              border: "1px solid rgba(255,255,255,0.08)",
+              borderRadius: 6,
+              padding: "5px 9px",
+              fontSize: 10.5,
+              fontWeight: 700,
+              cursor: "pointer",
+              display: "flex",
+              alignItems: "center",
+              gap: 5,
+            }}
+            title="Toggle TV Fullscreen Mode (F11)"
+          >
+            {isFullscreen ? <IconMinimize size={12} /> : <IconMaximize size={12} />}
+            <span>{isFullscreen ? "Exit F11" : "Fullscreen"}</span>
+          </button>
+
+          {/* Exit Button (Prominent, un-squeezed, right-padded) */}
+          <a
+            href="/w/corporate_live/transport-control-tower"
+            onClick={(e) => {
+              e.preventDefault();
+              if (window.history.length > 1) {
+                window.history.back();
+              } else {
+                window.location.href = "/w/corporate_live/transport-control-tower";
+              }
+            }}
+            style={{
+              background: "rgba(239, 68, 68, 0.2)",
+              color: "#ffffff",
+              border: "1.5px solid #ef4444",
+              borderRadius: 6,
+              padding: "5px 12px",
+              fontSize: 11,
+              fontWeight: 800,
+              textDecoration: "none",
+              cursor: "pointer",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 5,
+              flexShrink: 0,
+              marginLeft: 6,
+              marginRight: 6,
+              boxShadow: "0 0 10px rgba(239, 68, 68, 0.35)",
+              transition: "all 0.15s ease",
+            }}
+            title="Exit NOC TV Wall"
+          >
+            <IconClose size={12} color="#ffffff" />
+            <span>Exit</span>
+          </a>
+        </div>
+      </header>
+
+      {/* NOC Live Alert Ticker (scalable for 1 to 50+ delayed cabs without wrapping) */}
+      {(() => {
+        if (tickerDismissed) return null;
+        const driftCabs = corporateVehicles
+          .filter((v) => v.raw_corridor?.eta_drift_alert && !dismissedAlarmIds.has(`drift-${v.id}`))
+          .sort((a, b) => (b.raw_corridor?.eta_drift_mins || 0) - (a.raw_corridor?.eta_drift_mins || 0));
+        const activeSos = openSos.filter((s) => !dismissedAlarmIds.has(`sos-${s.id}`));
+        if (activeSos.length === 0 && driftCabs.length === 0) return null;
+        const topDrift = driftCabs.slice(0, 3);
+        const extraCount = Math.max(0, driftCabs.length - 3);
+        return (
+          <div
+            className="zf-tv-alert-ticker"
+            style={{
+              background: "linear-gradient(90deg, rgba(185,28,28,0.92), rgba(220,38,38,0.85))",
+              color: "#ffffff",
+              padding: "4px 16px",
+              fontSize: 11,
+              fontWeight: 800,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 10,
+              borderBottom: "1px solid rgba(254,202,202,0.35)",
+              zIndex: 25,
+              whiteSpace: "nowrap",
+              overflow: "hidden",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 6, overflow: "hidden" }}>
+              <span>
+                🚨 NOC ALERT: {activeSos.length > 0 ? `${activeSos.length} SOS · ` : ""}
+                {driftCabs.length > 0 ? `${driftCabs.length} Delayed` : ""}
+              </span>
+              {topDrift.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => handleFocusVehicle(c)}
+                  style={{
+                    background: "rgba(9, 13, 22, 0.55)",
+                    color: "#fef2f2",
+                    border: "1px solid rgba(254,202,202,0.45)",
+                    borderRadius: 4,
+                    padding: "1px 7px",
+                    fontSize: 10,
+                    fontWeight: 800,
+                    cursor: "pointer",
+                  }}
+                  title="Click to focus delayed cab on map"
+                >
+                  {c.reg_no} (+{c.raw_corridor?.eta_drift_mins}m)
+                </button>
+              ))}
+              {extraCount > 0 && (
+                <span style={{ fontSize: 10, background: "rgba(0,0,0,0.35)", padding: "1px 6px", borderRadius: 4 }}>
+                  +{extraCount} more
+                </span>
+              )}
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveFilter("alerts");
+                  setActiveRightTab("alerts");
+                }}
+                style={{
+                  background: "rgba(255,255,255,0.16)",
+                  color: "#ffffff",
+                  border: "1px solid rgba(255,255,255,0.35)",
+                  borderRadius: 4,
+                  padding: "2px 8px",
+                  fontSize: 10,
+                  fontWeight: 800,
+                  cursor: "pointer",
+                }}
+              >
+                View All ({activeSos.length + driftCabs.length}) ➔
+              </button>
+              <button
+                type="button"
+                onClick={() => setTickerDismissed(true)}
+                style={{
+                  background: "rgba(0,0,0,0.3)",
+                  color: "#ffffff",
+                  border: "1px solid rgba(255,255,255,0.25)",
+                  borderRadius: 4,
+                  padding: "2px 6px",
+                  fontSize: 10,
+                  fontWeight: 800,
+                  cursor: "pointer",
+                }}
+                title="Hide top alert banner (alarms remain in Alarms tab)"
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* ===================== 2. MAIN TV WORKSPACE ===================== */}
+      <div style={{ flex: 1, display: "flex", minHeight: 0, position: "relative" }}>
+        {/* Left Map Panel (72%) */}
+        <div style={{ flex: "0 0 72%", position: "relative", height: "100%", borderRight: "1px solid rgba(255,255,255,0.09)" }}>
+          <div ref={mapContainerRef} style={{ width: "100%", height: "100%", background: "#050811" }} />
+
+          {/* ===================== FLOATING SMART DETAILS COCKPIT DRAWER ===================== */}
+          {selectedVehicle && (
+            <div
+              style={{
+                position: "absolute",
+                top: 12,
+                left: 12,
+                bottom: 44,
+                width: 380,
+                maxWidth: "calc(100% - 24px)",
+                background: "rgba(9, 13, 24, 0.96)",
+                backdropFilter: "blur(18px)",
+                border: `1.5px solid ${selectedVehicle.palette?.stroke || selectedVehicle.badge_color || "#38bdf8"}`,
+                borderRadius: 10,
+                boxShadow: `0 16px 44px rgba(0,0,0,0.9), 0 0 24px ${(selectedVehicle.palette?.stroke || selectedVehicle.badge_color || "#38bdf8")}40`,
+                zIndex: 650,
+                display: "flex",
+                flexDirection: "column",
+                overflow: "hidden",
+                animation: "zfTvFadeIn 0.2s ease-out",
+              }}
+            >
+              {/* Cockpit Top Bar */}
+              <div
+                style={{
+                  padding: "10px 14px",
+                  background: `linear-gradient(90deg, ${(selectedVehicle.palette?.stroke || "#38bdf8")}25, rgba(9, 13, 24, 0.85))`,
+                  borderBottom: "1px solid rgba(255,255,255,0.1)",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  flexShrink: 0,
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+                  <span
+                    style={{
+                      width: 9,
+                      height: 9,
+                      borderRadius: "50%",
+                      background: selectedVehicle.palette?.stroke || selectedVehicle.badge_color,
+                      boxShadow: `0 0 8px ${selectedVehicle.palette?.stroke || selectedVehicle.badge_color}`,
+                      flexShrink: 0,
+                    }}
+                  />
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontSize: 12, fontWeight: 900, color: "#ffffff", letterSpacing: "0.04em", textTransform: "uppercase", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      {selectedVehicle.stream === "corporate" ? selectedVehicle.name : "Rental Fleet Vehicle"}
+                    </div>
+                    <div style={{ fontSize: 9.5, color: selectedVehicle.palette?.stroke || "#38bdf8", fontWeight: 700 }}>
+                      {selectedVehicle.stream === "corporate"
+                        ? ((selectedVehicle.direction || "logout") === "logout" ? "🌙 Evening Drop · Campus ➔ Stops" : "🌅 Morning Pickup · Stops ➔ Campus")
+                        : `Booking ${selectedVehicle.booking_no || "Standby"}`}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedVehicleId(null)}
+                  style={{
+                    background: "rgba(255,255,255,0.06)",
+                    border: "1px solid rgba(255,255,255,0.15)",
+                    color: "#cbd5e1",
+                    borderRadius: 6,
+                    width: 26,
+                    height: 26,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    cursor: "pointer",
+                    fontSize: 13,
+                    fontWeight: 800,
+                    flexShrink: 0,
+                    transition: "all 0.15s ease",
+                  }}
+                  title="Close Cockpit"
+                >
+                  ✕
+                </button>
+              </div>
+
+              {/* Vehicle & Chauffeur Hero Strip */}
+              <div
+                style={{
+                  padding: "10px 14px",
+                  background: "rgba(255,255,255,0.02)",
+                  borderBottom: "1px solid rgba(255,255,255,0.07)",
+                  flexShrink: 0,
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <div>
+                    <div style={{ fontSize: 14, fontWeight: 900, color: "#ffffff", letterSpacing: "0.05em" }}>
+                      {selectedVehicle.reg_no}
+                    </div>
+                    <div style={{ fontSize: 10.5, color: "#94a3b8", marginTop: 1 }}>
+                      {selectedVehicle.model}
+                    </div>
+                  </div>
+                  <span
+                    style={{
+                      background: `${selectedVehicle.badge_color}25`,
+                      color: selectedVehicle.badge_color,
+                      border: `1px solid ${selectedVehicle.badge_color}60`,
+                      padding: "2px 8px",
+                      borderRadius: 5,
+                      fontSize: 9.5,
+                      fontWeight: 800,
+                      letterSpacing: "0.05em",
+                      textTransform: "uppercase",
+                    }}
+                  >
+                    {selectedVehicle.status_label}
+                  </span>
+                </div>
+
+                {selectedVehicle.stream === "corporate" && (
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 8, paddingTop: 8, borderTop: "1px solid rgba(255,255,255,0.05)" }}>
+                    <div>
+                      <div style={{ fontSize: 9.5, color: "#64748b", textTransform: "uppercase", fontWeight: 700 }}>Chauffeur</div>
+                      <div style={{ fontSize: 11.5, color: "#ffffff", fontWeight: 800, marginTop: 1 }}>
+                        {selectedVehicle.driver_name}
+                      </div>
+                      {selectedVehicle.driver_phone && (
+                        <div style={{ fontSize: 10, color: "#94a3b8" }}>{selectedVehicle.driver_phone}</div>
+                      )}
+                    </div>
+                    <div style={{ display: "flex", gap: 5 }}>
+                      {selectedVehicle.driver_phone && (
+                        <a
+                          href={`tel:${selectedVehicle.driver_phone}`}
+                          style={{
+                            background: "rgba(34, 197, 94, 0.15)",
+                            border: "1px solid rgba(34, 197, 94, 0.4)",
+                            color: "#22c55e",
+                            padding: "4px 8px",
+                            borderRadius: 5,
+                            fontSize: 10,
+                            fontWeight: 800,
+                            textDecoration: "none",
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 4,
+                          }}
+                        >
+                          📞 Call
+                        </a>
+                      )}
+                      <a
+                        href={`/w/corporate_live/driver-cockpit?trip_id=${selectedVehicle.trip_id}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        style={{
+                          background: "rgba(56, 189, 248, 0.15)",
+                          border: "1px solid rgba(56, 189, 248, 0.4)",
+                          color: "#38bdf8",
+                          padding: "4px 8px",
+                          borderRadius: 5,
+                          fontSize: 10,
+                          fontWeight: 800,
+                          textDecoration: "none",
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 4,
+                        }}
+                      >
+                        📋 Cockpit ↗
+                      </a>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* SLA & Performance KPIs 4-Box Grid */}
+              {selectedVehicle.stream === "corporate" && (
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(4, 1fr)",
+                    gap: 6,
+                    padding: "8px 14px",
+                    background: "rgba(0,0,0,0.3)",
+                    borderBottom: "1px solid rgba(255,255,255,0.07)",
+                    flexShrink: 0,
+                  }}
+                >
+                  <div style={{ background: "rgba(255,255,255,0.03)", padding: "6px 8px", borderRadius: 6, textAlign: "center" }}>
+                    <div style={{ fontSize: 8.5, color: "#64748b", fontWeight: 700, textTransform: "uppercase" }}>Distance</div>
+                    <div style={{ fontSize: 12, fontWeight: 900, color: "#ffffff", marginTop: 2 }}>
+                      {selectedVehicle.distance_km || 21.5} <span style={{ fontSize: 9, color: "#94a3b8" }}>km</span>
+                    </div>
+                  </div>
+                  <div style={{ background: "rgba(255,255,255,0.03)", padding: "6px 8px", borderRadius: 6, textAlign: "center" }}>
+                    <div style={{ fontSize: 8.5, color: "#64748b", fontWeight: 700, textTransform: "uppercase" }}>Run Time</div>
+                    <div style={{ fontSize: 12, fontWeight: 900, color: "#38bdf8", marginTop: 2 }}>
+                      ~{selectedVehicle.duration_mins || 60} <span style={{ fontSize: 9, color: "#94a3b8" }}>m</span>
+                    </div>
+                  </div>
+                  <div style={{ background: "rgba(255,255,255,0.03)", padding: "6px 8px", borderRadius: 6, textAlign: "center" }}>
+                    <div style={{ fontSize: 8.5, color: "#64748b", fontWeight: 700, textTransform: "uppercase" }}>Staff Pax</div>
+                    <div style={{ fontSize: 12, fontWeight: 900, color: "#10b981", marginTop: 2 }}>
+                      {selectedVehicle.passengers_count}/{selectedVehicle.seats_total || 6}
+                    </div>
+                  </div>
+                  <div style={{ background: "rgba(255,255,255,0.03)", padding: "6px 8px", borderRadius: 6, textAlign: "center" }}>
+                    <div style={{ fontSize: 8.5, color: "#64748b", fontWeight: 700, textTransform: "uppercase" }}>Safety</div>
+                    <div style={{ fontSize: 10, fontWeight: 800, color: "#a855f7", marginTop: 3 }}>
+                      Escort ✓
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Passenger Stops Manifest Timeline */}
+              {selectedVehicle.stream === "corporate" ? (
+                <div style={{ flex: 1, overflowY: "auto", padding: "10px 14px", display: "flex", flexDirection: "column", gap: 7 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 2 }}>
+                    <div style={{ fontSize: 10, fontWeight: 800, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.05em" }}>
+                      {(selectedVehicle.direction || "logout") === "logout" ? "Drop Manifest (Campus ➔ Drops)" : "Pickup Manifest (Pickups ➔ Campus)"}
+                    </div>
+                    <span style={{ fontSize: 9.5, color: "#64748b" }}>
+                      {selectedVehicle.stops?.length || 0} Scheduled Stops
+                    </span>
+                  </div>
+
+                  {/* Departure Hub Milestone for Logout Drops */}
+                  {(selectedVehicle.direction || "logout") === "logout" && (
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 9,
+                        padding: "7px 9px",
+                        background: "rgba(34, 197, 94, 0.08)",
+                        border: "1px solid rgba(34, 197, 94, 0.25)",
+                        borderRadius: 6,
+                      }}
+                    >
+                      <div
+                        style={{
+                          width: 22,
+                          height: 22,
+                          borderRadius: "50%",
+                          background: "#22c55e",
+                          color: "#080c16",
+                          fontSize: 10,
+                          fontWeight: 900,
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          flexShrink: 0,
+                        }}
+                      >
+                        🏢
+                      </div>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontSize: 11, fontWeight: 800, color: "#ffffff" }}>
+                          {selectedVehicle.site?.name || "Capitol Icon Campus (Origin Hub)"}
+                        </div>
+                        <div style={{ fontSize: 9.5, color: "#86efac" }}>
+                          Departure Gate · Trip Commenced
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Live Route Progress Bar */}
+                  {(() => {
+                    const totalStops = (selectedVehicle.stops || []).length || 1;
+                    const doneStops = (selectedVehicle.stops || []).filter((s) => s.status === "boarded" || s.status === "dropped").length;
+                    const pct = Math.min(100, Math.round((doneStops / totalStops) * 100));
+                    return (
+                      <div style={{ marginBottom: 10, background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 6, padding: "7px 10px" }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 9.5, fontWeight: 700, color: "#cbd5e1", marginBottom: 5 }}>
+                          <span>Route Completion Progress</span>
+                          <span style={{ color: "#38bdf8" }}>{doneStops}/{totalStops} Stops ({pct}%)</span>
+                        </div>
+                        <div style={{ height: 6, borderRadius: 99, background: "rgba(255,255,255,0.08)", overflow: "hidden", position: "relative" }}>
+                          <div style={{ width: `${Math.max(6, pct)}%`, height: "100%", borderRadius: 99, background: "linear-gradient(90deg, #0284c7, #10b981)", transition: "width 0.4s ease" }} />
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  {/* Sequential Stops */}
+                  {(selectedVehicle.stops || [])
+                    .sort((a, b) => (Number(a.seq) || 0) - (Number(b.seq) || 0))
+                    .map((s, idx) => {
+                      const isBoarded = s.status === "boarded";
+                      const isNoShow = s.status === "no_show";
+                      const isDropped = s.boarding_status === "dropped" || String(s.status).includes("drop");
+                      const sColor = isNoShow ? "#ef4444" : isDropped ? "#f59e0b" : isBoarded ? "#10b981" : (selectedVehicle.palette?.stroke || "#38bdf8");
+
+                      return (
+                        <div
+                          key={s.id || idx}
+                          style={{
+                            display: "flex",
+                            gap: 10,
+                            padding: "8px 10px",
+                            background: "rgba(255,255,255,0.02)",
+                            border: "1px solid rgba(255,255,255,0.07)",
+                            borderRadius: 6,
+                            alignItems: "flex-start",
+                          }}
+                        >
+                          <div
+                            style={{
+                              width: 22,
+                              height: 22,
+                              borderRadius: "50%",
+                              background: "#090d16",
+                              border: `2px solid ${sColor}`,
+                              color: sColor,
+                              fontSize: 10,
+                              fontWeight: 900,
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              flexShrink: 0,
+                              boxShadow: `0 0 6px ${sColor}60`,
+                              marginTop: 1,
+                            }}
+                          >
+                            {s.seq || idx + 1}
+                          </div>
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                              <div style={{ display: "flex", alignItems: "center", gap: 5, overflow: "hidden" }}>
+                                <span style={{ fontSize: 11.5, fontWeight: 800, color: "#ffffff", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                                  {s.passenger_name || `Passenger ${idx + 1}`}
+                                </span>
+                                {s.department && (
+                                  <span style={{ fontSize: 8, background: "rgba(255,255,255,0.08)", color: "#cbd5e1", padding: "1px 5px", borderRadius: 3, whiteSpace: "nowrap" }}>
+                                    {s.department}
+                                  </span>
+                                )}
+                              </div>
+                              <span
+                                style={{
+                                  fontSize: 8.5,
+                                  fontWeight: 800,
+                                  padding: "1px 5px",
+                                  borderRadius: 3,
+                                  background: `${sColor}20`,
+                                  color: sColor,
+                                  textTransform: "uppercase",
+                                }}
+                              >
+                                {isBoarded ? "BOARDED" : isDropped ? "DROPPED" : s.status || "pending"}
+                              </span>
+                            </div>
+                            <div style={{ fontSize: 9.5, color: "#94a3b8", marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                              {s.name || s.society || s.address || "Drop Location"}
+                            </div>
+                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 4, fontSize: 9.5 }}>
+                              <span style={{ color: "#64748b" }}>
+                                {s.emp_code} {s.gender === "F" ? "· 🛡️ Escort" : ""}
+                              </span>
+                              <div style={{ display: "flex", gap: 5, alignItems: "center" }}>
+                                {s.otp && (
+                                  <span style={{ background: "rgba(245, 158, 11, 0.15)", color: "#f59e0b", padding: "1px 5px", borderRadius: 3, fontWeight: 700, fontSize: 8.5 }}>
+                                    OTP {s.otp}
+                                  </span>
+                                )}
+                                {(s.eta || s.eta_minutes) && (
+                                  <span style={{ color: "#38bdf8", fontWeight: 700, fontSize: 9.5 }}>
+                                    ETA: {formatEtaDisplay(s.eta || s.eta_minutes)}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            {s.phone && (
+                              <div style={{ display: "flex", gap: 6, marginTop: 5 }}>
+                                <a
+                                  href={`tel:${s.phone}`}
+                                  onClick={(e) => e.stopPropagation()}
+                                  style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: 3,
+                                    fontSize: 9,
+                                    fontWeight: 700,
+                                    color: "#38bdf8",
+                                    background: "rgba(56, 189, 248, 0.1)",
+                                    border: "1px solid rgba(56, 189, 248, 0.25)",
+                                    borderRadius: 4,
+                                    padding: "2px 6px",
+                                    textDecoration: "none",
+                                  }}
+                                  title={`Call ${s.passenger_name}`}
+                                >
+                                  📞 {s.phone}
+                                </a>
+                                <a
+                                  href={`https://wa.me/91${String(s.phone).replace(/\D/g, "").slice(-10)}`}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  onClick={(e) => e.stopPropagation()}
+                                  style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: 3,
+                                    fontSize: 9,
+                                    fontWeight: 700,
+                                    color: "#22c55e",
+                                    background: "rgba(34, 197, 94, 0.1)",
+                                    border: "1px solid rgba(34, 197, 94, 0.25)",
+                                    borderRadius: 4,
+                                    padding: "2px 6px",
+                                    textDecoration: "none",
+                                  }}
+                                  title={`WhatsApp ${s.passenger_name}`}
+                                >
+                                  💬 WhatsApp
+                                </a>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+
+                  {/* Arrival Hub Milestone for Login Pickups */}
+                  {(selectedVehicle.direction || "logout") === "login" && (
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 9,
+                        padding: "7px 9px",
+                        background: "rgba(56, 189, 248, 0.08)",
+                        border: "1px solid rgba(56, 189, 248, 0.25)",
+                        borderRadius: 6,
+                      }}
+                    >
+                      <div
+                        style={{
+                          width: 22,
+                          height: 22,
+                          borderRadius: "50%",
+                          background: "#0284c7",
+                          color: "#ffffff",
+                          fontSize: 10,
+                          fontWeight: 900,
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          flexShrink: 0,
+                        }}
+                      >
+                        🏁
+                      </div>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontSize: 11, fontWeight: 800, color: "#ffffff" }}>
+                          {selectedVehicle.site?.name || "Capitol Icon Campus (Destination)"}
+                        </div>
+                        <div style={{ fontSize: 9.5, color: "#38bdf8" }}>
+                          Final Drop Gate · Shift Reporting
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div style={{ flex: 1, padding: "14px", display: "flex", flexDirection: "column", gap: 10, color: "#cbd5e1", fontSize: 11 }}>
+                  <div>Booking Reference: <strong style={{ color: "#fff" }}>{selectedVehicle.booking_no || "Idle"}</strong></div>
+                  <div>Yard / Home: <strong style={{ color: "#fff" }}>{selectedVehicle.home_location}</strong></div>
+                  <div>Rental Status: <strong style={{ color: selectedVehicle.badge_color }}>{selectedVehicle.rental_status}</strong></div>
+                  <div>Speed: <strong style={{ color: selectedVehicle.speed_kmh > 0 ? "#22c55e" : "#94a3b8" }}>{selectedVehicle.speed_kmh} km/h</strong></div>
+                </div>
+              )}
+
+              {/* Cockpit Footer Controls */}
+              <div
+                style={{
+                  padding: "8px 14px",
+                  background: "#070b13",
+                  borderTop: "1px solid rgba(255,255,255,0.08)",
+                  display: "flex",
+                  gap: 8,
+                  flexShrink: 0,
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() => handleFocusVehicle(selectedVehicle)}
+                  style={{
+                    flex: 1,
+                    background: "rgba(56, 189, 248, 0.12)",
+                    border: "1px solid rgba(56, 189, 248, 0.35)",
+                    color: "#38bdf8",
+                    borderRadius: 6,
+                    padding: "6px 0",
+                    fontSize: 10.5,
+                    fontWeight: 800,
+                    cursor: "pointer",
+                  }}
+                >
+                  🎯 Fit Corridor Map
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedVehicleId(null)}
+                  style={{
+                    background: "rgba(255,255,255,0.05)",
+                    border: "1px solid rgba(255,255,255,0.12)",
+                    color: "#94a3b8",
+                    borderRadius: 6,
+                    padding: "6px 12px",
+                    fontSize: 10.5,
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
+                >
+                  ✕ Close
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Floating Map Legend HUD (Bottom Left) */}
+          <div
+            style={{
+              position: "absolute",
+              bottom: 12,
+              left: selectedVehicle ? 404 : 12,
+              zIndex: 500,
+              background: "rgba(8, 12, 22, 0.92)",
+              backdropFilter: "blur(8px)",
+              border: "1px solid rgba(255,255,255,0.12)",
+              borderRadius: 7,
+              padding: "6px 12px",
+              display: "flex",
+              alignItems: "center",
+              gap: 12,
+              fontSize: 10,
+              fontWeight: 700,
+              boxShadow: "0 4px 16px rgba(0,0,0,0.5)",
+              transition: "left 0.2s ease",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+              <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#06b6d4" }} />
+              <span>Corporate</span>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+              <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#f97316" }} />
+              <span>Rental</span>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+              <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#10b981" }} />
+              <span>Standby</span>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+              <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#ef4444" }} />
+              <span>Alert</span>
+            </div>
+            <div style={{ color: "#64748b", borderLeft: "1px solid rgba(255,255,255,0.12)", paddingLeft: 10 }}>
+              Sync 15s · {lastSyncTime.toLocaleTimeString("en-US", { hour12: false })}
+            </div>
+          </div>
+
+          {/* Map Controls: Theme Switcher & Recenter (Top Right of Map) */}
+          <div style={{ position: "absolute", top: 12, right: 12, zIndex: 500, display: "flex", gap: 8, alignItems: "center" }}>
+            <div
+              style={{
+                display: "flex",
+                background: "rgba(8, 12, 22, 0.9)",
+                backdropFilter: "blur(8px)",
+                border: "1px solid rgba(255,255,255,0.12)",
+                borderRadius: 6,
+                padding: 2,
+              }}
+            >
+              {[
+                { id: "dark_noc", label: "Dark" },
+                { id: "satellite", label: "Satellite" },
+                { id: "street", label: "Street" },
+              ].map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setMapTheme(m.id)}
+                  style={{
+                    background: mapTheme === m.id ? "#0284c7" : "transparent",
+                    color: mapTheme === m.id ? "#ffffff" : "#94a3b8",
+                    border: "none",
+                    borderRadius: 4,
+                    padding: "4px 8px",
+                    fontSize: 10,
+                    fontWeight: 700,
+                    cursor: "pointer",
+                    transition: "all 0.15s ease",
+                  }}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowCircles((prev) => !prev)}
+              title="Toggle Corridor Cluster and Campus Hub Geofence Circles"
+              style={{
+                background: showCircles ? "rgba(2, 132, 199, 0.25)" : "rgba(8, 12, 22, 0.9)",
+                color: showCircles ? "#38bdf8" : "#94a3b8",
+                border: showCircles ? "1px solid rgba(56, 189, 248, 0.5)" : "1px solid rgba(255,255,255,0.14)",
+                borderRadius: 6,
+                padding: "5px 10px",
+                fontSize: 10.5,
+                fontWeight: 700,
+                cursor: "pointer",
+                backdropFilter: "blur(8px)",
+                display: "flex",
+                alignItems: "center",
+                gap: 5,
+              }}
+            >
+              <span>⭕</span>
+              <span>Circles: {showCircles ? "ON" : "OFF"}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedVehicleId(null);
+                userInteractedRef.current = false;
+                hasFittedRef.current = false;
+                if (mapInstanceRef.current) {
+                  mapInstanceRef.current.flyTo([23.14, 72.58], 12);
+                }
+              }}
+              style={{
+                background: "rgba(8, 12, 22, 0.9)",
+                color: "#cbd5e1",
+                border: "1px solid rgba(255,255,255,0.14)",
+                borderRadius: 6,
+                padding: "5px 10px",
+                fontSize: 10.5,
+                fontWeight: 700,
+                cursor: "pointer",
+                backdropFilter: "blur(8px)",
+                display: "flex",
+                alignItems: "center",
+                gap: 5,
+              }}
+            >
+              <IconCrosshair size={12} color="#38bdf8" />
+              <span>Recenter</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Right Operations Stream Panel (28%) */}
+        <div
+          style={{
+            flex: "0 0 28%",
+            height: "100%",
+            background: "#080c16",
+            display: "flex",
+            flexDirection: "column",
+            minHeight: 0,
+          }}
+        >
+          {/* Header & Stream Switcher */}
+          <div
+            style={{
+              padding: "10px 12px",
+              borderBottom: "1px solid rgba(255,255,255,0.08)",
+              background: "rgba(255,255,255,0.01)",
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 7 }}>
+              <div style={{ fontSize: 11.5, fontWeight: 800, color: "#ffffff", letterSpacing: "0.05em", textTransform: "uppercase" }}>
+                Operations Stream
+              </div>
+              <span
+                style={{
+                  background: "rgba(6, 182, 212, 0.12)",
+                  color: "#06b6d4",
+                  border: "1px solid rgba(6, 182, 212, 0.3)",
+                  fontSize: 9.5,
+                  fontWeight: 800,
+                  padding: "1px 6px",
+                  borderRadius: 4,
+                }}
+              >
+                {filteredVehicles.length} Units
+              </span>
+            </div>
+
+            {/* Stream Switcher Tabs */}
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 3, background: "rgba(0,0,0,0.3)", padding: 2, borderRadius: 5 }}>
+              {[
+                { id: "all", label: "All" },
+                { id: "corporate", label: "Corporate" },
+                { id: "rental", label: "Rentals" },
+                { id: "alerts", label: kpiCriticalAlerts > 0 ? `Alarms (${kpiCriticalAlerts})` : "Alarms" },
+              ].map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveFilter(t.id);
+                    setActiveRightTab(t.id);
+                    setAutoCycle(false);
+                  }}
+                  style={{
+                    background: activeRightTab === t.id ? "#1e293b" : "transparent",
+                    color: activeRightTab === t.id ? "#38bdf8" : "#94a3b8",
+                    border: activeRightTab === t.id ? "1px solid rgba(56, 189, 248, 0.25)" : "none",
+                    borderRadius: 4,
+                    padding: "4px 0",
+                    fontSize: 10,
+                    fontWeight: 700,
+                    cursor: "pointer",
+                    textAlign: "center",
+                    transition: "all 0.15s ease",
+                  }}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Quick Search Input */}
+            <div style={{ marginTop: 6, position: "relative" }}>
+              <div style={{ position: "absolute", left: 8, top: 7, color: "#64748b", pointerEvents: "none" }}>
+                <IconSearch size={12} />
+              </div>
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Filter by reg, driver..."
+                style={{
+                  width: "100%",
+                  height: 26,
+                  background: "#080c16",
+                  border: "1px solid rgba(255,255,255,0.09)",
+                  borderRadius: 5,
+                  padding: "0 8px 0 26px",
+                  color: "#ffffff",
+                  fontSize: 10.5,
+                  outline: "none",
+                }}
+              />
+            </div>
+          </div>
+
+          {/* Scrollable Compact Vehicle Cards List */}
+          <div style={{ flex: 1, overflowY: "auto", padding: "8px 10px", display: "flex", flexDirection: "column", gap: 6 }}>
+            {activeRightTab === "alerts" ? (
+              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                {criticalAlertsList.length === 0 ? (
+                  <div style={{ textAlign: "center", padding: "30px 10px", color: "#64748b", fontSize: 11.5 }}>
+                    ✓ Zero active alarms in fleet
+                  </div>
+                ) : (
+                  <>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 2 }}>
+                      <span style={{ fontSize: 10, fontWeight: 800, color: "#f87171", textTransform: "uppercase" }}>
+                        {criticalAlertsList.length} Active Alarm{criticalAlertsList.length > 1 ? "s" : ""}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleDismissAllAlarms}
+                        style={{
+                          background: "rgba(239,68,68,0.16)",
+                          color: "#fca5a5",
+                          border: "1px solid rgba(239,68,68,0.35)",
+                          borderRadius: 4,
+                          padding: "2px 7px",
+                          fontSize: 9.5,
+                          fontWeight: 800,
+                          cursor: "pointer",
+                        }}
+                      >
+                        ✕ Clear All
+                      </button>
+                    </div>
+                    {criticalAlertsList.map((a) => (
+                      <div
+                        key={a.id}
+                        onClick={() => a.vehicle && handleFocusVehicle(a.vehicle)}
+                        style={{
+                          background: a.severity === "critical" ? "rgba(239, 68, 68, 0.12)" : "rgba(245, 158, 11, 0.08)",
+                          border: `1px solid ${a.severity === "critical" ? "rgba(239, 68, 68, 0.45)" : "rgba(245, 158, 11, 0.3)"}`,
+                          borderRadius: 6,
+                          padding: "8px 10px",
+                          cursor: a.vehicle ? "pointer" : "default",
+                        }}
+                      >
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, fontWeight: 800, color: a.severity === "critical" ? "#ef4444" : "#f59e0b" }}>
+                            {a.severity === "critical" && (
+                              <span className="zf-tv-alert-ticker" style={{ width: 7, height: 7, borderRadius: "50%", background: "#ef4444", display: "inline-block" }} />
+                            )}
+                            <span>{a.title}</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleDismissAlarm(a);
+                            }}
+                            style={{
+                              background: "rgba(255,255,255,0.08)",
+                              color: "#cbd5e1",
+                              border: "1px solid rgba(255,255,255,0.15)",
+                              borderRadius: 4,
+                              padding: "1px 6px",
+                              fontSize: 9,
+                              fontWeight: 700,
+                              cursor: "pointer",
+                            }}
+                            title="Dismiss / Acknowledge alarm"
+                          >
+                            ✕ Dismiss
+                          </button>
+                        </div>
+                        <div style={{ fontSize: 10, color: "#cbd5e1", marginTop: 3, lineHeight: 1.3 }}>
+                          {a.desc}
+                        </div>
+                        <div style={{ fontSize: 9.5, color: "#94a3b8", marginTop: 3, display: "flex", justifyContent: "space-between" }}>
+                          <span>{a.vehicle ? "Click card to locate on map" : ""}</span>
+                          <span>{a.time ? new Date(a.time).toLocaleTimeString("en-US", { hour12: false }) : ""}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </>
+                )}
+              </div>
+            ) : filteredVehicles.length === 0 ? (
+              <div style={{ textAlign: "center", padding: "30px 10px", color: "#64748b", fontSize: 11.5 }}>
+                No active units matching filter
+              </div>
+            ) : (
+              filteredVehicles
+                .filter((v) => {
+                  if (activeRightTab === "corporate") return v.stream === "corporate";
+                  if (activeRightTab === "rental") return v.stream === "rental";
+                  return true;
+                })
+                .map((v) => {
+                  const isCorp = v.stream === "corporate";
+                  const isSelected = selectedVehicleId === v.id;
+                  const cardColor = v.palette?.stroke || v.badge_color || "#38bdf8";
+
+                  return (
+                    <div
+                      key={v.id}
+                      onClick={() => handleFocusVehicle(v)}
+                      style={{
+                        background: isSelected ? `${cardColor}22` : "rgba(255,255,255,0.02)",
+                        border: isSelected
+                          ? `1.5px solid ${cardColor}`
+                          : `1px solid rgba(255,255,255,0.08)`,
+                        boxShadow: isSelected ? `0 0 14px ${cardColor}40` : "none",
+                        borderRadius: 7,
+                        padding: "8px 10px",
+                        cursor: "pointer",
+                        transition: "all 0.15s ease",
+                      }}
+                    >
+                      {/* Card Top: Reg No & Status Badge */}
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+                          <span
+                            style={{
+                              width: 8,
+                              height: 8,
+                              borderRadius: "50%",
+                              background: cardColor,
+                              boxShadow: `0 0 7px ${cardColor}`,
+                              flexShrink: 0,
+                            }}
+                          />
+                          <span style={{ fontSize: 12.5, fontWeight: 900, color: "#ffffff", letterSpacing: "0.03em" }}>
+                            {v.reg_no}
+                          </span>
+                          {isSelected && (
+                            <span style={{ fontSize: 8.5, background: cardColor, color: "#080c16", padding: "1px 5px", borderRadius: 3, fontWeight: 900 }}>
+                              COCKPIT OPEN
+                            </span>
+                          )}
+                        </div>
+                        <span
+                          style={{
+                            background: `${v.badge_color}20`,
+                            color: v.badge_color,
+                            border: `1px solid ${v.badge_color}50`,
+                            fontSize: 9,
+                            fontWeight: 800,
+                            padding: "1px 6px",
+                            borderRadius: 4,
+                            letterSpacing: "0.04em",
+                            textTransform: "uppercase",
+                          }}
+                        >
+                          {v.status_label}
+                        </span>
+                      </div>
+
+                      {/* Card Middle: Model & Driver/Location */}
+                      <div style={{ fontSize: 10.5, color: "#94a3b8", marginTop: 4, display: "flex", justifyContent: "space-between" }}>
+                        <span style={{ color: "#cbd5e1" }}>{v.model}</span>
+                        <span style={{ color: "#94a3b8", maxWidth: "55%", textAlign: "right", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          {isCorp ? v.driver_name : v.is_on_rent ? v.booking_no : v.home_location}
+                        </span>
+                      </div>
+
+                      {/* Card Bottom: Telemetry */}
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          marginTop: 5,
+                          paddingTop: 5,
+                          borderTop: "1px solid rgba(255,255,255,0.05)",
+                          fontSize: 10,
+                        }}
+                      >
+                        <span style={{ color: cardColor, fontWeight: 800, display: "flex", alignItems: "center", gap: 4 }}>
+                          {isCorp ? (
+                            <>
+                              <span>{`${v.passengers_count} Staff`}</span>
+                              <span style={{ color: "#64748b" }}>·</span>
+                              <span style={{ color: (v.direction || "logout") === "logout" ? "#fb923c" : "#38bdf8", fontSize: 9 }}>
+                                {(v.direction || "logout") === "logout" ? "🌙 Drop" : "🌅 Pickup"}
+                              </span>
+                            </>
+                          ) : (
+                            v.is_on_rent ? "Self-Drive" : "Standby"
+                          )}
+                        </span>
+                        <span
+                          style={{
+                            fontWeight: 700,
+                            fontVariantNumeric: "tabular-nums",
+                            color: v.speed_kmh > 80 ? "#ef4444" : v.speed_kmh > 0 ? "#22c55e" : "#64748b",
+                          }}
+                        >
+                          {v.speed_kmh > 0 ? `${v.speed_kmh} km/h` : "Halted · 0 km/h"}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })
+            )}
+          </div>
+
+          {/* Bottom Alarms Ticker Strip */}
+          <div
+            style={{
+              padding: "8px 12px",
+              background: "#050811",
+              borderTop: "1px solid rgba(255,255,255,0.08)",
+              flexShrink: 0,
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 3 }}>
+              <div style={{ fontSize: 9.5, fontWeight: 800, color: criticalAlertsList.length > 0 ? "#f87171" : "#94a3b8", textTransform: "uppercase", letterSpacing: "0.05em" }}>
+                System Alarms ({criticalAlertsList.length})
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveRightTab("alerts")}
+                style={{ background: "transparent", border: "none", color: "#38bdf8", fontSize: 9.5, cursor: "pointer", fontWeight: 700 }}
+              >
+                View All ›
+              </button>
+            </div>
+            {criticalAlertsList.length > 0 ? (
+              <div
+                style={{
+                  fontSize: 10.5,
+                  color: "#fca5a5",
+                  fontWeight: 600,
+                  whiteSpace: "nowrap",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                }}
+              >
+                {criticalAlertsList[0].title}
+              </div>
+            ) : (
+              <div style={{ fontSize: 10, color: "#22c55e", display: "flex", alignItems: "center", gap: 5 }}>
+                <span style={{ width: 5, height: 5, borderRadius: "50%", background: "#22c55e", boxShadow: "0 0 5px #22c55e" }} />
+                <span>All fleet parameters nominal</span>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
