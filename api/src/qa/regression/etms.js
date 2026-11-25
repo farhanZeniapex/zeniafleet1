@@ -84,7 +84,9 @@ const q = (sql) => execSync(`"${__dirname}/q.sh" "${sql.replace(/"/g, '\\"')}"`)
   r = await call("POST", `etms/stops/${otps[2][0]}/no-show`, {}); rec("E25 no-show wait", "200 waiting", r, r.s === 200 && r.j.waiting);
   // E31: start again while on_trip
   r = await call("POST", `etms/trips/${trip}/start`, {}); rec("E31a start on_trip", "409", r, r.s === 409);
-  r = await call("POST", `etms/trips/${trip}/end`, { distance_km: 12.5 }); rec("end", "200", r, r.s === 200 && r.j.trip.status === "completed");
+  // QA-2026-11c: since the ETMS suite a trip cannot close with a passenger still pending
+  r = await call("POST", `etms/trips/${trip}/end`, { distance_km: 12.5 }); rec("end refused with pending passenger", "400 UNRESOLVED_PENDING_STOPS", r, r.s === 400 && r.j.code === "UNRESOLVED_PENDING_STOPS");
+  r = await call("POST", `etms/trips/${trip}/end`, { distance_km: 12.5, pending_action: "mark_noshow", reason: "QA-TEST" }); rec("end", "200", r, r.s === 200 && r.j.trip.status === "completed");
   r = await call("POST", `etms/trips/${trip}/end`, { distance_km: 99 }); rec("E31b end completed", "409", r, r.s === 409);
   r = await call("POST", `etms/trips/${trip}/start`, {}); rec("E31c start completed", "409", r, r.s === 409);
   // E26 no-show on completed trip
@@ -93,7 +95,7 @@ const q = (sql) => execSync(`"${__dirname}/q.sh" "${sql.replace(/"/g, '\\"')}"`)
   await call("PATCH", `etms/trips/${vtrip}/assign`, { driver_id: 142, vehicle_id: 217, cab_source: "vendor", vendor_id: 558 });
   await call("POST", `etms/trips/${vtrip}/dispatch`, {});
   await call("POST", `etms/trips/${vtrip}/start`, {});
-  r = await call("POST", `etms/trips/${vtrip}/end`, { distance_km: 10 }); console.log("vtrip end", r.s);
+  r = await call("POST", `etms/trips/${vtrip}/end`, { distance_km: 10, pending_action: "mark_noshow", reason: "QA-TEST" }); console.log("vtrip end", r.s);
   const period = D.slice(0, 7);
   // E36 bad period
   r = await call("POST", "etms/billing/run", { customer_id: 1, period: "2026-13" }); rec("E36", "400", r, r.s === 400);

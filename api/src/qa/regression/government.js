@@ -314,5 +314,5 @@ function dupScan(obj, where, out = []) {
   console.log(`\nSUMMARY ${results.length} steps, ${results.length - fails.length} pass, ${fails.length} fail`);
   for (const f of fails) console.log(`  FAIL ${f.step} :: ${f.evidence}`);
   console.log("IDS " + JSON.stringify({ contract: C.id, converted: C2 && C2.id, invoice1: I1.id, invoice2: I2 && I2.id, cycle: CY.id, bill: B.id, tender: TN.id, bg: BG.id, vehicle: VEH && VEH.id, driver: DRV && DRV.id, deployment: depId, enrolment: enrId }));
-  require("fs").writeFileSync(path.join(__dirname, `regress-${process.argv[3] || "run"}.json`), JSON.stringify(results, null, 1));
+  require("fs").writeFileSync(path.join(require("os").tmpdir(), `zf-gov-regress-${process.argv[3] || "run"}.json`), JSON.stringify(results, null, 1));
 })().catch((e) => { console.error("ABORT", e); process.exit(1); });
