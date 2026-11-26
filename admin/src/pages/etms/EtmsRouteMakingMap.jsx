@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState, useCallback } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 
@@ -31,6 +31,43 @@ const TILE_PROVIDERS = {
   },
 };
 
+// In-memory cache for OSRM real road geometries
+const osrmCache = new Map();
+
+async function fetchOsrmRoadSnapped(waypoints) {
+  if (!waypoints || waypoints.length < 2) return null;
+  const cacheKey = waypoints.map((p) => `${Number(p[0]).toFixed(4)},${Number(p[1]).toFixed(4)}`).join(";");
+  if (osrmCache.has(cacheKey)) return osrmCache.get(cacheKey);
+
+  try {
+    const coordsStr = waypoints.map((p) => `${Number(p[1])},${Number(p[0])}`).join(";");
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 6000);
+    const res = await fetch(`https://router.project-osrm.org/route/v1/driving/${coordsStr}?overview=full&geometries=geojson`, {
+      signal: ctrl.signal,
+      headers: { Accept: "application/json" },
+    });
+    clearTimeout(timer);
+    if (res.ok) {
+      const data = await res.json();
+      if (data.code === "Ok" && data.routes?.[0]?.geometry?.coordinates) {
+        const snapped = data.routes[0].geometry.coordinates.map((c) => [
+          Math.round(c[1] * 1e6) / 1e6,
+          Math.round(c[0] * 1e6) / 1e6,
+        ]);
+        if (snapped.length > 2) {
+          if (osrmCache.size > 200) osrmCache.clear();
+          osrmCache.set(cacheKey, snapped);
+          return snapped;
+        }
+      }
+    }
+  } catch (err) {
+    console.warn("OSRM road snapping fetch fallback:", err);
+  }
+  return null;
+}
+
 // Minimal Map Icons for Studio
 const createStopIcon = (seq, isFirst, isLast, isFemale, isCampus = false) => {
   if (isCampus) {
@@ -38,18 +75,18 @@ const createStopIcon = (seq, isFirst, isLast, isFemale, isCampus = false) => {
       className: "zf-master-hub-pin",
       html: `
         <div style="
-          width: 36px; height: 36px; border-radius: 8px;
+          width: 38px; height: 38px; border-radius: 9px;
           background: #0f172a; border: 2.5px solid #38bdf8;
           display: flex; flex-direction: column; align-items: center; justify-content: center;
           color: #38bdf8; font-weight: 900; font-size: 10px;
-          box-shadow: 0 4px 16px rgba(0,0,0,0.45);
+          box-shadow: 0 4px 16px rgba(0,0,0,0.5);
           letter-spacing: 0.5px;
         ">
           <span>HUB</span>
         </div>
       `,
-      iconSize: [36, 36],
-      iconAnchor: [18, 18],
+      iconSize: [38, 38],
+      iconAnchor: [19, 19],
     });
   }
 
@@ -83,17 +120,39 @@ export default function EtmsRouteMakingMap({
   onSelectStop,
   aiSuggestion = null,
   onApplyAiSuggestion,
+  isFullscreen = false,
+  leftPanelOpen = true,
+  rightPanelOpen = true,
+  onToggleLeftPanel,
+  onToggleRightPanel,
 }) {
   const mapContainerRef = useRef(null);
   const mapInstanceRef = useRef(null);
   const tileLayerRef = useRef(null);
   const routeLayerGroupRef = useRef(null);
+  const polylineLayerRef = useRef(null);
+  const animatedPolylineRef = useRef(null);
   const avoidanceLayerGroupRef = useRef(null);
 
   const [activeLayer, setActiveLayer] = useState("street");
   const [avoidanceMode, setAvoidanceMode] = useState(false);
   const [avoidanceZones, setAvoidanceZones] = useState([]);
-  const [hasZoneOverlap, setHasZoneOverlap] = useState(false);
+  const [dismissedAiPill, setDismissedAiPill] = useState(false);
+
+  // Reset dismissed pill whenever active corridor or AI suggestion changes
+  useEffect(() => {
+    setDismissedAiPill(false);
+  }, [corridor?.id, aiSuggestion?.message]);
+
+  // Invalidate map size when fullscreen or panels toggle
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (mapInstanceRef.current) {
+        mapInstanceRef.current.invalidateSize();
+      }
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [isFullscreen, leftPanelOpen, rightPanelOpen]);
 
   // Initialize Map
   useEffect(() => {
@@ -186,7 +245,50 @@ export default function EtmsRouteMakingMap({
     });
   }, [avoidanceZones]);
 
-  // Render Corridor Route & Interactive Draggable Markers
+  // Helper to draw the road polyline with animated forward flow
+  const drawRoadPolyline = useCallback((map, layerGroup, coords) => {
+    if (!coords || coords.length < 2) return;
+
+    // Clear previous line layers if any
+    if (polylineLayerRef.current) {
+      layerGroup.removeLayer(polylineLayerRef.current);
+      polylineLayerRef.current = null;
+    }
+    if (animatedPolylineRef.current) {
+      layerGroup.removeLayer(animatedPolylineRef.current);
+      animatedPolylineRef.current = null;
+    }
+
+    // 1. Base Road Ribbon
+    const baseLine = L.polyline(coords, {
+      color: "#ea580c",
+      weight: 5.5,
+      opacity: 0.9,
+      lineCap: "round",
+      lineJoin: "round",
+    }).addTo(layerGroup);
+    polylineLayerRef.current = baseLine;
+
+    // 2. Forward Water-Flow SVG Animation
+    const svgRenderer = map._zfSvgRenderer || (map._zfSvgRenderer = L.svg().addTo(map));
+    const animLine = L.polyline(coords, {
+      renderer: svgRenderer,
+      color: "#ffffff",
+      weight: 2.5,
+      opacity: 0.95,
+      dashArray: "8, 16",
+      className: "zf-tv-flow-line",
+    }).addTo(layerGroup);
+    animatedPolylineRef.current = animLine;
+
+    // Fit Bounds
+    try {
+      const bounds = L.latLngBounds(coords);
+      map.fitBounds(bounds, { padding: [40, 40], maxZoom: 15 });
+    } catch (_) {}
+  }, []);
+
+  // Render Corridor Route & Interactive Draggable Markers with Real OSRM Road Snapping
   useEffect(() => {
     const map = mapInstanceRef.current;
     const layerGroup = routeLayerGroupRef.current;
@@ -252,57 +354,38 @@ export default function EtmsRouteMakingMap({
       });
     });
 
-    // 3. Render Snapped Road Polyline with True-Forward Flow
-    let polylineCoords = [];
+    // 3. Render Snapped Road Polyline with Real Highway / Street Curves
+    let existingCoords = [];
     if (corridor.planned_geometry) {
       try {
         const parsed = JSON.parse(corridor.planned_geometry);
-        if (Array.isArray(parsed) && parsed.length > 2) {
-          polylineCoords = parsed
+        if (Array.isArray(parsed) && parsed.length > 8) {
+          existingCoords = parsed
             .filter((p) => Array.isArray(p) && p.length >= 2 && p[0] != null && p[1] != null && !Number.isNaN(Number(p[0])) && !Number.isNaN(Number(p[1])))
             .map((p) => [Number(p[0]), Number(p[1])]);
         }
       } catch (_) {}
     }
 
-    if (polylineCoords.length === 0 && validStopCoords.length > 0) {
-      polylineCoords = isDrop
-        ? [[hubLat, hubLng], ...validStopCoords]
-        : [...validStopCoords, [hubLat, hubLng]];
+    const waypoints = isDrop
+      ? [[hubLat, hubLng], ...validStopCoords]
+      : [...validStopCoords, [hubLat, hubLng]];
+
+    if (existingCoords.length > 8) {
+      // Use existing rich curve-snapped road geometry
+      drawRoadPolyline(map, layerGroup, existingCoords);
+    } else if (waypoints.length >= 2) {
+      // Draw initial fallback straight line first so there is zero delay
+      drawRoadPolyline(map, layerGroup, waypoints);
+
+      // Immediately fetch 100% realistic OSRM road geometry
+      fetchOsrmRoadSnapped(waypoints).then((snapped) => {
+        if (snapped && snapped.length > 5) {
+          drawRoadPolyline(map, layerGroup, snapped);
+        }
+      });
     }
-
-    const cleanCoords = (polylineCoords || []).filter(
-      (p) => Array.isArray(p) && p.length >= 2 && typeof p[0] === "number" && !Number.isNaN(p[0]) && typeof p[1] === "number" && !Number.isNaN(p[1])
-    );
-
-    if (cleanCoords.length >= 2) {
-      // Base Road Ribbon
-      L.polyline(cleanCoords, {
-        color: "#ea580c",
-        weight: 5,
-        opacity: 0.85,
-        lineCap: "round",
-        lineJoin: "round",
-      }).addTo(layerGroup);
-
-      // Forward Water-Flow SVG Animation
-      const svgRenderer = map._zfSvgRenderer || (map._zfSvgRenderer = L.svg().addTo(map));
-      L.polyline(cleanCoords, {
-        renderer: svgRenderer,
-        color: "#ffffff",
-        weight: 2.5,
-        opacity: 0.95,
-        dashArray: "8, 16",
-        className: "zf-tv-flow-line",
-      }).addTo(layerGroup);
-
-      // Fit Bounds
-      try {
-        const bounds = L.latLngBounds(cleanCoords);
-        map.fitBounds(bounds, { padding: [40, 40], maxZoom: 15 });
-      } catch (_) {}
-    }
-  }, [corridor, hubCoord, selectedStopId]);
+  }, [corridor, hubCoord, selectedStopId, drawRoadPolyline]);
 
   // Reset View Handler
   const handleResetView = () => {
@@ -317,6 +400,9 @@ export default function EtmsRouteMakingMap({
     } catch (_) {}
   };
 
+  // Check if AI Pill should be shown (Only when there is an active actionable suggestion that is NOT already optimal)
+  const showAiActionPill = aiSuggestion && !aiSuggestion.isOptimal && !dismissedAiPill && aiSuggestion.savedKm > 0;
+
   return (
     <div style={{ position: "relative", width: "100%", height: "100%", background: "#0f172a" }}>
       {/* Map DOM Canvas */}
@@ -330,12 +416,12 @@ export default function EtmsRouteMakingMap({
           left: 12,
           zIndex: 1000,
           display: "flex",
-          background: "rgba(15, 23, 42, 0.88)",
+          background: "rgba(15, 23, 42, 0.9)",
           backdropFilter: "blur(8px)",
           border: "1px solid rgba(255, 255, 255, 0.15)",
           borderRadius: 8,
           padding: 3,
-          boxShadow: "0 4px 14px rgba(0,0,0,0.3)",
+          boxShadow: "0 4px 14px rgba(0,0,0,0.35)",
         }}
       >
         {Object.entries(TILE_PROVIDERS).map(([key, provider]) => (
@@ -360,7 +446,7 @@ export default function EtmsRouteMakingMap({
         ))}
       </div>
 
-      {/* TOP-RIGHT TOOLBAR: Avoidance Zone & Reset View */}
+      {/* TOP-RIGHT TOOLBAR: Avoidance Zone, Reset, and Panel Toggles in Fullscreen */}
       <div
         style={{
           position: "absolute",
@@ -369,8 +455,50 @@ export default function EtmsRouteMakingMap({
           zIndex: 1000,
           display: "flex",
           gap: 6,
+          alignItems: "center",
         }}
       >
+        {/* Fullscreen Panel Toggles */}
+        {isFullscreen && onToggleLeftPanel && (
+          <button
+            type="button"
+            onClick={onToggleLeftPanel}
+            style={{
+              border: "1px solid rgba(255, 255, 255, 0.2)",
+              background: leftPanelOpen ? "rgba(15, 23, 42, 0.88)" : "#ea580c",
+              backdropFilter: "blur(8px)",
+              color: "#ffffff",
+              fontSize: 10.5,
+              fontWeight: 700,
+              padding: "5px 10px",
+              borderRadius: 6,
+              cursor: "pointer",
+            }}
+          >
+            {leftPanelOpen ? "◀ Hide Pool" : "▶ Show Pool"}
+          </button>
+        )}
+
+        {isFullscreen && onToggleRightPanel && (
+          <button
+            type="button"
+            onClick={onToggleRightPanel}
+            style={{
+              border: "1px solid rgba(255, 255, 255, 0.2)",
+              background: rightPanelOpen ? "rgba(15, 23, 42, 0.88)" : "#ea580c",
+              backdropFilter: "blur(8px)",
+              color: "#ffffff",
+              fontSize: 10.5,
+              fontWeight: 700,
+              padding: "5px 10px",
+              borderRadius: 6,
+              cursor: "pointer",
+            }}
+          >
+            {rightPanelOpen ? "Hide Dock ▶" : "◀ Show Dock"}
+          </button>
+        )}
+
         <button
           type="button"
           onClick={() => setAvoidanceMode(!avoidanceMode)}
@@ -391,7 +519,7 @@ export default function EtmsRouteMakingMap({
           }}
         >
           <span>✏️</span>
-          <span>{avoidanceMode ? "Click Map to Place Zone" : "Draw Avoidance Zone"}</span>
+          <span>{avoidanceMode ? "Click Map to Mark Zone" : "Draw Avoidance Zone"}</span>
         </button>
 
         {avoidanceZones.length > 0 && (
@@ -438,35 +566,34 @@ export default function EtmsRouteMakingMap({
         </button>
       </div>
 
-      {/* FLOATING AI RECOMMENDATION PILL (Prominent at Bottom Center) */}
-      {aiSuggestion && (
+      {/* FLOATING ACTIONABLE AI RECOMMENDATION PILL (Dismissible with ✕) */}
+      {showAiActionPill && (
         <div
           style={{
             position: "absolute",
-            bottom: 40,
+            bottom: 38,
             left: "50%",
             transform: "translateX(-50%)",
             zIndex: 1000,
-            background: "rgba(15, 23, 42, 0.94)",
-            backdropFilter: "blur(10px)",
+            background: "rgba(15, 23, 42, 0.95)",
+            backdropFilter: "blur(12px)",
             border: "1.5px solid #38bdf8",
             borderRadius: 24,
-            padding: "8px 16px",
+            padding: "8px 14px 8px 16px",
             display: "flex",
             alignItems: "center",
-            justifyContent: "space-between",
             gap: 12,
-            boxShadow: "0 8px 24px rgba(0,0,0,0.5)",
+            boxShadow: "0 8px 24px rgba(0,0,0,0.55)",
             maxWidth: "85%",
             width: "max-content",
+            animation: "fadeIn 0.2s ease-in-out",
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <span style={{ fontSize: 13, flexShrink: 0 }}>💡</span>
-            <span style={{ fontSize: 11, color: "#e2e8f0", fontWeight: 600 }}>
-              {aiSuggestion.message}
-            </span>
-          </div>
+          <span style={{ fontSize: 13, flexShrink: 0 }}>💡</span>
+          <span style={{ fontSize: 11, color: "#e2e8f0", fontWeight: 600 }}>
+            {aiSuggestion.message}
+          </span>
+
           <button
             type="button"
             onClick={onApplyAiSuggestion}
@@ -485,6 +612,26 @@ export default function EtmsRouteMakingMap({
           >
             Apply Optimization
           </button>
+
+          {/* Dismiss ✕ Button */}
+          <button
+            type="button"
+            onClick={() => setDismissedAiPill(true)}
+            title="Dismiss notification"
+            style={{
+              border: "none",
+              background: "transparent",
+              color: "#94a3b8",
+              fontSize: 14,
+              cursor: "pointer",
+              padding: "0 4px",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            ✕
+          </button>
         </div>
       )}
 
@@ -494,7 +641,7 @@ export default function EtmsRouteMakingMap({
           position: "absolute",
           bottom: 10,
           left: 12,
-          background: "rgba(15, 23, 42, 0.85)",
+          background: "rgba(15, 23, 42, 0.88)",
           backdropFilter: "blur(6px)",
           color: "#ffffff",
           padding: "5px 10px",
@@ -520,7 +667,7 @@ export default function EtmsRouteMakingMap({
           <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#7c3aed" }} />
           Escort Mandate
         </span>
-        <span style={{ color: "#94a3b8" }}>· Rubber-band: Drag any pin to re-locate</span>
+        <span style={{ color: "#94a3b8" }}>· Rubber-band: Drag pin to re-locate</span>
       </div>
     </div>
   );
