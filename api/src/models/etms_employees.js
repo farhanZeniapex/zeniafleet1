@@ -27,6 +27,14 @@ module.exports = (sequelize, DataTypes) => {
     pickup_point: { type: DataTypes.STRING(240), allowNull: true },
     pickup_lat: { type: DataTypes.DECIMAL(10, 7), allowNull: true },
     pickup_lng: { type: DataTypes.DECIMAL(10, 7), allowNull: true },
+    // Shift assignment — links employee to their usual shift for roster auto-fill
+    // e.g. "NIGHT-0230", "GEN-0900", "MOR-0700"
+    shift_code: { type: DataTypes.STRING(48), allowNull: true },
+    // Human-readable shift time label matching boss's Excel "Shift Type/Time" column
+    // e.g. "2:30", "09:00", "22:00"
+    shift_time: { type: DataTypes.STRING(20), allowNull: true },
+    // login | logout | both — matches boss's Excel "Direction" column
+    shift_direction: { type: DataTypes.ENUM("login", "logout", "both"), allowNull: true },
     // { door, nodal, home_drop, night_eligible, special_need }
     eligibility: { type: DataTypes.JSON, allowNull: true },
     // { name, relation, phone }

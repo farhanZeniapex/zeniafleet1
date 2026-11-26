@@ -14,11 +14,11 @@ const TILE_PROVIDERS = {
   },
   dark: {
     name: "Dark Radar",
-    url: "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
+    url: "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
     options: {
-      attribution: '&copy; CartoDB &copy; OpenStreetMap',
+      attribution: '&copy; Esri &copy; OpenStreetMap contributors',
+      maxNativeZoom: 16,
       maxZoom: 19,
-      subdomains: "abcd",
     },
   },
   satellite: {
@@ -69,7 +69,7 @@ async function fetchOsrmRoadSnapped(waypoints) {
 }
 
 // Minimal Map Icons for Studio
-const createStopIcon = (seq, isFirst, isLast, isFemale, isCampus = false) => {
+const createStopIcon = (seq, isFirst, isLast, isFemale, isCampus = false, isOutlier = false) => {
   if (isCampus) {
     return L.divIcon({
       className: "zf-master-hub-pin",
@@ -90,8 +90,9 @@ const createStopIcon = (seq, isFirst, isLast, isFemale, isCampus = false) => {
     });
   }
 
-  const bg = isFemale ? "#7c3aed" : isFirst ? "#059669" : isLast ? "#ea580c" : "#0f172a";
-  const border = isFemale ? "#ddd6fe" : "#ffffff";
+  const bg = isOutlier ? "#dc2626" : isFemale ? "#7c3aed" : isFirst ? "#059669" : isLast ? "#ea580c" : "#0f172a";
+  const border = isOutlier ? "#fecaca" : isFemale ? "#ddd6fe" : "#ffffff";
+  const shadow = isOutlier ? "0 0 0 4px rgba(220, 38, 38, 0.45), 0 4px 12px rgba(0,0,0,0.4)" : "0 3px 10px rgba(0,0,0,0.35)";
 
   return L.divIcon({
     className: "zf-master-stop-pin",
@@ -101,7 +102,7 @@ const createStopIcon = (seq, isFirst, isLast, isFemale, isCampus = false) => {
         background: ${bg}; border: 2.5px solid ${border};
         display: flex; align-items: center; justify-content: center;
         color: #ffffff; font-weight: 800; font-size: 11.5px;
-        box-shadow: 0 3px 10px rgba(0,0,0,0.35);
+        box-shadow: ${shadow};
         cursor: grab;
       ">
         ${seq}
@@ -112,14 +113,43 @@ const createStopIcon = (seq, isFirst, isLast, isFemale, isCampus = false) => {
   });
 };
 
+// Pencil Custom Waypoint Marker Icon
+const createWaypointIcon = (idx, total = 0) => {
+  const isA = idx === 1;
+  const isB = idx === 2 && total === 2;
+  const label = isA ? "A" : isB ? "B" : idx;
+  const bg = isA ? "#059669" : isB ? "#ea580c" : "#f97316";
+
+  return L.divIcon({
+    className: "zf-master-waypoint-pin",
+    html: `
+      <div style="
+        width: 26px; height: 26px; border-radius: 6px;
+        transform: rotate(45deg);
+        background: ${bg}; border: 2.5px solid #ffffff;
+        display: flex; align-items: center; justify-content: center;
+        box-shadow: 0 3px 10px rgba(0,0,0,0.45);
+        cursor: grab;
+      ">
+        <span style="transform: rotate(-45deg); color: #fff; font-size: 11px; font-weight: 900;">${label}</span>
+      </div>
+    `,
+    iconSize: [26, 26],
+    iconAnchor: [13, 13],
+  });
+};
+
 export default function EtmsRouteMakingMap({
   corridor,
   hubCoord = [23.185768, 72.618352],
+  campusName = "Corporate Campus Hub",
   onStopDragEnd,
   selectedStopId,
   onSelectStop,
   aiSuggestion = null,
   onApplyAiSuggestion,
+  onAddCustomWaypoints,
+  onResetRouteGeometry,
   isFullscreen = false,
   leftPanelOpen = true,
   rightPanelOpen = true,
@@ -133,11 +163,26 @@ export default function EtmsRouteMakingMap({
   const polylineLayerRef = useRef(null);
   const animatedPolylineRef = useRef(null);
   const avoidanceLayerGroupRef = useRef(null);
+  const waypointLayerGroupRef = useRef(null);
+  const currentSnappedPolylineRef = useRef([]);
 
   const [activeLayer, setActiveLayer] = useState("street");
   const [avoidanceMode, setAvoidanceMode] = useState(false);
+  const [drawRouteMode, setDrawRouteMode] = useState(false);
   const [avoidanceZones, setAvoidanceZones] = useState([]);
+  const [customWaypoints, setCustomWaypoints] = useState([]);
   const [dismissedAiPill, setDismissedAiPill] = useState(false);
+
+  const drawRouteModeRef = useRef(drawRouteMode);
+  const avoidanceModeRef = useRef(avoidanceMode);
+
+  useEffect(() => {
+    drawRouteModeRef.current = drawRouteMode;
+  }, [drawRouteMode]);
+
+  useEffect(() => {
+    avoidanceModeRef.current = avoidanceMode;
+  }, [avoidanceMode]);
 
   // Reset dismissed pill whenever active corridor or AI suggestion changes
   useEffect(() => {
@@ -174,6 +219,7 @@ export default function EtmsRouteMakingMap({
 
       routeLayerGroupRef.current = L.layerGroup().addTo(map);
       avoidanceLayerGroupRef.current = L.layerGroup().addTo(map);
+      waypointLayerGroupRef.current = L.layerGroup().addTo(map);
 
       mapInstanceRef.current = map;
     }
@@ -199,28 +245,33 @@ export default function EtmsRouteMakingMap({
     tileLayerRef.current = L.tileLayer(provider.url, provider.options).addTo(map);
   }, [activeLayer]);
 
-  // Handle Avoidance Zone Click Drawing
+  // Handle Map Clicks: Draw Route Mode vs Avoidance Zone Mode
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map) return;
 
     const onMapClick = (e) => {
-      if (!avoidanceMode) return;
-      const newZone = {
-        id: Date.now(),
-        lat: e.latlng.lat,
-        lng: e.latlng.lng,
-        radius: 1200, // 1.2 km exclusion circle
-      };
-      setAvoidanceZones((prev) => [...prev, newZone]);
-      setAvoidanceMode(false);
+      if (avoidanceModeRef.current) {
+        const newZone = {
+          id: Date.now(),
+          lat: e.latlng.lat,
+          lng: e.latlng.lng,
+          radius: 1200, // 1.2 km exclusion circle
+        };
+        setAvoidanceZones((prev) => [...prev, newZone]);
+        setAvoidanceMode(false);
+      } else if (drawRouteModeRef.current) {
+        // Add clicked point as waypoint
+        const wp = [Number(e.latlng.lat.toFixed(6)), Number(e.latlng.lng.toFixed(6))];
+        setCustomWaypoints((prev) => [...prev, wp]);
+      }
     };
 
     map.on("click", onMapClick);
     return () => {
       map.off("click", onMapClick);
     };
-  }, [avoidanceMode]);
+  }, []);
 
   // Render Avoidance Zones
   useEffect(() => {
@@ -249,7 +300,6 @@ export default function EtmsRouteMakingMap({
   const drawRoadPolyline = useCallback((map, layerGroup, coords) => {
     if (!coords || coords.length < 2) return;
 
-    // Clear previous line layers if any
     if (polylineLayerRef.current) {
       layerGroup.removeLayer(polylineLayerRef.current);
       polylineLayerRef.current = null;
@@ -266,6 +316,7 @@ export default function EtmsRouteMakingMap({
       opacity: 0.9,
       lineCap: "round",
       lineJoin: "round",
+      interactive: false,
     }).addTo(layerGroup);
     polylineLayerRef.current = baseLine;
 
@@ -278,6 +329,7 @@ export default function EtmsRouteMakingMap({
       opacity: 0.95,
       dashArray: "8, 16",
       className: "zf-tv-flow-line",
+      interactive: false,
     }).addTo(layerGroup);
     animatedPolylineRef.current = animLine;
 
@@ -288,6 +340,92 @@ export default function EtmsRouteMakingMap({
     } catch (_) {}
   }, []);
 
+  // Render Custom Waypoints (Pencil Tool) and dynamically snap road between them
+  useEffect(() => {
+    const layer = waypointLayerGroupRef.current;
+    const map = mapInstanceRef.current;
+    if (!layer || !map) return;
+    layer.clearLayers();
+
+    if (customWaypoints.length === 0) {
+      currentSnappedPolylineRef.current = [];
+      return;
+    }
+
+    // Plot Waypoint Pins
+    customWaypoints.forEach((wp, idx) => {
+      const isA = idx === 0;
+      const isB = idx === 1 && customWaypoints.length === 2;
+      const title = isA ? "Point A (Start / Pickup)" : isB ? "Point B (Destination)" : `Waypoint #${idx + 1}`;
+      const marker = L.marker(wp, {
+        icon: createWaypointIcon(idx + 1, customWaypoints.length),
+        draggable: true,
+        zIndexOffset: 2000 + idx * 10,
+      })
+        .bindTooltip(`<strong>${title}</strong><br/>Drag pin to bend road`, { direction: "top" })
+        .addTo(layer);
+
+      marker.on("dragend", (e) => {
+        const newPos = e.target.getLatLng();
+        setCustomWaypoints((prev) => {
+          const next = [...prev];
+          next[idx] = [Number(newPos.lat.toFixed(6)), Number(newPos.lng.toFixed(6))];
+          return next;
+        });
+      });
+    });
+
+    // When 2 or more points are placed, immediately draw the connecting road line
+    if (customWaypoints.length >= 2) {
+      currentSnappedPolylineRef.current = customWaypoints;
+      const tempLine = L.polyline(customWaypoints, {
+        color: "#f59e0b",
+        weight: 5,
+        opacity: 0.9,
+        dashArray: "10, 8",
+        lineCap: "round",
+        lineJoin: "round",
+        interactive: false,
+      }).addTo(layer);
+
+      fetchOsrmRoadSnapped(customWaypoints).then((snapped) => {
+        if (snapped && snapped.length > 5 && layer) {
+          layer.removeLayer(tempLine);
+          currentSnappedPolylineRef.current = snapped;
+          L.polyline(snapped, {
+            color: "#ea580c",
+            weight: 6,
+            opacity: 0.95,
+            lineCap: "round",
+            lineJoin: "round",
+            interactive: false,
+          }).addTo(layer);
+
+          const svgRenderer = map._zfSvgRenderer || (map._zfSvgRenderer = L.svg().addTo(map));
+          L.polyline(snapped, {
+            renderer: svgRenderer,
+            color: "#ffffff",
+            weight: 3,
+            opacity: 0.95,
+            dashArray: "8, 16",
+            className: "zf-tv-flow-line",
+            interactive: false,
+          }).addTo(layer);
+        }
+      });
+    }
+  }, [customWaypoints]);
+
+  // Center map on hubCoord when campus changes and no active corridor is loaded
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map || !hubCoord || !Array.isArray(hubCoord)) return;
+    const [lat, lng] = hubCoord;
+    if (lat && lng && !corridor) {
+      map.setView([lat, lng], 13, { animate: true });
+    }
+  }, [hubCoord?.[0], hubCoord?.[1], corridor?.id]);
+
   // Render Corridor Route & Interactive Draggable Markers with Real OSRM Road Snapping
   useEffect(() => {
     const map = mapInstanceRef.current;
@@ -296,14 +434,7 @@ export default function EtmsRouteMakingMap({
 
     layerGroup.clearLayers();
 
-    if (!corridor) return;
-
-    const stops = [...(corridor.stops || [])].sort(
-      (a, b) => (Number(a.seq) || 0) - (Number(b.seq) || 0)
-    );
-    const isDrop = (corridor.direction || "logout").toLowerCase() === "logout";
-
-    // 1. Plot Campus Hub
+    // 1. ALWAYS Plot Campus Hub (even when 0 corridors exist!)
     const hubLat = Number(corridor?.site?.lat || (Array.isArray(hubCoord) ? hubCoord[0] : null) || 23.185768);
     const hubLng = Number(corridor?.site?.lng || (Array.isArray(hubCoord) ? hubCoord[1] : null) || 72.618352);
     if (!Number.isNaN(hubLat) && !Number.isNaN(hubLng)) {
@@ -313,10 +444,25 @@ export default function EtmsRouteMakingMap({
       }).addTo(layerGroup);
 
       hubMarker.bindTooltip(
-        `<strong>${corridor?.site?.name || "Corporate Campus Hub"}</strong><br/><span style="color:#64748b;font-size:10px;">HQ Departure & Arrival Point</span>`,
+        `<strong>${corridor?.site?.name || campusName || "Corporate Campus Hub"}</strong><br/><span style="color:#64748b;font-size:10px;">HQ Departure & Arrival Point</span>`,
         { direction: "top", offset: [0, -20] }
       );
+
+      hubMarker.on("click", (e) => {
+        if (drawRouteModeRef.current) {
+          L.DomEvent.stopPropagation(e);
+          setCustomWaypoints((prev) => [...prev, [hubLat, hubLng]]);
+          return;
+        }
+      });
     }
+
+    if (!corridor) return;
+
+    const stops = [...(corridor.stops || [])].sort(
+      (a, b) => (Number(a.seq) || 0) - (Number(b.seq) || 0)
+    );
+    const isDrop = (corridor.direction || "logout").toLowerCase() === "logout";
 
     // 2. Plot Stops & Make Them Draggable for Location Fine-Tuning
     const validStopCoords = [];
@@ -328,21 +474,28 @@ export default function EtmsRouteMakingMap({
       validStopCoords.push([lat, lng]);
       const isSelected = selectedStopId === s.id;
       const isFemale = s.is_female || s.gender === "F";
+      const isOutlier = s.is_outlier;
 
       const marker = L.marker([lat, lng], {
-        icon: createStopIcon(s.seq || idx + 1, idx === 0, idx === stops.length - 1, isFemale),
+        icon: createStopIcon(s.seq || idx + 1, idx === 0, idx === stops.length - 1, isFemale, false, isOutlier),
         draggable: true,
-        zIndexOffset: isSelected ? 500 : 100,
+        zIndexOffset: isSelected ? 500 : isOutlier ? 400 : 100,
       }).addTo(layerGroup);
 
       marker.bindTooltip(
         `<div style="font-size:11px;font-weight:700;color:#0f172a;">Stop #${s.seq || idx + 1}: ${s.point_addr || s.name || "Stop"}</div>
          <div style="font-size:10px;color:#64748b;">${s.passenger_name || s.name} · ${s.eta || "-"}</div>
-         <div style="font-size:9.5px;color:#ea580c;margin-top:2px;">Drag pin to fine-tune location</div>`,
+         ${isOutlier ? `<div style="font-size:10px;font-weight:800;color:#dc2626;margin-top:2px;">⚠️ OUTLIER: Located ${s.outlier_km || 50}km from Hub!</div>` : ""}
+         <div style="font-size:9.5px;color:#ea580c;margin-top:2px;">Drag pin to update location</div>`,
         { direction: "top", offset: [0, -14] }
       );
 
-      marker.on("click", () => {
+      marker.on("click", (e) => {
+        if (drawRouteModeRef.current) {
+          L.DomEvent.stopPropagation(e);
+          setCustomWaypoints((prev) => [...prev, [lat, lng]]);
+          return;
+        }
         if (onSelectStop) onSelectStop(s.id);
       });
 
@@ -354,73 +507,109 @@ export default function EtmsRouteMakingMap({
       });
     });
 
-    // 3. Render Snapped Road Polyline with Real Highway / Street Curves
-    let existingCoords = [];
-    if (corridor.planned_geometry) {
-      try {
-        const parsed = JSON.parse(corridor.planned_geometry);
-        if (Array.isArray(parsed) && parsed.length > 8) {
-          existingCoords = parsed
-            .filter((p) => Array.isArray(p) && p.length >= 2 && p[0] != null && p[1] != null && !Number.isNaN(Number(p[0])) && !Number.isNaN(Number(p[1])))
-            .map((p) => [Number(p[0]), Number(p[1])]);
-        }
-      } catch (_) {}
+    // 3. Render Snapped Road Polyline with Real Highway / Street Curves (only if not drawing custom route)
+    if (customWaypoints.length === 0) {
+      let existingCoords = [];
+      if (corridor.planned_geometry) {
+        try {
+          const parsed = JSON.parse(corridor.planned_geometry);
+          if (Array.isArray(parsed) && parsed.length > 8) {
+            existingCoords = parsed
+              .filter((p) => Array.isArray(p) && p.length >= 2 && p[0] != null && p[1] != null && !Number.isNaN(Number(p[0])) && !Number.isNaN(Number(p[1])))
+              .map((p) => [Number(p[0]), Number(p[1])]);
+          }
+        } catch (_) {}
+      }
+
+      const waypoints = isDrop
+        ? [[hubLat, hubLng], ...validStopCoords]
+        : [...validStopCoords, [hubLat, hubLng]];
+
+      if (existingCoords.length > 8) {
+        drawRoadPolyline(map, layerGroup, existingCoords);
+      } else if (waypoints.length >= 2) {
+        drawRoadPolyline(map, layerGroup, waypoints);
+
+        fetchOsrmRoadSnapped(waypoints).then((snapped) => {
+          if (snapped && snapped.length > 5) {
+            drawRoadPolyline(map, layerGroup, snapped);
+          }
+        });
+      }
     }
-
-    const waypoints = isDrop
-      ? [[hubLat, hubLng], ...validStopCoords]
-      : [...validStopCoords, [hubLat, hubLng]];
-
-    if (existingCoords.length > 8) {
-      // Use existing rich curve-snapped road geometry
-      drawRoadPolyline(map, layerGroup, existingCoords);
-    } else if (waypoints.length >= 2) {
-      // Draw initial fallback straight line first so there is zero delay
-      drawRoadPolyline(map, layerGroup, waypoints);
-
-      // Immediately fetch 100% realistic OSRM road geometry
-      fetchOsrmRoadSnapped(waypoints).then((snapped) => {
-        if (snapped && snapped.length > 5) {
-          drawRoadPolyline(map, layerGroup, snapped);
-        }
-      });
-    }
-  }, [corridor, hubCoord, selectedStopId, drawRoadPolyline]);
+  }, [corridor, hubCoord, selectedStopId, customWaypoints.length, drawRoadPolyline]);
 
   // Reset View Handler
   const handleResetView = () => {
     const map = mapInstanceRef.current;
-    if (!map || !corridor) return;
-    const stops = (corridor.stops || []).filter((s) => s.lat && s.lng);
-    const hubLat = Number(corridor?.site?.lat || hubCoord[0]);
-    const hubLng = Number(corridor?.site?.lng || hubCoord[1]);
-    const pts = [[hubLat, hubLng], ...stops.map((s) => [Number(s.lat), Number(s.lng)])];
-    try {
-      map.fitBounds(L.latLngBounds(pts), { padding: [40, 40], maxZoom: 15 });
-    } catch (_) {}
+    if (!map) return;
+    if (corridor && (corridor.stops || []).length > 0) {
+      const stops = (corridor.stops || []).filter((s) => s.lat && s.lng);
+      const hubLat = Number(corridor?.site?.lat || hubCoord[0]);
+      const hubLng = Number(corridor?.site?.lng || hubCoord[1]);
+      const pts = [[hubLat, hubLng], ...stops.map((s) => [Number(s.lat), Number(s.lng)])];
+      try {
+        map.fitBounds(L.latLngBounds(pts), { padding: [40, 40], maxZoom: 15 });
+      } catch (_) {}
+    } else {
+      const hubLat = Number(corridor?.site?.lat || (Array.isArray(hubCoord) ? hubCoord[0] : 23.185768));
+      const hubLng = Number(corridor?.site?.lng || (Array.isArray(hubCoord) ? hubCoord[1] : 72.618352));
+      map.setView([hubLat, hubLng], 13, { animate: true });
+    }
   };
 
-  // Check if AI Pill should be shown (Only when there is an active actionable suggestion that is NOT already optimal)
+  // Auto-Load Current Corridor Stops into Pencil Waypoints for Quick Rubber-Band Route Snapping
+  const handleLoadStopsToPencil = () => {
+    if (!corridor) return;
+    const stops = [...(corridor.stops || [])].sort((a, b) => (Number(a.seq) || 0) - (Number(b.seq) || 0));
+    const valid = stops.filter((s) => s.lat && s.lng).map((s) => [Number(Number(s.lat).toFixed(6)), Number(Number(s.lng).toFixed(6))]);
+    const hubLat = Number(corridor?.site?.lat || (Array.isArray(hubCoord) ? hubCoord[0] : 23.185768));
+    const hubLng = Number(corridor?.site?.lng || (Array.isArray(hubCoord) ? hubCoord[1] : 72.618352));
+    const isDrop = (corridor.direction || "logout").toLowerCase() === "logout";
+    const hubPt = [Number(hubLat.toFixed(6)), Number(hubLng.toFixed(6))];
+    const pts = isDrop ? [hubPt, ...valid] : [...valid, hubPt];
+    if (pts.length >= 2) {
+      setCustomWaypoints(pts);
+    }
+  };
+
+  // Finish Pencil Drawing
+  const handleFinishCustomDrawing = () => {
+    if (onAddCustomWaypoints && customWaypoints.length >= 2) {
+      onAddCustomWaypoints(customWaypoints, currentSnappedPolylineRef.current);
+    }
+    setDrawRouteMode(false);
+    setCustomWaypoints([]);
+  };
+
   const showAiActionPill = aiSuggestion && !aiSuggestion.isOptimal && !dismissedAiPill && aiSuggestion.savedKm > 0;
 
   return (
-    <div style={{ position: "relative", width: "100%", height: "100%", background: "#0f172a" }}>
+    <div
+      style={{
+        position: "relative",
+        width: "100%",
+        height: "100%",
+        background: "#0f172a",
+        cursor: drawRouteMode ? "crosshair" : "default",
+      }}
+    >
       {/* Map DOM Canvas */}
       <div ref={mapContainerRef} style={{ width: "100%", height: "100%" }} />
 
-      {/* TOP-LEFT TOOLBAR: Street | Dark Radar | Satellite */}
+      {/* BOTTOM-LEFT LAYER TOOLBAR: Street | Dark Radar | Satellite (Stacked neatly above legend) */}
       <div
         style={{
           position: "absolute",
-          top: 12,
+          bottom: 38,
           left: 12,
-          zIndex: 1000,
+          zIndex: 999,
           display: "flex",
-          background: "rgba(15, 23, 42, 0.9)",
+          background: "rgba(15, 23, 42, 0.92)",
           backdropFilter: "blur(8px)",
           border: "1px solid rgba(255, 255, 255, 0.15)",
-          borderRadius: 8,
-          padding: 3,
+          borderRadius: 6,
+          padding: 2,
           boxShadow: "0 4px 14px rgba(0,0,0,0.35)",
         }}
       >
@@ -446,7 +635,152 @@ export default function EtmsRouteMakingMap({
         ))}
       </div>
 
-      {/* TOP-RIGHT TOOLBAR: Avoidance Zone, Reset, and Panel Toggles in Fullscreen */}
+      {/* TOP-CENTER FLOATING PILL: Compact Drawing HUD */}
+      {drawRouteMode && (
+        <div
+          style={{
+            position: "absolute",
+            top: 12,
+            left: "50%",
+            transform: "translateX(-50%)",
+            zIndex: 1001,
+            background: "rgba(15, 23, 42, 0.94)",
+            backdropFilter: "blur(12px)",
+            border: "1px solid rgba(249, 115, 22, 0.6)",
+            borderRadius: 20,
+            padding: "4px 12px",
+            color: "#ffffff",
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            boxShadow: "0 6px 20px rgba(0,0,0,0.5)",
+            boxSizing: "border-box",
+            height: 36,
+          }}
+        >
+          <span style={{ fontSize: 13 }}>✏️</span>
+          <span style={{ fontSize: 11, fontWeight: 800, color: "#f97316", whiteSpace: "nowrap" }}>
+            {customWaypoints.length === 0
+              ? "Click Map to Start (Point A)"
+              : customWaypoints.length === 1
+              ? "Click Next Point (Point B)"
+              : `Drafting: ${customWaypoints.length} pts`}
+          </span>
+
+          <span style={{ color: "#475569" }}>|</span>
+
+          {customWaypoints.length < 2 && corridor?.stops?.length > 0 && (
+            <button
+              type="button"
+              onClick={handleLoadStopsToPencil}
+              title="Auto-load all current stops into draggable pins"
+              style={{
+                border: "1px solid #f97316",
+                background: "rgba(249, 115, 22, 0.15)",
+                color: "#fdba74",
+                fontSize: 10,
+                fontWeight: 700,
+                padding: "2px 8px",
+                borderRadius: 4,
+                cursor: "pointer",
+                whiteSpace: "nowrap",
+              }}
+            >
+              ⚡ Load Stops
+            </button>
+          )}
+
+          {customWaypoints.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setCustomWaypoints((prev) => prev.slice(0, -1))}
+              title="Undo last point"
+              style={{
+                border: "1px solid rgba(255, 255, 255, 0.2)",
+                background: "#334155",
+                color: "#ffffff",
+                fontSize: 10,
+                fontWeight: 700,
+                padding: "2px 8px",
+                borderRadius: 4,
+                cursor: "pointer",
+                whiteSpace: "nowrap",
+              }}
+            >
+              ↩ Undo
+            </button>
+          )}
+
+          {customWaypoints.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setCustomWaypoints([])}
+              title="Clear all points"
+              style={{
+                border: "1px solid rgba(255, 255, 255, 0.2)",
+                background: "#475569",
+                color: "#ffffff",
+                fontSize: 10,
+                fontWeight: 700,
+                padding: "2px 8px",
+                borderRadius: 4,
+                cursor: "pointer",
+                whiteSpace: "nowrap",
+              }}
+            >
+              🗑️ Clear
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={handleFinishCustomDrawing}
+            disabled={customWaypoints.length < 2}
+            title={customWaypoints.length < 2 ? "Click at least 2 points (A and B)" : "Apply drawn road route"}
+            style={{
+              border: "none",
+              background: customWaypoints.length >= 2 ? "#16a34a" : "#475569",
+              color: "#ffffff",
+              fontSize: 10.5,
+              fontWeight: 800,
+              padding: "3px 10px",
+              borderRadius: 5,
+              cursor: customWaypoints.length >= 2 ? "pointer" : "not-allowed",
+              opacity: customWaypoints.length >= 2 ? 1 : 0.6,
+              display: "flex",
+              alignItems: "center",
+              gap: 3,
+              whiteSpace: "nowrap",
+              boxShadow: customWaypoints.length >= 2 ? "0 2px 8px rgba(22, 163, 74, 0.4)" : "none",
+            }}
+          >
+            <span>✓</span>
+            <span>Apply Route</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setDrawRouteMode(false);
+              setCustomWaypoints([]);
+            }}
+            title="Cancel drawing"
+            style={{
+              border: "none",
+              background: "transparent",
+              color: "#94a3b8",
+              fontSize: 13,
+              fontWeight: 700,
+              cursor: "pointer",
+              padding: "0 2px",
+            }}
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
+      {/* TOP-RIGHT TOOLBAR: Pencil Route Draw, Avoidance Zone, Reset, and Fullscreen Toggles */}
       <div
         style={{
           position: "absolute",
@@ -499,9 +833,40 @@ export default function EtmsRouteMakingMap({
           </button>
         )}
 
+        {/* 1. PENCIL ROUTE DRAWING TOOL */}
         <button
           type="button"
-          onClick={() => setAvoidanceMode(!avoidanceMode)}
+          onClick={() => {
+            setDrawRouteMode(!drawRouteMode);
+            setAvoidanceMode(false);
+          }}
+          style={{
+            border: drawRouteMode ? "1.5px solid #f97316" : "1px solid rgba(255, 255, 255, 0.2)",
+            background: drawRouteMode ? "#ea580c" : "rgba(15, 23, 42, 0.88)",
+            backdropFilter: "blur(8px)",
+            color: "#ffffff",
+            fontSize: 10.5,
+            fontWeight: 700,
+            padding: "5px 12px",
+            borderRadius: 6,
+            cursor: "pointer",
+            boxShadow: "0 4px 14px rgba(0,0,0,0.25)",
+            display: "flex",
+            alignItems: "center",
+            gap: 5,
+          }}
+        >
+          <span>✏️</span>
+          <span>{drawRouteMode ? "Drawing Active..." : "Pencil: Draw Route"}</span>
+        </button>
+
+        {/* 2. AVOIDANCE / DANGER ZONE TOOL */}
+        <button
+          type="button"
+          onClick={() => {
+            setAvoidanceMode(!avoidanceMode);
+            setDrawRouteMode(false);
+          }}
           style={{
             border: avoidanceMode ? "1px solid #ef4444" : "1px solid rgba(255, 255, 255, 0.2)",
             background: avoidanceMode ? "#ef4444" : "rgba(15, 23, 42, 0.88)",
@@ -518,8 +883,8 @@ export default function EtmsRouteMakingMap({
             gap: 5,
           }}
         >
-          <span>✏️</span>
-          <span>{avoidanceMode ? "Click Map to Mark Zone" : "Draw Avoidance Zone"}</span>
+          <span>⚠️</span>
+          <span>{avoidanceMode ? "Click Map to Mark" : "Avoidance Zone"}</span>
         </button>
 
         {avoidanceZones.length > 0 && (
@@ -538,14 +903,40 @@ export default function EtmsRouteMakingMap({
               cursor: "pointer",
             }}
           >
-            Clear Zones ({avoidanceZones.length})
+            Clear ({avoidanceZones.length})
+          </button>
+        )}
+
+        {/* Reset Custom Road Curvature to Default Shortest Road (only when custom geometry exists!) */}
+        {corridor?.planned_geometry && onResetRouteGeometry && (
+          <button
+            type="button"
+            onClick={onResetRouteGeometry}
+            title="Reset custom curved road line to standard direct road path"
+            style={{
+              border: "1px solid rgba(245, 158, 11, 0.4)",
+              background: "rgba(245, 158, 11, 0.15)",
+              backdropFilter: "blur(8px)",
+              color: "#fbbf24",
+              fontSize: 10.5,
+              fontWeight: 700,
+              padding: "5px 10px",
+              borderRadius: 6,
+              cursor: "pointer",
+              display: "flex",
+              alignItems: "center",
+              gap: 4,
+            }}
+          >
+            <span>↺</span>
+            <span>Default Road</span>
           </button>
         )}
 
         <button
           type="button"
           onClick={handleResetView}
-          title="Reset to Active Corridor"
+          title="Recenter & fit map view"
           style={{
             border: "1px solid rgba(255, 255, 255, 0.2)",
             background: "rgba(15, 23, 42, 0.88)",
@@ -562,7 +953,7 @@ export default function EtmsRouteMakingMap({
           }}
         >
           <span>⟲</span>
-          <span>Reset</span>
+          <span>Fit Map</span>
         </button>
       </div>
 
@@ -667,7 +1058,7 @@ export default function EtmsRouteMakingMap({
           <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#7c3aed" }} />
           Escort Mandate
         </span>
-        <span style={{ color: "#94a3b8" }}>· Rubber-band: Drag pin to re-locate</span>
+        <span style={{ color: "#94a3b8" }}>· Drag pin to update location</span>
       </div>
     </div>
   );

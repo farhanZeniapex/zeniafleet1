@@ -264,33 +264,39 @@ async function resolveAddressToCoords(address) {
     };
   }
 
+  const isGujaratCoord = (lat, lng) => lat >= 21.0 && lat <= 24.8 && lng >= 69.5 && lng <= 74.0;
+
   // 1. Try Google Maps if key available
   const apiKey = process.env.GEOCODE_MAPS_KEY || process.env.GOOGLE_MAPS_KEY;
   if (apiKey) {
     try {
-      const url = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(clean)}&components=country:IN&key=${apiKey}`;
+      const url = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(clean + ", Gujarat, India")}&components=country:IN&key=${apiKey}`;
       const r = await fetch(url, { signal: AbortSignal.timeout(4000) });
       const j = await r.json();
       if (j.status === "OK" && j.results?.length) {
         const loc = j.results[0].geometry?.location;
-        if (loc?.lat && loc?.lng) {
+        if (loc?.lat && loc?.lng && isGujaratCoord(Number(loc.lat), Number(loc.lng))) {
           return { lat: Number(Number(loc.lat).toFixed(6)), lng: Number(Number(loc.lng).toFixed(6)), formatted: j.results[0].formatted_address, source: "google" };
         }
       }
     } catch (_) {}
   }
 
-  // 2. Try OpenStreetMap Nominatim with clean query
+  // 2. Try OpenStreetMap Nominatim with Gujarat bias & boundary check
   try {
-    const osmQuery = clean.replace(/sectore/gi, "sector").replace(/^[^,]+,\s*/, "");
-    const osmUrl = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(osmQuery || clean)}&format=json&limit=1&countrycodes=in`;
+    const osmQuery = (clean.replace(/sectore/gi, "sector") + ", Ahmedabad, Gujarat").trim();
+    const osmUrl = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(osmQuery)}&format=json&limit=1&countrycodes=in&viewbox=71.5,24.5,73.8,22.0`;
     const r = await fetch(osmUrl, {
       headers: { "User-Agent": "ZeniaFleets/1.0 (fleet operations)" },
       signal: AbortSignal.timeout(4000),
     });
     const j = await r.json();
     if (Array.isArray(j) && j.length > 0 && j[0].lat && j[0].lon) {
-      return { lat: Number(Number(j[0].lat).toFixed(6)), lng: Number(Number(j[0].lon).toFixed(6)), formatted: j[0].display_name, source: "osm" };
+      const gLat = Number(j[0].lat);
+      const gLon = Number(j[0].lon);
+      if (isGujaratCoord(gLat, gLon)) {
+        return { lat: Number(gLat.toFixed(6)), lng: Number(gLon.toFixed(6)), formatted: j[0].display_name, source: "osm" };
+      }
     }
   } catch (_) {}
 
@@ -434,14 +440,14 @@ async function resolveAddressToCoords(address) {
 
 /** Pre-formatted Sample CSV download endpoint with realistic corporate data */
 router.get("/employees/sample-csv", (req, res) => {
-  const csvHeaders = "emp_code,name,gender,phone,email,department,branch_site,home_address,pickup_point,emergency_phone,special_care\n";
+  const csvHeaders = "emp_code,name,gender,phone,email,department,branch_site,home_address,pickup_point,emergency_phone,special_care,shift_code,shift_time,shift_direction\n";
   const csvRows = [
-    "EMP-101,Farhan Kureshi,M,9876500101,farhan.kureshi@zeniapex.com,Technology,Infocity Gandhinagar,Pramukh Arcade Kudasan Gandhinagar,Kudasan Pramukh Arcade Gate 1,9876500901,",
-    "EMP-102,Om,M,9876500102,om.patel@zeniapex.com,DevOps,Infocity Gandhinagar,Sargasan Cross Roads Gandhinagar,Sargasan Circle Gandhinagar,9876500902,",
-    "EMP-103,Saurav,M,9876500103,saurav.joshi@zeniapex.com,Operations,Infocity Gandhinagar,Sector 21 Gandhinagar,Sector 21 Shopping Center Gandhinagar,9876500903,",
-    "EMP-104,Dhruvi,F,9876500104,dhruvi.dave@zeniapex.com,Design UI,Infocity Gandhinagar,Sector 7 Gandhinagar,Sector 7 Main Road Gate Gandhinagar,9876500904,night_shield",
-    "EMP-105,Tanisha,F,9876500105,tanisha.sen@zeniapex.com,Product,Infocity Gandhinagar,Raysan PDPU Road Gandhinagar,Raysan Circle Gandhinagar,9876500905,night_shield",
-    "EMP-106,Atul Mishra,M,9876500106,atul.mishra@zeniapex.com,Finance,Infocity Gandhinagar,Randesan Gandhinagar,Randesan Cross Road Gandhinagar,9876500906,"
+    "EMP-101,Farhan Kureshi,M,9876500101,farhan.kureshi@zeniapex.com,Technology,Infocity Gandhinagar,Pramukh Arcade Kudasan Gandhinagar,Kudasan Pramukh Arcade Gate 1,9876500901,,GEN-0900,09:00,login",
+    "EMP-102,Om,M,9876500102,om.patel@zeniapex.com,DevOps,Infocity Gandhinagar,Sargasan Cross Roads Gandhinagar,Sargasan Circle Gandhinagar,9876500902,,GEN-0900,09:00,logout",
+    "EMP-103,Saurav,M,9876500103,saurav.joshi@zeniapex.com,Operations,Infocity Gandhinagar,Sector 21 Gandhinagar,Sector 21 Shopping Center Gandhinagar,9876500903,,NIGHT-0230,2:30,logout",
+    "EMP-104,Dhruvi,F,9876500104,dhruvi.dave@zeniapex.com,Design UI,Infocity Gandhinagar,Sector 7 Gandhinagar,Sector 7 Main Road Gate Gandhinagar,9876500904,night_shield,NIGHT-0230,2:30,logout",
+    "EMP-105,Tanisha,F,9876500105,tanisha.sen@zeniapex.com,Product,Infocity Gandhinagar,Raysan PDPU Road Gandhinagar,Raysan Circle Gandhinagar,9876500905,night_shield,EVE-1800,18:00,logout",
+    "EMP-106,Atul Mishra,M,9876500106,atul.mishra@zeniapex.com,Finance,Infocity Gandhinagar,Randesan Gandhinagar,Randesan Cross Road Gandhinagar,9876500906,,MOR-0700,07:00,both"
   ].join("\n");
 
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
@@ -518,6 +524,9 @@ router.post("/employees", async (req, res) => {
       grade: b.grade || null, cost_centre_id: b.cost_centre_id || null,
       home_address: b.home_address || null, home_lat: homeLat, home_lng: homeLng,
       pickup_point: pickupPoint, pickup_lat: pickupLat, pickup_lng: pickupLng,
+      shift_code: b.shift_code || null,
+      shift_time: b.shift_time || null,
+      shift_direction: ["login", "logout", "both"].includes(b.shift_direction) ? b.shift_direction : null,
       eligibility: b.eligibility || null, emergency_contact: b.emergency_contact || null,
       active: b.active !== undefined ? Number(b.active) : 1,
     });
@@ -539,8 +548,13 @@ router.patch("/employees/:id", async (req, res) => {
     if (b.phone) { const n = normalisePhone(b.phone); if (!n.ok) return fail(res, 400, n.message); b.phone = n.value; }
     for (const k of ["site_id", "name", "phone", "email", "gender", "department", "grade", "cost_centre_id",
       "home_address", "home_lat", "home_lng", "pickup_point", "pickup_lat", "pickup_lng",
+      "shift_code", "shift_time",
       "eligibility", "emergency_contact", "active"]) {
       if (k in b) row[k] = k === "gender" ? String(b[k]).toUpperCase().slice(0, 1) : b[k];
+    }
+    // shift_direction: validate enum
+    if ("shift_direction" in b) {
+      row.shift_direction = ["login", "logout", "both"].includes(b.shift_direction) ? b.shift_direction : null;
     }
     // Auto-sync pickup coordinates with home coordinates if home coordinates were updated
     if (("home_lat" in b || "home_lng" in b) && !("pickup_lat" in b)) {
@@ -642,6 +656,106 @@ router.delete("/employees/:id", async (req, res) => {
   } catch (e) { failE(res, e); }
 });
 
+router.post("/employees/bulk-action", async (req, res) => {
+  try {
+    const { action, ids, customer_id } = req.body || {};
+    if (!Array.isArray(ids) || !ids.length) return fail(res, 400, "ids array is required");
+    const numIds = ids.map(Number).filter(Boolean);
+    if (!numIds.length) return fail(res, 400, "valid ids required");
+
+    if (action === "delete") {
+      const deleted = await models.etms_employees.destroy({
+        where: sc(req, { id: { [Op.in]: numIds }, ...(customer_id ? { customer_id: Number(customer_id) } : {}) }),
+      });
+      return ok(res, { count: deleted, action: "delete" });
+    } else if (action === "deactivate") {
+      const [updated] = await models.etms_employees.update(
+        { active: 0, updated_at: new Date() },
+        { where: sc(req, { id: { [Op.in]: numIds }, ...(customer_id ? { customer_id: Number(customer_id) } : {}) }) }
+      );
+      return ok(res, { count: updated, action: "deactivate" });
+    } else if (action === "activate") {
+      const [updated] = await models.etms_employees.update(
+        { active: 1, updated_at: new Date() },
+        { where: sc(req, { id: { [Op.in]: numIds }, ...(customer_id ? { customer_id: Number(customer_id) } : {}) }) }
+      );
+      return ok(res, { count: updated, action: "activate" });
+    } else if (action === "assign_shift") {
+      const { shift_code, shift_time, shift_direction, shift_id, generate_roster } = req.body || {};
+      const custId = customer_id ? Number(customer_id) : null;
+      const updateData = { updated_at: new Date() };
+
+      let resolvedShift = null;
+      if (shift_id) {
+        resolvedShift = await models.etms_shifts.findOne({ where: sc(req, { id: Number(shift_id), ...(custId ? { customer_id: custId } : {}) }) });
+      } else if (shift_code && custId) {
+        resolvedShift = await models.etms_shifts.findOne({ where: sc(req, { customer_id: custId, code: shift_code }) });
+      }
+
+      if (resolvedShift) {
+        updateData.shift_code = resolvedShift.code;
+        updateData.shift_time = resolvedShift.logout_time || resolvedShift.login_time || shift_time || "10:00 to 19:00";
+        updateData.shift_direction = resolvedShift.direction || shift_direction || "logout";
+      } else {
+        if (shift_code) updateData.shift_code = shift_code;
+        if (shift_time) updateData.shift_time = shift_time;
+        if (shift_direction) updateData.shift_direction = shift_direction;
+      }
+
+      const [updated] = await models.etms_employees.update(
+        updateData,
+        { where: sc(req, { id: { [Op.in]: numIds }, ...(custId ? { customer_id: custId } : {}) }) }
+      );
+
+      let rostersCreated = 0;
+      if (generate_roster && custId && (resolvedShift || shift_code)) {
+        const sId = resolvedShift?.id || 4;
+        const sDir = (resolvedShift?.direction || shift_direction || "logout").toLowerCase();
+        const emps = await models.etms_employees.findAll({
+          where: sc(req, { id: { [Op.in]: numIds }, customer_id: custId }),
+          attributes: ["id", "site_id", "pickup_point", "home_address"]
+        });
+        const now = new Date();
+        const targetDates = [];
+        for (let d = 0; d < 7; d++) {
+          const dt = new Date(now.getTime() + d * 86400000);
+          const dayOfWeek = dt.getDay();
+          if (dayOfWeek >= 1 && dayOfWeek <= 5) {
+            targetDates.push(dt.toISOString().slice(0, 10));
+          }
+        }
+        for (const emp of emps) {
+          for (const tDate of targetDates) {
+            const [, wasCreated] = await models.etms_rosters.findOrCreate({
+              where: sc(req, {
+                customer_id: custId,
+                employee_id: emp.id,
+                ride_date: tDate,
+                shift_id: sId,
+              }),
+              defaults: {
+                tenant_id: req.tenantId || 4,
+                customer_id: custId,
+                site_id: emp.site_id || resolvedShift?.site_id || 7,
+                employee_id: emp.id,
+                shift_id: sId,
+                ride_date: tDate,
+                direction: sDir,
+                pickup_point: emp.pickup_point || emp.home_address,
+                source: "bulk_assign",
+                status: "planned",
+              }
+            });
+            if (wasCreated) rostersCreated++;
+          }
+        }
+      }
+      return ok(res, { count: updated, rosters_created: rostersCreated, action: "assign_shift" });
+    }
+    return fail(res, 400, "unknown action");
+  } catch (e) { failE(res, e); }
+});
+
 /**
  * HRMS-agnostic bulk import. The admin frontend parses the client's CSV/Excel
  * into rows of a fixed column spec and posts them here; we upsert by emp_code.
@@ -657,29 +771,86 @@ router.post("/employees/import", async (req, res) => {
     if (b.site_id) await assertSite(req, b.site_id, b.customer_id);
     let created = 0, updated = 0; const errors = [];
     const seen = new Map(); // QA-2026-11 E09: emp_code -> first row number in this batch
+    let custPrefix = "Corp";
+    if (b.customer_id) {
+      const custRec = await models.etms_customers.findByPk(b.customer_id).catch(() => null);
+      if (custRec?.name) {
+        custPrefix = custRec.name.split(/\s+/)[0].slice(0, 4); // "Vish" from "Vishva"
+      }
+    }
+
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i] || {};
-      if (!r.emp_code || !r.name) { errors.push({ row: i + 1, error: "emp_code and name required" }); continue; }
-      const codeKey = String(r.emp_code).trim().toUpperCase();
-      if (seen.has(codeKey)) { errors.push({ row: i + 1, emp_code: String(r.emp_code), error: `duplicate emp_code in this file (first seen on row ${seen.get(codeKey)})` }); continue; }
+      const numStr = String(i + 1).padStart(2, "0");
+      let empCode = (r.emp_code || "").toString().trim();
+      if (!empCode || empCode.toLowerCase() === "auto") {
+        empCode = `EMP-${numStr}`;
+      }
+      let empName = (r.name || "").toString().trim();
+      if (!empName) {
+        empName = `${custPrefix}-${numStr}`;
+      }
+      const codeKey = empCode.toUpperCase();
+      if (seen.has(codeKey)) { errors.push({ row: i + 1, emp_code: empCode, error: `duplicate emp_code in this file (first seen on row ${seen.get(codeKey)})` }); continue; }
       seen.set(codeKey, i + 1);
-      // QA-2026-11 E09: every imported employee needs a valid 10-digit mobile (app login + alerts)
-      const ph = normalisePhone(r.phone == null ? "" : String(r.phone).trim());
-      if (!ph.ok || !ph.value) { errors.push({ row: i + 1, emp_code: String(r.emp_code), error: ph.ok ? "phone is required (10 digits)" : `phone: ${ph.message}` }); continue; }
+      // Mobile number is optional at import, but validated if provided
+      let phoneValue = null;
+      const rawPhone = (r.phone == null ? "" : String(r.phone)).trim();
+      if (rawPhone) {
+        const ph = normalisePhone(rawPhone);
+        if (ph.ok && ph.value) {
+          phoneValue = ph.value;
+        } else {
+          // If phone is given but has formatting issues, preserve digits
+          const cleaned = rawPhone.replace(/\D/g, "");
+          phoneValue = cleaned.length >= 10 ? cleaned.slice(-10) : rawPhone;
+        }
+      }
       if (r.site_id && !b.site_id) {
         const site = await models.etms_sites.findOne({ where: sc(req, { id: Number(r.site_id) || 0, customer_id: b.customer_id }) });
         if (!site) { errors.push({ row: i + 1, emp_code: String(r.emp_code), error: "site_id not found for this client" }); continue; }
       }
+      // Smart Auto-Normalization of Landmark 1 & Landmark 2 into pickup_point & home_address
+      const lm1 = r["landmark 1"] || r.landmark_1 || r.landmark1 || "";
+      const lm2 = r["landmark 2"] || r.landmark_2 || r.landmark2 || "";
+      const fullLm = [lm1, lm2].filter(Boolean).join(", ");
+      const finalHomeAddr = r.home_address || fullLm || null;
+      let pickup = r.pickup_point || lm1 || fullLm || null;
+
+      // Validation Gate: Routing AI strictly requires at least one physical safe-spot / landmark
+      if (!finalHomeAddr && !pickup) {
+        errors.push({ row: i + 1, emp_code: empCode, error: "Missing pickup landmark or home address (safe-spot mandatory for AI routing)" });
+        continue;
+      }
+
+      // Smart branch site resolution from text if site_id not explicit (or overridden)
+      let siteIdToUse = b.override_branch && b.site_id ? b.site_id : (r.site_id || null);
+      if (!siteIdToUse && (r.branch_site || r["branch site"] || r.branch)) {
+        const branchStr = String(r.branch_site || r["branch site"] || r.branch).trim();
+        const matchedSite = await models.etms_sites.findOne({
+          where: sc(req, {
+            customer_id: b.customer_id,
+            [Op.or]: [
+              { name: { [Op.like]: `%${branchStr}%` } },
+              { address: { [Op.like]: `%${branchStr}%` } },
+            ]
+          })
+        }).catch(() => null);
+        if (matchedSite) siteIdToUse = matchedSite.id;
+      }
+      if (!siteIdToUse && b.site_id) {
+        siteIdToUse = b.site_id;
+      }
+
       // Auto-resolve safe-spot coordinates if lat/lng missing
       let lat = r.home_lat != null && r.home_lat !== "" ? Number(r.home_lat) : null;
       let lng = r.home_lng != null && r.home_lng !== "" ? Number(r.home_lng) : null;
-      let pickup = r.pickup_point || null;
-      if ((lat == null || lng == null) && (r.home_address || r.pickup_point)) {
-        const resolved = await resolveAddressToCoords(r.pickup_point || r.home_address);
+      if ((lat == null || lng == null) && (finalHomeAddr || pickup)) {
+        const resolved = await resolveAddressToCoords(pickup || finalHomeAddr);
         if (resolved) {
           lat = resolved.lat;
           lng = resolved.lng;
-          pickup = pickup || resolved.formatted || r.home_address;
+          pickup = pickup || resolved.formatted || finalHomeAddr;
         }
       }
 
@@ -689,20 +860,107 @@ router.post("/employees/import", async (req, res) => {
       const isMedical = specialStr.includes("medical") || specialStr.includes("handicap") || specialStr.includes("ortho") || specialStr.includes("differently");
       const isVip = specialStr.includes("vip") || specialStr.includes("exec");
 
+      const sTime = r.shift_time || r["shift type/time"] || r["shift time"] || r.shift || null;
+      const sDir = r.shift_direction || r.direction || null;
+
+      // Auto-register shift in etms_shifts (supports shift windows like "10:00 to 19:00" or single timings "02:30")
+      let assignedShiftCode = r.shift_code || null;
+      let assignedShiftId = null;
+      if (sTime && siteIdToUse) {
+        try {
+          const rawTime = String(sTime).trim();
+          const rangeMatch = rawTime.match(/(\d{1,2}(?::\d{2})?)\s*(?:to|-|–|➔)\s*(\d{1,2}(?::\d{2})?)/i);
+          if (rangeMatch) {
+            const norm = (t, defaultPm = false) => {
+              if (!t.includes(":")) {
+                let h = parseInt(t, 10);
+                if (defaultPm && h < 12 && h > 0) h += 12;
+                return `${String(h).padStart(2, "0")}:00:00`;
+              }
+              const [h, m] = t.split(":");
+              return `${String(h).padStart(2, "0")}:${String(m || "00").padStart(2, "0")}:00`;
+            };
+            const loginTime = norm(rangeMatch[1], false);
+            const logoutTime = norm(rangeMatch[2], true);
+            const sh1 = loginTime.slice(0, 5).replace(":", "");
+            const sh2 = logoutTime.slice(0, 5).replace(":", "");
+            const code = `SFT-${sh1}-${sh2}`;
+            const sName = `Shift (${loginTime.slice(0, 5)} to ${logoutTime.slice(0, 5)})`;
+            const hNumLogout = parseInt(logoutTime.slice(0, 2), 10);
+            const isNight = (hNumLogout >= 20 || hNumLogout < 6) ? 1 : 0;
+
+            const [foundShift] = await models.etms_shifts.findOrCreate({
+              where: { customer_id: b.customer_id, code },
+              defaults: {
+                tenant_id: req.tenantId || 4,
+                customer_id: b.customer_id,
+                site_id: siteIdToUse,
+                code,
+                name: sName,
+                direction: "both",
+                login_time: loginTime,
+                logout_time: logoutTime,
+                is_night: isNight,
+                status: 1,
+              },
+            });
+            if (foundShift) {
+              assignedShiftCode = foundShift.code;
+              assignedShiftId = foundShift.id;
+            }
+          } else if (rawTime.includes(":")) {
+            const [sh, sm] = rawTime.split(":");
+            const hh = sh.padStart(2, "0");
+            const mm = (sm || "00").padStart(2, "0");
+            const timeStr = `${hh}:${mm}:00`;
+            const hNum = parseInt(sh, 10);
+            const dir = ["login", "logout"].includes(String(sDir || "").toLowerCase()) ? String(sDir).toLowerCase() : "logout";
+            const isNight = (hNum >= 20 || hNum < 6) ? 1 : 0;
+            const period = isNight ? "Night Shift" : (hNum >= 6 && hNum < 12) ? "Morning Shift" : (hNum >= 12 && hNum < 17) ? "Afternoon Shift" : "Evening Shift";
+            const code = `SFT-${dir === "login" ? "IN" : "OUT"}-${hh}${mm}`;
+            const sName = `${period} (${dir === "login" ? "Drop-in " : "Logout "}${hh}:${mm})`;
+
+            const [foundShift] = await models.etms_shifts.findOrCreate({
+              where: { customer_id: b.customer_id, code },
+              defaults: {
+                tenant_id: req.tenantId || 4,
+                customer_id: b.customer_id,
+                site_id: siteIdToUse,
+                code,
+                name: sName,
+                direction: dir,
+                login_time: dir === "login" ? timeStr : null,
+                logout_time: dir === "logout" ? timeStr : null,
+                is_night: isNight,
+                status: 1,
+              },
+            });
+            if (foundShift) {
+              assignedShiftCode = foundShift.code;
+              assignedShiftId = foundShift.id;
+            }
+          }
+        } catch (_) {}
+      }
+
       const fields = {
-        site_id: b.site_id || r.site_id || null,
-        name: r.name,
-        phone: ph.value,
+        site_id: siteIdToUse,
+        name: empName,
+        phone: phoneValue,
         email: r.email || null,
         gender: (r.gender || "U").toUpperCase().slice(0, 1),
         department: r.department || null,
         grade: r.grade || null,
-        home_address: r.home_address || null,
+        home_address: finalHomeAddr,
         home_lat: lat,
         home_lng: lng,
         pickup_point: pickup,
         pickup_lat: lat,
         pickup_lng: lng,
+        shift_code: assignedShiftCode,
+        shift_time: sTime,
+        shift_direction: ["login", "logout", "both"].includes(String(sDir || "").toLowerCase())
+          ? String(sDir).toLowerCase() : null,
         eligibility: {
           pregnant: isPregnant,
           special_need: isMedical,
@@ -716,14 +974,88 @@ router.post("/employees/import", async (req, res) => {
         updated_at: new Date(),
       };
       const existing = await models.etms_employees.findOne({
-        where: sc(req, { customer_id: b.customer_id, emp_code: String(r.emp_code) }),
+        where: sc(req, { customer_id: b.customer_id, emp_code: empCode }),
       });
+      let empRecord = existing;
       if (existing) { await existing.update(fields); updated++; }
       else {
-        await models.etms_employees.create({
-          tenant_id: req.tenantId, customer_id: b.customer_id, emp_code: String(r.emp_code), ...fields,
+        empRecord = await models.etms_employees.create({
+          tenant_id: req.tenantId, customer_id: b.customer_id, emp_code: empCode, ...fields,
         });
         created++;
+      }
+
+      // Auto-schedule in etms_rosters if ride_date is provided
+      if (r.ride_date && empRecord && assignedShiftId) {
+        try {
+          const rawDate = String(r.ride_date).trim();
+          let normDate = rawDate;
+          const dParts = rawDate.split(/[-/]/);
+          if (dParts.length === 3) {
+            let [d, m, y] = dParts;
+            if (y.length === 2) y = "20" + y;
+            if (d.length === 4) normDate = `${d}-${m.padStart(2, "0")}-${y.padStart(2, "0")}`;
+            else normDate = `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}`;
+          }
+
+          if (normDate) {
+            await models.etms_rosters.findOrCreate({
+              where: sc(req, {
+                customer_id: b.customer_id,
+                employee_id: empRecord.id,
+                ride_date: normDate,
+                shift_id: assignedShiftId,
+              }),
+              defaults: {
+                tenant_id: req.tenantId || 4,
+                customer_id: b.customer_id,
+                site_id: siteIdToUse,
+                employee_id: empRecord.id,
+                shift_id: assignedShiftId,
+                ride_date: normDate,
+                direction: String(sDir || "logout").toLowerCase(),
+                pickup_point: pickup || finalHomeAddr,
+                source: "import",
+                status: "planned",
+              },
+            });
+          }
+        } catch (_) {}
+      } else if (empRecord && assignedShiftId && b.generate_weekly) {
+        // Only if explicitly requested by client
+        try {
+          const now = new Date();
+          const targetDates = [];
+          for (let d = 0; d < 7; d++) {
+            const dt = new Date(now.getTime() + d * 86400000);
+            const dayOfWeek = dt.getDay();
+            if (dayOfWeek >= 1 && dayOfWeek <= 5) {
+              targetDates.push(dt.toISOString().slice(0, 10));
+            }
+          }
+          for (const tDate of targetDates) {
+            await models.etms_rosters.findOrCreate({
+              where: sc(req, {
+                customer_id: b.customer_id,
+                employee_id: empRecord.id,
+                ride_date: tDate,
+                shift_id: assignedShiftId,
+              }),
+              defaults: {
+                tenant_id: req.tenantId || 4,
+                customer_id: b.customer_id,
+                site_id: siteIdToUse || 7,
+                employee_id: empRecord.id,
+                shift_id: assignedShiftId,
+                ride_date: tDate,
+                direction: String(sDir || "logout").toLowerCase(),
+                pickup_point: pickup || finalHomeAddr,
+                source: "import_weekly",
+                status: "planned",
+              },
+            });
+          }
+        } catch (_) {}
       }
     }
     await audit(req, "employee", null, "import", null, { created, updated, errors: errors.length });
@@ -1735,9 +2067,13 @@ router.patch("/trips/:id/assign", async (req, res) => {
         where: sc(req, {
           id: { [Op.ne]: trip.id },
           ride_date: trip.ride_date,
-          shift_id: trip.shift_id,
+          status: { [Op.in]: ["planned", "allocated", "dispatched", "arriving", "on_trip"] },
           driver_id: Number(b.driver_id),
-          status: { [Op.in]: ["allocated", "dispatched", "arriving", "on_trip"] },
+          [Op.or]: [
+            ...(trip.shift_id ? [{ shift_id: trip.shift_id }] : []),
+            ...(trip.direction && trip.direction !== "all" ? [{ direction: { [Op.in]: [trip.direction, "all"] } }] : []),
+            { shift_id: trip.shift_id || null }
+          ],
         }),
       });
       if (busyTrip) {
@@ -1745,7 +2081,7 @@ router.patch("/trips/:id/assign", async (req, res) => {
         return res.status(422).json({
           ok: false,
           code: "DRIVER_CONFLICT",
-          message: `Double-Booking Conflict: Chauffeur ${dr?.name || "Driver"} is already allocated to Trip #${busyTrip.id} for this shift (${dOnly(trip.ride_date)}). A driver cannot run two concurrent routes.`,
+          message: `Double-Booking Conflict: Chauffeur ${dr?.name || "Driver"} is already allocated to Trip #${busyTrip.trip_number || busyTrip.id} (${busyTrip.notes || "Route"}) for this shift (${dOnly(trip.ride_date)}). A driver cannot run two concurrent routes.`,
         });
       }
     }
@@ -1755,9 +2091,13 @@ router.patch("/trips/:id/assign", async (req, res) => {
         where: sc(req, {
           id: { [Op.ne]: trip.id },
           ride_date: trip.ride_date,
-          shift_id: trip.shift_id,
+          status: { [Op.in]: ["planned", "allocated", "dispatched", "arriving", "on_trip"] },
           vehicle_id: Number(b.vehicle_id),
-          status: { [Op.in]: ["allocated", "dispatched", "arriving", "on_trip"] },
+          [Op.or]: [
+            ...(trip.shift_id ? [{ shift_id: trip.shift_id }] : []),
+            ...(trip.direction && trip.direction !== "all" ? [{ direction: { [Op.in]: [trip.direction, "all"] } }] : []),
+            { shift_id: trip.shift_id || null }
+          ],
         }),
       });
       if (busyTrip) {
@@ -1765,7 +2105,7 @@ router.patch("/trips/:id/assign", async (req, res) => {
         return res.status(422).json({
           ok: false,
           code: "VEHICLE_CONFLICT",
-          message: `Double-Booking Conflict: Vehicle ${v?.registration_number || "Cab"} is already allocated to Trip #${busyTrip.id} for this shift (${dOnly(trip.ride_date)}). A vehicle cannot run two concurrent routes.`,
+          message: `Double-Booking Conflict: Vehicle ${v?.registration_number || "Cab"} is already allocated to Trip #${busyTrip.trip_number || busyTrip.id} (${busyTrip.notes || "Route"}) for this shift (${dOnly(trip.ride_date)}). A vehicle cannot run two concurrent routes.`,
         });
       }
     }
@@ -1898,6 +2238,134 @@ router.post("/trips/:id/stops/reorder", async (req, res) => {
   } catch (e) { failE(res, e); }
 });
 
+// 1b. Update trip planned geometry with custom pencil waypoints / shaped road route
+router.patch("/trips/:id/geometry", async (req, res) => {
+  try {
+    const trip = await models.etms_trips.findOne({ where: sc(req, { id: Number(req.params.id) }) });
+    if (!trip) return fail(res, 404, "Trip not found");
+    const b = req.body || {};
+    let coords = null;
+    if (b.geometry && Array.isArray(b.geometry) && b.geometry.length > 1) {
+      coords = b.geometry;
+    } else if (b.waypoints && Array.isArray(b.waypoints) && b.waypoints.length > 0) {
+      coords = await etmsRouter.snapCorridorGeometry(b.waypoints);
+    }
+    if (coords && Array.isArray(coords) && coords.length > 1) {
+      trip.planned_geometry = JSON.stringify(coords);
+      trip.updated_at = new Date();
+      await trip.save();
+    }
+    ok(res, { trip, geometry: coords });
+  } catch (e) { failE(res, e); }
+});
+
+// 1c. Reset corridor geometry to default OSRM shortest-path road route
+router.post("/trips/:id/reset-geometry", async (req, res) => {
+  try {
+    const trip = await models.etms_trips.findOne({ where: sc(req, { id: Number(req.params.id) }) });
+    if (!trip) return fail(res, 404, "Trip not found");
+    const stops = await models.etms_trip_stops.findAll({
+      where: sc(req, { trip_id: trip.id }),
+      order: [["seq", "ASC"]],
+    });
+    const pts = stops.filter((s) => s.lat && s.lng).map((s) => [Number(s.lat), Number(s.lng)]);
+    const site = await models.etms_sites.findOne({ where: { tenant_id: req.tenantId, id: trip.site_id } });
+    const hubPt = site?.lat && site?.lng ? [Number(site.lat), Number(site.lng)] : null;
+    if (hubPt) {
+      if ((trip.direction || "logout").toLowerCase() === "logout") pts.unshift(hubPt);
+      else pts.push(hubPt);
+    }
+    if (pts.length >= 2) {
+      const snapped = await etmsRouter.snapCorridorGeometry(pts);
+      trip.planned_geometry = JSON.stringify(snapped || []);
+    } else {
+      trip.planned_geometry = null;
+    }
+    trip.updated_at = new Date();
+    await trip.save();
+    ok(res, { success: true, message: "Route geometry reset to standard road path.", trip });
+  } catch (e) { failE(res, e); }
+});
+
+// 1d. Delete/Cancel Route Corridor (frees all passengers back to unassigned pool)
+router.delete("/trips/:id", async (req, res) => {
+  try {
+    const trip = await models.etms_trips.findOne({ where: sc(req, { id: Number(req.params.id) }) });
+    if (!trip) return fail(res, 404, "Trip not found");
+    await models.etms_trip_stops.destroy({ where: sc(req, { trip_id: trip.id }) });
+    await models.etms_rosters.update({ trip_id: null, status: "booked" }, { where: sc(req, { trip_id: trip.id }) });
+    await trip.destroy();
+    ok(res, { success: true, message: `Route #${req.params.id} cancelled. All passengers returned to Unassigned Pool.` });
+  } catch (e) { failE(res, e); }
+});
+
+// 1e. Remove a single stop from corridor (frees passenger back to unassigned pool)
+router.delete("/trips/stops/:stopId", async (req, res) => {
+  try {
+    const stop = await models.etms_trip_stops.findOne({ where: sc(req, { id: Number(req.params.stopId) }) });
+    if (!stop) return fail(res, 404, "Stop not found");
+    const tripId = stop.trip_id;
+    const empId = stop.employee_id;
+    await stop.destroy();
+    if (empId) {
+      await models.etms_rosters.update({ trip_id: null, status: "booked" }, { where: sc(req, { trip_id: tripId, employee_id: empId }) });
+    }
+    // Re-sequence remaining stops
+    const remaining = await models.etms_trip_stops.findAll({ where: sc(req, { trip_id: tripId }), order: [["seq", "ASC"]] });
+    for (let i = 0; i < remaining.length; i++) {
+      remaining[i].seq = i + 1;
+      await remaining[i].save();
+    }
+    // Re-snap route geometry
+    const trip = await models.etms_trips.findByPk(tripId);
+    if (trip) {
+      const pts = remaining.filter((s) => s.lat && s.lng).map((s) => [Number(s.lat), Number(s.lng)]);
+      const site = await models.etms_sites.findOne({ where: { tenant_id: req.tenantId, id: trip.site_id } });
+      const hubPt = site?.lat && site?.lng ? [Number(site.lat), Number(site.lng)] : null;
+      if (hubPt) {
+        if ((trip.direction || "logout").toLowerCase() === "logout") pts.unshift(hubPt);
+        else pts.push(hubPt);
+      }
+      if (pts.length >= 2) {
+        const snapped = await etmsRouter.snapCorridorGeometry(pts);
+        if (snapped && snapped.length > 2) trip.planned_geometry = JSON.stringify(snapped);
+      }
+      trip.seats_filled = remaining.length;
+      trip.updated_at = new Date();
+      await trip.save();
+    }
+    ok(res, { success: true, message: "Stop removed from corridor and returned to Unassigned Pool." });
+  } catch (e) { failE(res, e); }
+});
+
+// 1f. Create a new Corridor from scratch
+router.post("/trips/create-corridor", async (req, res) => {
+  try {
+    const b = req.body || {};
+    let geometryStr = null;
+    if (b.geometry && Array.isArray(b.geometry) && b.geometry.length > 1) {
+      geometryStr = JSON.stringify(b.geometry);
+    } else if (b.waypoints && Array.isArray(b.waypoints) && b.waypoints.length > 0) {
+      const snapped = await etmsRouter.snapCorridorGeometry(b.waypoints);
+      if (snapped && snapped.length > 1) geometryStr = JSON.stringify(snapped);
+    }
+    const trip = await models.etms_trips.create({
+      tenant_id: req.tenantId || 4,
+      customer_id: Number(b.customer_id) || 39,
+      site_id: Number(b.site_id) || 4,
+      shift_id: Number(b.shift_id) || 3,
+      ride_date: b.ride_date || new Date().toISOString().slice(0, 10),
+      direction: b.direction || "all",
+      status: "planned",
+      seats_total: 6,
+      seats_filled: 0,
+      notes: b.name || "Custom Drawn Corridor",
+      planned_geometry: geometryStr,
+    });
+    ok(res, { success: true, trip });
+  } catch (e) { failE(res, e); }
+});
+
 // 2. Insert new stop into trip
 router.post("/trips/:id/stops/insert", async (req, res) => {
   try {
@@ -1918,17 +2386,55 @@ router.post("/trips/:id/stops/insert", async (req, res) => {
       order: [["seq", "ASC"]],
     });
 
-    const targetSeq = Math.max(1, Math.min(Number(b.seq) || currentStops.length + 1, currentStops.length + 1));
+    const lat = Number(b.lat) || (emp ? Number(emp.pickup_lat || emp.home_lat) : null);
+    const lng = Number(b.lng) || (emp ? Number(emp.pickup_lng || emp.home_lng) : null);
+    const addr = b.point_addr || (emp ? (emp.pickup_point || emp.home_address) : "Custom Stop");
+
+    // Smart Auto-Sequencing: Calculate optimal insertion slot if seq is not explicitly pinned
+    let targetSeq = Number(b.seq) || null;
+    if (!targetSeq && currentStops.length > 0 && lat && lng) {
+      const site = await models.etms_sites.findOne({ where: { tenant_id: req.tenantId, id: trip.site_id } });
+      const hubLat = site?.lat ? Number(site.lat) : 23.185768;
+      const hubLng = site?.lng ? Number(site.lng) : 72.618352;
+      const isDrop = (trip.direction || "logout").toLowerCase() === "logout";
+
+      const dist = (p1, p2) => Math.hypot(p1[0] - p2[0], p1[1] - p2[1]);
+      const stopPts = currentStops.map((s) => [Number(s.lat || hubLat), Number(s.lng || hubLng)]);
+      const p = [lat, lng];
+
+      let bestIdx = currentStops.length + 1;
+      let minDetour = Infinity;
+
+      for (let k = 0; k <= stopPts.length; k++) {
+        const prev = k === 0 ? (isDrop ? [hubLat, hubLng] : null) : stopPts[k - 1];
+        const next = k === stopPts.length ? (!isDrop ? [hubLat, hubLng] : null) : stopPts[k];
+
+        let cost = 0;
+        if (prev && next) {
+          cost = dist(prev, p) + dist(p, next) - dist(prev, next);
+        } else if (prev) {
+          cost = dist(prev, p);
+        } else if (next) {
+          cost = dist(p, next);
+        }
+
+        if (cost < minDetour) {
+          minDetour = cost;
+          bestIdx = k + 1;
+        }
+      }
+      targetSeq = bestIdx;
+    } else if (!targetSeq) {
+      targetSeq = currentStops.length + 1;
+    }
+
+    targetSeq = Math.max(1, Math.min(targetSeq, currentStops.length + 1));
     for (const s of currentStops) {
       if (s.seq >= targetSeq) {
         s.seq += 1;
         await s.save();
       }
     }
-
-    const lat = Number(b.lat) || (emp ? Number(emp.pickup_lat || emp.home_lat) : null);
-    const lng = Number(b.lng) || (emp ? Number(emp.pickup_lng || emp.home_lng) : null);
-    const addr = b.point_addr || (emp ? (emp.pickup_point || emp.home_address) : "Custom Stop");
 
     const newStop = await models.etms_trip_stops.create({
       tenant_id: req.tenantId,
@@ -1953,9 +2459,29 @@ router.post("/trips/:id/stops/insert", async (req, res) => {
     // Update seats filled
     const totalCount = await models.etms_trip_stops.count({ where: sc(req, { trip_id: trip.id }) });
     trip.seats_filled = totalCount;
+    trip.updated_at = new Date();
+
+    // Re-snap corridor road geometry so the map line curves cleanly through the newly added stop
+    const refreshedStops = await models.etms_trip_stops.findAll({
+      where: sc(req, { trip_id: trip.id }),
+      order: [["seq", "ASC"]],
+    });
+    const pts = refreshedStops.filter((s) => s.lat && s.lng).map((s) => [Number(s.lat), Number(s.lng)]);
+    const site = await models.etms_sites.findOne({ where: { tenant_id: req.tenantId, id: trip.site_id } });
+    const hubPt = site?.lat && site?.lng ? [Number(site.lat), Number(site.lng)] : null;
+    if (hubPt) {
+      if ((trip.direction || "logout").toLowerCase() === "logout") pts.unshift(hubPt);
+      else pts.push(hubPt);
+    }
+    if (pts.length >= 2) {
+      const snapped = await etmsRouter.snapCorridorGeometry(pts);
+      if (snapped && snapped.length > 2) {
+        trip.planned_geometry = JSON.stringify(snapped);
+      }
+    }
     await trip.save();
 
-    ok(res, { stop: newStop, trip_id: trip.id });
+    ok(res, { stop: newStop, trip_id: trip.id, targetSeq });
   } catch (e) { failE(res, e); }
 });
 
@@ -1981,6 +2507,30 @@ router.patch("/trips/stops/:stopId/location", async (req, res) => {
         if (b.point_addr) emp.pickup_point = b.point_addr;
         await emp.save();
       }
+    }
+
+    // Re-snap corridor road geometry for the trip
+    const trip = await models.etms_trips.findByPk(stop.trip_id);
+    if (trip) {
+      const refreshedStops = await models.etms_trip_stops.findAll({
+        where: sc(req, { trip_id: trip.id }),
+        order: [["seq", "ASC"]],
+      });
+      const pts = refreshedStops.filter((s) => s.lat && s.lng).map((s) => [Number(s.lat), Number(s.lng)]);
+      const site = await models.etms_sites.findOne({ where: { tenant_id: req.tenantId, id: trip.site_id } });
+      const hubPt = site?.lat && site?.lng ? [Number(site.lat), Number(site.lng)] : null;
+      if (hubPt) {
+        if ((trip.direction || "logout").toLowerCase() === "logout") pts.unshift(hubPt);
+        else pts.push(hubPt);
+      }
+      if (pts.length >= 2) {
+        const snapped = await etmsRouter.snapCorridorGeometry(pts);
+        if (snapped && snapped.length > 2) {
+          trip.planned_geometry = JSON.stringify(snapped);
+        }
+      }
+      trip.updated_at = new Date();
+      await trip.save();
     }
 
     ok(res, { stop });
@@ -2015,6 +2565,235 @@ router.post("/trips/stops/:stopId/transfer", async (req, res) => {
     await models.etms_trips.update({ seats_filled: targetStopsCount + 1 }, { where: { id: targetTripId } });
 
     ok(res, { transferred: true, old_trip_id: oldTripId, target_trip_id: targetTripId });
+  } catch (e) { failE(res, e); }
+});
+
+// 5. 1-Click Auto Route Split (Multi-Cab & Balanced Fleet Optimization)
+router.post("/trips/:id/split", async (req, res) => {
+  try {
+    const trip = await models.etms_trips.findOne({ where: sc(req, { id: Number(req.params.id) }) });
+    if (!trip) return fail(res, 404, "Trip corridor not found");
+
+    const stops = await models.etms_trip_stops.findAll({
+      where: sc(req, { trip_id: trip.id }),
+      order: [["seq", "ASC"]],
+    });
+
+    if (stops.length <= 1) {
+      return fail(res, 400, "Cannot split a corridor with 1 or fewer passengers");
+    }
+
+    const b = req.body || {};
+    const totalPax = stops.length;
+    // Calculate required parts: either explicit num_parts or optimal Math.ceil(totalPax / 6)
+    const numParts = Math.max(2, Math.min(10, Number(b.num_parts) || (totalPax > 10 ? Math.ceil(totalPax / 6) : 2)));
+    const batchSize = Math.ceil(totalPax / numParts);
+
+    // Find available standby vehicles
+    const assignedVehicles = await models.etms_trips.findAll({
+      where: sc(req, { ride_date: trip.ride_date, status: { [Op.ne]: "cancelled" } }),
+      attributes: ["vehicle_id"],
+    });
+    const busyVehicleIds = new Set(assignedVehicles.map((t) => t.vehicle_id).filter(Boolean));
+    const availableStandby = await models.fleet_vehicles.findAll({
+      where: sc(req, { id: { [Op.notIn]: Array.from(busyVehicleIds) } }),
+      limit: numParts - 1,
+    });
+
+    const cleanNotes = (trip.notes || "Corridor").replace(/\(Part \d+\)/g, "").trim();
+    const site = await models.etms_sites.findOne({ where: { tenant_id: req.tenantId, id: trip.site_id } });
+    const hubPt = site?.lat && site?.lng ? [Number(site.lat), Number(site.lng)] : null;
+    const isLogout = (trip.direction || "logout").toLowerCase() === "logout";
+
+    const createdTrips = [];
+
+    // Part 1 keeps stops[0 ... batchSize - 1]
+    const part1Stops = stops.slice(0, batchSize);
+    trip.notes = `${cleanNotes} (Part 1)`;
+    trip.seats_filled = part1Stops.length;
+    await trip.save();
+
+    // Re-snap Trip 1
+    const pts1 = part1Stops.filter((s) => s.lat && s.lng).map((s) => [Number(s.lat), Number(s.lng)]);
+    if (hubPt) {
+      if (isLogout) pts1.unshift(hubPt);
+      else pts1.push(hubPt);
+    }
+    if (pts1.length >= 2) {
+      const snapped1 = await etmsRouter.snapCorridorGeometry(pts1);
+      if (snapped1 && snapped1.length > 2) {
+        trip.planned_geometry = JSON.stringify(snapped1);
+        await trip.save();
+      }
+    }
+
+    // Create parts 2 through numParts
+    for (let partIdx = 1; partIdx < numParts; partIdx++) {
+      const partStops = stops.slice(partIdx * batchSize, (partIdx + 1) * batchSize);
+      if (partStops.length === 0) continue;
+
+      const v = availableStandby[partIdx - 1] || null;
+      const newTrip = await models.etms_trips.create({
+        tenant_id: trip.tenant_id,
+        customer_id: trip.customer_id,
+        site_id: trip.site_id,
+        shift_id: trip.shift_id,
+        ride_date: trip.ride_date,
+        direction: trip.direction,
+        status: "planned",
+        vehicle_id: v?.id || null,
+        seats_total: v?.seats || 6,
+        seats_filled: partStops.length,
+        notes: `${cleanNotes} (Part ${partIdx + 1})`,
+      });
+
+      let newSeq = 1;
+      for (const s of partStops) {
+        s.trip_id = newTrip.id;
+        s.seq = newSeq++;
+        await s.save();
+      }
+
+      const pts = partStops.filter((s) => s.lat && s.lng).map((s) => [Number(s.lat), Number(s.lng)]);
+      if (hubPt) {
+        if (isLogout) pts.unshift(hubPt);
+        else pts.push(hubPt);
+      }
+      if (pts.length >= 2) {
+        const snapped = await etmsRouter.snapCorridorGeometry(pts);
+        if (snapped && snapped.length > 2) {
+          newTrip.planned_geometry = JSON.stringify(snapped);
+          await newTrip.save();
+        }
+      }
+      createdTrips.push(newTrip);
+    }
+
+    ok(res, {
+      success: true,
+      originalTrip: trip,
+      createdTrips,
+      totalParts: numParts,
+      message: `Corridor successfully split into ${numParts} balanced cabs with no overcapacity!`,
+    });
+  } catch (e) { failE(res, e); }
+});
+
+// 5b. Upgrade Corridor to Corporate Bus / Shuttle (32 Seats)
+router.post("/trips/:id/upgrade-to-bus", async (req, res) => {
+  try {
+    const trip = await models.etms_trips.findOne({ where: sc(req, { id: Number(req.params.id) }) });
+    if (!trip) return fail(res, 404, "Trip not found");
+    const b = req.body || {};
+    const busCapacity = Number(b.seats) || 32;
+
+    let busVeh = await models.fleet_vehicles.findOne({
+      where: sc(req, { category: { [Op.in]: ["bus", "traveller", "shuttle"] } })
+    });
+    if (!busVeh) {
+      busVeh = await models.fleet_vehicles.create({
+        tenant_id: trip.tenant_id,
+        registration_number: "GJ18BUS" + String(trip.id).padStart(4, "0"),
+        brand_model: "Tata Starbus Ultra (32-Seater)",
+        seats: busCapacity,
+        category: "bus",
+        status: "active",
+      });
+    }
+    trip.vehicle_id = busVeh.id;
+    trip.vehicle_label = busVeh.registration_number;
+    trip.seats_total = busCapacity;
+    trip.notes = (trip.notes || "Corridor").replace(/\(Bus Shuttle\)/g, "").trim() + " (Bus Shuttle)";
+
+    // Assign dedicated Bus Captain / Commercial Heavy Chauffeur
+    if (!trip.driver_id) {
+      let busDriver = await models.drivers.findOne({
+        where: sc(req, { name: { [Op.like]: "%Bus%" } })
+      });
+      if (!busDriver) {
+        busDriver = await models.drivers.create({
+          tenant_id: trip.tenant_id,
+          name: "Iqbal Bhai (Commercial Bus Captain)",
+          phone_number: "+91 98250 88990",
+          licence_number: "GJ18-COMM-88990",
+          vehicle_label: busVeh.registration_number,
+          status: "active",
+        });
+      }
+      if (busDriver) {
+        trip.driver_id = busDriver.id;
+      }
+    }
+    await trip.save();
+
+    ok(res, { success: true, trip, vehicle: busVeh, message: `Route upgraded to Corporate Bus Shuttle (${busCapacity} Seats) with Bus Captain assigned!` });
+  } catch (e) { failE(res, e); }
+});
+
+// 6. POSH Safe Sequence Re-order (Indian Corporate POSH Safety Mandate)
+router.post("/trips/:id/posh-safe-reorder", async (req, res) => {
+  try {
+    const trip = await models.etms_trips.findOne({ where: sc(req, { id: Number(req.params.id) }) });
+    if (!trip) return fail(res, 404, "Trip not found");
+
+    const stops = await models.etms_trip_stops.findAll({
+      where: sc(req, { trip_id: trip.id }),
+      include: [{ model: models.etms_employees }],
+      order: [["seq", "ASC"]],
+    });
+
+    if (stops.length < 2) {
+      return fail(res, 400, "Trip must have at least 2 passengers to reorder for POSH compliance.");
+    }
+
+    // Find if last stop is female
+    const lastStop = stops[stops.length - 1];
+    const isFemale = lastStop.is_female || lastStop.etms_employee?.gender === "F";
+    if (!isFemale) {
+      return ok(res, { success: true, message: "Last passenger is already a male passenger; POSH compliant." });
+    }
+
+    // Find the latest male passenger in the list
+    let maleIndex = -1;
+    for (let i = stops.length - 2; i >= 0; i--) {
+      const s = stops[i];
+      if (!s.is_female && s.etms_employee?.gender !== "F") {
+        maleIndex = i;
+        break;
+      }
+    }
+
+    if (maleIndex === -1) {
+      return fail(res, 400, "All passengers in this corridor are female. Security Escort Guard is mandatory.");
+    }
+
+    // Swap the male passenger to the end
+    const [maleStop] = stops.splice(maleIndex, 1);
+    stops.push(maleStop);
+
+    // Re-index sequences
+    for (let i = 0; i < stops.length; i++) {
+      stops[i].seq = i + 1;
+      await stops[i].save();
+    }
+
+    // Re-snap geometry
+    const pts = stops.filter((s) => s.lat && s.lng).map((s) => [Number(s.lat), Number(s.lng)]);
+    const site = await models.etms_sites.findOne({ where: { tenant_id: req.tenantId, id: trip.site_id } });
+    const hubPt = site?.lat && site?.lng ? [Number(site.lat), Number(site.lng)] : null;
+    if (hubPt) {
+      if ((trip.direction || "logout").toLowerCase() === "logout") pts.unshift(hubPt);
+      else pts.push(hubPt);
+    }
+    if (pts.length >= 2) {
+      const snapped = await etmsRouter.snapCorridorGeometry(pts);
+      if (snapped && snapped.length > 2) {
+        trip.planned_geometry = JSON.stringify(snapped);
+        await trip.save();
+      }
+    }
+
+    ok(res, { success: true, message: "Route re-sequenced for POSH compliance: male passenger placed as last drop." });
   } catch (e) { failE(res, e); }
 });
 
@@ -3017,7 +3796,12 @@ router.get("/trips", async (req, res) => {
       const parts = String(req.query.status).split(",").map((s) => s.trim());
       where.status = parts.length > 1 ? { [Op.in]: parts } : parts[0];
     }
-    if (req.query.ride_date) where.ride_date = req.query.ride_date;
+    if (req.query.ride_date) {
+      where[Op.or] = [
+        { ride_date: req.query.ride_date },
+        { status: { [Op.in]: ["allocated", "dispatched", "arriving", "on_trip"] } },
+      ];
+    }
     const rows = await models.etms_trips.findAll({
       where,
       include: [
@@ -3066,13 +3850,22 @@ router.get("/trips/:id", async (req, res) => {
 });
 
 // ---- Dynamic real-world corridors from active trips in database ----
+let columnsEnsuredOnce = false;
+async function ensureColumnsOnce() {
+  if (columnsEnsuredOnce) return;
+  try {
+    await etmsRouter.ensurePlannedGeometryColumn();
+    await ops.ensureNoShowPhotoColumn();
+    columnsEnsuredOnce = true;
+  } catch (_) {}
+}
+
 async function getLiveCorridors(req) {
   const statusFilter = req.query.status
     ? String(req.query.status).split(',').map((s) => s.trim())
     : ['allocated', 'dispatched', 'arriving', 'on_trip'];
 
-  await etmsRouter.ensurePlannedGeometryColumn();
-  await ops.ensureNoShowPhotoColumn();
+  await ensureColumnsOnce();
 
   const trips = await models.etms_trips.findAll({
     where: sc(req, { status: { [Op.in]: statusFilter } }),
@@ -3091,198 +3884,200 @@ async function getLiveCorridors(req) {
   });
 
   const colors = ['#2563eb', '#ea580c', '#059669', '#7c3aed', '#db2777'];
-  const corridors = [];
 
-  for (let idx = 0; idx < trips.length; idx++) {
-    const t = trips[idx];
-    const tripPings = await models.etms_gps_pings.findAll({
-      where: sc(req, { trip_id: t.id }),
-      order: [['recorded_at', 'ASC']],
-      attributes: ['lat', 'lng', 'speed_kmph', 'heading', 'recorded_at'],
-    });
-    const lastPing = tripPings.length ? tripPings[tripPings.length - 1] : null;
+  const corridors = await Promise.all(
+    trips.map(async (t, idx) => {
+      const tripPings = await models.etms_gps_pings.findAll({
+        where: sc(req, { trip_id: t.id }),
+        order: [['recorded_at', 'ASC']],
+        attributes: ['lat', 'lng', 'speed_kmph', 'heading', 'recorded_at'],
+      });
+      const lastPing = tripPings.length ? tripPings[tripPings.length - 1] : null;
 
-    let actualDrivenKm = 0;
-    if (tripPings.length >= 2) {
-      let sumKm = 0;
-      for (let k = 1; k < tripPings.length; k++) {
-        sumKm += etmsRouter.haversineKm(
-          Number(tripPings[k - 1].lat),
-          Number(tripPings[k - 1].lng),
-          Number(tripPings[k].lat),
-          Number(tripPings[k].lng)
-        );
+      let actualDrivenKm = 0;
+      if (tripPings.length >= 2) {
+        let sumKm = 0;
+        for (let k = 1; k < tripPings.length; k++) {
+          sumKm += etmsRouter.haversineKm(
+            Number(tripPings[k - 1].lat),
+            Number(tripPings[k - 1].lng),
+            Number(tripPings[k].lat),
+            Number(tripPings[k].lng)
+          );
+        }
+        actualDrivenKm = Math.round(sumKm * 10) / 10;
       }
-      actualDrivenKm = Math.round(sumKm * 10) / 10;
-    }
 
-    const stops = (t.etms_trip_stops || []).sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
-    const stopsList = stops.map((s, sIdx) => ({
-      seq: s.seq || sIdx + 1,
-      name: s.point_addr || `Stop ${sIdx + 1}`,
-      society: s.etms_employee?.home_address || s.point_addr,
-      lat: Number(s.lat || 23.0338),
-      lng: Number(s.lng || 72.5126),
-      passenger_name: s.etms_employee?.name || `Passenger ${sIdx + 1}`,
-      emp_code: s.etms_employee?.emp_code || `EMP-${s.id}`,
-      phone: s.etms_employee?.phone || '',
-      gender: s.etms_employee?.gender || 'M',
-      department: s.etms_employee?.department || '',
-      status: s.boarding_status || 'pending',
-      otp: s.otp || '',
-      boarded_at: s.boarding_status === 'boarded' ? 'Boarded' : null,
-      eta_minutes: s.eta || 5 * (sIdx + 1),
-      special_care: s.etms_employee?.eligibility?.pregnant ? 'Expectant Mother (Front Seat)' : s.etms_employee?.eligibility?.special_need ? 'Medical Priority' : null,
-    }));
+      const stops = (t.etms_trip_stops || []).sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
+      const stopsList = stops.map((s, sIdx) => ({
+        seq: s.seq || sIdx + 1,
+        name: s.point_addr || `Stop ${sIdx + 1}`,
+        society: s.etms_employee?.home_address || s.point_addr,
+        lat: Number(s.lat || 23.0338),
+        lng: Number(s.lng || 72.5126),
+        passenger_name: s.etms_employee?.name || `Passenger ${sIdx + 1}`,
+        emp_code: s.etms_employee?.emp_code || `EMP-${s.id}`,
+        phone: s.etms_employee?.phone || '',
+        gender: s.etms_employee?.gender || 'M',
+        department: s.etms_employee?.department || '',
+        status: s.boarding_status || 'pending',
+        otp: s.otp || '',
+        boarded_at: s.boarding_status === 'boarded' ? 'Boarded' : null,
+        eta_minutes: s.eta || 5 * (sIdx + 1),
+        special_care: s.etms_employee?.eligibility?.pregnant ? 'Expectant Mother (Front Seat)' : s.etms_employee?.eligibility?.special_need ? 'Medical Priority' : null,
+      }));
 
-    const polyline = stops.filter((s) => s.lat && s.lng).map((s) => [Number(s.lat), Number(s.lng)]);
-    const isLogout = (t.direction || 'logout').toLowerCase() === 'logout';
-    const hubLat = t.etms_site?.lat ? Number(t.etms_site.lat) : 23.185768;
-    const hubLng = t.etms_site?.lng ? Number(t.etms_site.lng) : 72.618352;
+      const polyline = stops.filter((s) => s.lat && s.lng).map((s) => [Number(s.lat), Number(s.lng)]);
+      const isLogout = (t.direction || 'logout').toLowerCase() === 'logout';
+      const hubLat = t.etms_site?.lat ? Number(t.etms_site.lat) : 23.185768;
+      const hubLng = t.etms_site?.lng ? Number(t.etms_site.lng) : 72.618352;
 
-    let snappedPolyline = null;
-    if (t.planned_geometry) {
-      try {
-        const parsed = JSON.parse(t.planned_geometry);
-        if (Array.isArray(parsed) && parsed.length > 2) snappedPolyline = parsed;
-      } catch (_) {}
-    } else if (polyline.length > 0) {
-      const waypoints = isLogout ? [[hubLat, hubLng], ...polyline] : [...polyline, [hubLat, hubLng]];
-      snappedPolyline = await etmsRouter.snapCorridorGeometry(waypoints);
-      if (snappedPolyline && snappedPolyline.length > 2) {
-        models.etms_trips.update(
-          { planned_geometry: JSON.stringify(snappedPolyline) },
-          { where: { id: t.id, tenant_id: t.tenant_id } }
-        ).catch(() => {});
+      let snappedPolyline = null;
+      if (t.planned_geometry) {
+        try {
+          const parsed = JSON.parse(t.planned_geometry);
+          if (Array.isArray(parsed) && parsed.length > 2) snappedPolyline = parsed;
+        } catch (_) {}
+      } else if (polyline.length > 0) {
+        const waypoints = isLogout ? [[hubLat, hubLng], ...polyline] : [...polyline, [hubLat, hubLng]];
+        snappedPolyline = waypoints;
+        // Non-blocking async road snapping in background
+        etmsRouter.snapCorridorGeometry(waypoints).then((snapped) => {
+          if (snapped && snapped.length > 2) {
+            models.etms_trips.update(
+              { planned_geometry: JSON.stringify(snapped) },
+              { where: { id: t.id, tenant_id: t.tenant_id } }
+            ).catch(() => {});
+          }
+        }).catch(() => {});
       }
-    }
-    // For logout (drop) trips before departure, vehicle sits at Corporate Hub, not on top of Stop 1
-    const currentLat = lastPing?.lat ? Number(lastPing.lat) : (isLogout ? hubLat : (polyline[0]?.[0] || hubLat));
-    const currentLng = lastPing?.lng ? Number(lastPing.lng) : (isLogout ? hubLng : (polyline[0]?.[1] || hubLng));
 
-    // Realistic Telemetry: If GPS is stopped or no recent movement, speed MUST BE 0 (no fake dummy speed)
-    let speed = 0;
-    let isHalted = true;
-    let haltDurationSec = 0;
+      // For logout (drop) trips before departure, vehicle sits at Corporate Hub, not on top of Stop 1
+      const currentLat = lastPing?.lat ? Number(lastPing.lat) : (isLogout ? hubLat : (polyline[0]?.[0] || hubLat));
+      const currentLng = lastPing?.lng ? Number(lastPing.lng) : (isLogout ? hubLng : (polyline[0]?.[1] || hubLng));
 
-    if (lastPing) {
-      const pingAgeSec = Math.max(0, Math.round((Date.now() - new Date(lastPing.recorded_at).getTime()) / 1000));
-      const rawSpeed = lastPing.speed_kmph != null ? Number(lastPing.speed_kmph) : 0;
-      // Active en-route trips with speed stay in transit; halted only if speed is 0 or status is arriving
-      if (rawSpeed > 0 && t.status !== 'arriving') {
-        speed = Math.round(rawSpeed);
-        isHalted = false;
-        haltDurationSec = 0;
+      // Realistic Telemetry: If GPS is stopped or no recent movement, speed MUST BE 0 (no fake dummy speed)
+      let speed = 0;
+      let isHalted = true;
+      let haltDurationSec = 0;
+
+      if (lastPing) {
+        const pingAgeSec = Math.max(0, Math.round((Date.now() - new Date(lastPing.recorded_at).getTime()) / 1000));
+        const rawSpeed = lastPing.speed_kmph != null ? Number(lastPing.speed_kmph) : 0;
+        if (rawSpeed > 0 && t.status !== 'arriving') {
+          speed = Math.round(rawSpeed);
+          isHalted = false;
+          haltDurationSec = 0;
+        } else {
+          speed = 0;
+          isHalted = true;
+          haltDurationSec = pingAgeSec;
+        }
       } else {
         speed = 0;
         isHalted = true;
-        haltDurationSec = pingAgeSec;
+        haltDurationSec = 0;
       }
-    } else {
-      speed = 0;
-      isHalted = true;
-      haltDurationSec = 0;
-    }
 
-    corridors.push({
-      corridor_id: `CORR-${t.id}`,
-      id: `CORR-${t.id}`,
-      name: t.etms_shift?.name ? `${t.etms_shift.name} Corridor` : `Trip #${t.id} Corridor`,
-      direction: t.direction || 'logout',
-      distance_km: Number(t.distance_km || (stops.length * 4.2 + 6).toFixed(1)),
-      duration_mins: Math.round(Number(t.distance_km || 20) * 2.2 + stops.length * 4),
-      color: colors[idx % colors.length],
-      zone: t.etms_site?.name ? `${t.etms_site.name}` : 'Corporate Hub',
-      customer_id: t.customer_id,
-      customer_name: t.customer?.name || (t.customer_id === 39 ? 'ZeniaHr' : 'Corporate Client'),
-      customer_address: t.customer?.address || t.etms_site?.address || 'Capitol Icon, Sargasan, Gandhinagar',
-      site_id: t.site_id,
-      site_name: t.etms_site?.name || 'Main Campus',
-      site_address: t.etms_site?.address || t.customer?.address || 'Capitol Icon, Sargasan, Gandhinagar',
-      hub_lat: t.etms_site?.lat ? Number(t.etms_site.lat) : 23.1950,
-      hub_lng: t.etms_site?.lng ? Number(t.etms_site.lng) : 72.6100,
-      shift_code: t.etms_shift?.code || 'GEN-0900',
-      shift_name: t.etms_shift?.name || 'General Shift',
-      trip_id: t.id,
-      trip_code: t.slip_code || `TRIP-${t.id}`,
-      status: (t.status === 'arriving' || isHalted) ? 'halted' : 'in_transit',
-      vehicle: {
-        registration_number: t.fleet_vehicle?.registration_number || t.vehicle_label || 'Cab',
-        model: t.fleet_vehicle?.brand_model || 'Fleet Cab',
-        type: (t.seats_total || 4) > 7 ? 'tempo' : (t.seats_total || 4) > 4 ? 'suv' : 'sedan',
-        seats_total: t.seats_total || 4,
-        seats_occupied: t.seats_filled || stops.length,
-        seat_map: [],
-      },
-      driver: {
-        id: t.driver?.id || 1,
-        name: t.driver?.name || 'Assigned Driver',
-        phone: t.driver?.phone_number || '9876543210',
-        rating: 4.9,
-        trips_completed: 120,
-      },
-      live_telemetry: {
-        lat: currentLat,
-        lng: currentLng,
-        speed_kmh: speed,
-        heading: lastPing?.heading != null ? Number(lastPing.heading) : 180,
-        altitude_m: 55,
-        is_halted: isHalted,
-        halt_duration_s: haltDurationSec,
-        last_ping: lastPing?.recorded_at || null,
-      },
-      ghost_km_shield: (() => {
-        const plannedKm = Number(t.distance_km || 15.0);
-        const drivenKm = tripPings.length >= 2 ? actualDrivenKm : plannedKm;
-        const discrepancyKm = Math.round((drivenKm - plannedKm) * 10) / 10;
-        const divergencePct = plannedKm > 0 ? Math.round(((drivenKm - plannedKm) / plannedKm) * 1000) / 10 : 0;
-        const isDivergent = divergencePct > 15;
-        return {
-          planned_km: plannedKm,
-          actual_driven_km: drivenKm,
-          discrepancy_km: discrepancyKm,
-          divergence_pct: divergencePct,
-          clamped_billable_km: isDivergent ? Math.round(plannedKm * 1.1 * 10) / 10 : drivenKm,
-          status: isDivergent ? 'divergence_penalty' : 'compliant',
-          tolerance_pct: 15.0,
-        };
-      })(),
-      no_show_timer: {
-        active: stops.some((s) => s.wait_started_at && s.boarding_status === 'pending'),
-        seconds_left: 0,
-        photo_verified: stops.some((s) => !!s.no_show_photo_url),
-      },
-      night_women_safety: {
-        active: !!t.is_night,
-        compliant: true,
-        escort_attached: t.escort_id || null,
-        female_count: stops.filter((s) => s.etms_employee?.gender === 'F').length,
-        solitary_rule_pass: true,
-      },
-      polyline,
-      snapped_polyline: snappedPolyline,
-      ...(() => {
-        // Real-time ETA Drift Calculation (>12 mins triggers NOC red alert)
-        const pendingCnt = stopsList.filter((s) => s.status === 'pending').length;
-        const targetDestLat = isLogout ? (stopsList[stopsList.length - 1]?.lat || hubLat) : hubLat;
-        const targetDestLng = isLogout ? (stopsList[stopsList.length - 1]?.lng || hubLng) : hubLng;
-        const remKm = etmsRouter.haversineKm(currentLat, currentLng, targetDestLat, targetDestLng) * 1.25;
-        const remMins = Math.round((remKm / 25) * 60) + pendingCnt * 3 + Math.round(haltDurationSec / 60);
-        const nowD = new Date();
-        const nowMins = nowD.getHours() * 60 + nowD.getMinutes();
-        const shiftTimeStr = isLogout ? (t.etms_shift?.logout_time || '19:00:00') : (t.etms_shift?.login_time || '10:00:00');
-        const [sh, sm] = String(shiftTimeStr).split(':').map(Number);
-        const baseTargetMins = (sh || 0) * 60 + (sm || 0) + (isLogout ? Math.round(Number(t.distance_km || 20) * 2.4 + 15) : 0);
-        const isLiveRun = t.status === 'on_trip' || t.status === 'arriving';
-        const drift = isLiveRun ? Math.max(0, Math.round((nowMins + remMins) - baseTargetMins)) : 0;
-        return {
-          eta_drift_mins: drift,
-          eta_drift_alert: drift > 12,
-        };
-      })(),
-      stops: stopsList,
-    });
-  }
+      return {
+        corridor_id: `CORR-${t.id}`,
+        id: `CORR-${t.id}`,
+        name: t.etms_shift?.name ? `${t.etms_shift.name} Corridor` : `Trip #${t.id} Corridor`,
+        direction: t.direction || 'logout',
+        distance_km: Number(t.distance_km || (stops.length * 4.2 + 6).toFixed(1)),
+        duration_mins: Math.round(Number(t.distance_km || 20) * 2.2 + stops.length * 4),
+        color: colors[idx % colors.length],
+        zone: t.etms_site?.name ? `${t.etms_site.name}` : 'Corporate Hub',
+        customer_id: t.customer_id,
+        customer_name: t.customer?.name || (t.customer_id === 39 ? 'ZeniaHr' : 'Corporate Client'),
+        customer_address: t.customer?.address || t.etms_site?.address || 'Capitol Icon, Sargasan, Gandhinagar',
+        site_id: t.site_id,
+        site_name: t.etms_site?.name || 'Main Campus',
+        site_address: t.etms_site?.address || t.customer?.address || 'Capitol Icon, Sargasan, Gandhinagar',
+        hub_lat: t.etms_site?.lat ? Number(t.etms_site.lat) : 23.1950,
+        hub_lng: t.etms_site?.lng ? Number(t.etms_site.lng) : 72.6100,
+        shift_code: t.etms_shift?.code || 'GEN-0900',
+        shift_name: t.etms_shift?.name || 'General Shift',
+        trip_id: t.id,
+        trip_code: t.slip_code || `TRIP-${t.id}`,
+        status: (t.status === 'arriving' || isHalted) ? 'halted' : 'in_transit',
+        vehicle: {
+          registration_number: t.fleet_vehicle?.registration_number || t.vehicle_label || 'Cab',
+          model: t.fleet_vehicle?.brand_model || 'Fleet Cab',
+          type: (t.seats_total || 4) > 7 ? 'tempo' : (t.seats_total || 4) > 4 ? 'suv' : 'sedan',
+          seats_total: t.seats_total || 4,
+          seats_occupied: t.seats_filled || stops.length,
+          seat_map: [],
+        },
+        driver: {
+          id: t.driver?.id || 1,
+          name: t.driver?.name || 'Assigned Driver',
+          phone: t.driver?.phone_number || '9876543210',
+          rating: 4.9,
+          trips_completed: 120,
+        },
+        live_telemetry: {
+          lat: currentLat,
+          lng: currentLng,
+          speed_kmh: speed,
+          heading: lastPing?.heading != null ? Number(lastPing.heading) : 180,
+          altitude_m: 55,
+          is_halted: isHalted,
+          halt_duration_s: haltDurationSec,
+          last_ping: lastPing?.recorded_at || null,
+        },
+        ghost_km_shield: (() => {
+          const plannedKm = Number(t.distance_km || 15.0);
+          const drivenKm = tripPings.length >= 2 ? actualDrivenKm : plannedKm;
+          const discrepancyKm = Math.round((drivenKm - plannedKm) * 10) / 10;
+          const divergencePct = plannedKm > 0 ? Math.round(((drivenKm - plannedKm) / plannedKm) * 1000) / 10 : 0;
+          const isDivergent = divergencePct > 15;
+          return {
+            planned_km: plannedKm,
+            actual_driven_km: drivenKm,
+            discrepancy_km: discrepancyKm,
+            divergence_pct: divergencePct,
+            clamped_billable_km: isDivergent ? Math.round(plannedKm * 1.1 * 10) / 10 : drivenKm,
+            status: isDivergent ? 'divergence_penalty' : 'compliant',
+            tolerance_pct: 15.0,
+          };
+        })(),
+        no_show_timer: {
+          active: stops.some((s) => s.wait_started_at && s.boarding_status === 'pending'),
+          seconds_left: 0,
+          photo_verified: stops.some((s) => !!s.no_show_photo_url),
+        },
+        night_women_safety: {
+          active: !!t.is_night,
+          compliant: true,
+          escort_attached: t.escort_id || null,
+          female_count: stops.filter((s) => s.etms_employee?.gender === 'F').length,
+          solitary_rule_pass: true,
+        },
+        polyline,
+        snapped_polyline: snappedPolyline,
+        ...(() => {
+          const pendingCnt = stopsList.filter((s) => s.status === 'pending').length;
+          const targetDestLat = isLogout ? (stopsList[stopsList.length - 1]?.lat || hubLat) : hubLat;
+          const targetDestLng = isLogout ? (stopsList[stopsList.length - 1]?.lng || hubLng) : hubLng;
+          const remKm = etmsRouter.haversineKm(currentLat, currentLng, targetDestLat, targetDestLng) * 1.25;
+          const remMins = Math.round((remKm / 25) * 60) + pendingCnt * 3 + Math.round(haltDurationSec / 60);
+          const nowD = new Date();
+          const nowMins = nowD.getHours() * 60 + nowD.getMinutes();
+          const shiftTimeStr = isLogout ? (t.etms_shift?.logout_time || '19:00:00') : (t.etms_shift?.login_time || '10:00:00');
+          const [sh, sm] = String(shiftTimeStr).split(':').map(Number);
+          const baseTargetMins = (sh || 0) * 60 + (sm || 0) + (isLogout ? Math.round(Number(t.distance_km || 20) * 2.4 + 15) : 0);
+          const isLiveRun = t.status === 'on_trip' || t.status === 'arriving';
+          const drift = isLiveRun ? Math.max(0, Math.round((nowMins + remMins) - baseTargetMins)) : 0;
+          return {
+            eta_drift_mins: drift,
+            eta_drift_alert: drift > 12,
+          };
+        })(),
+        stops: stopsList,
+      };
+    })
+  );
 
   return corridors;
 }

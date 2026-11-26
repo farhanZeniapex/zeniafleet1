@@ -90,6 +90,20 @@ export default function EtmsRoster() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
   const [showShiftConfig, setShowShiftConfig] = useState(false);
+  const [shiftDropdownOpen, setShiftDropdownOpen] = useState(false);
+  const shiftDropdownRef = useRef(null);
+
+  useEffect(() => {
+    function handleClickOutside(event) {
+      if (shiftDropdownRef.current && !shiftDropdownRef.current.contains(event.target)) {
+        setShiftDropdownOpen(false);
+      }
+    }
+    if (shiftDropdownOpen) {
+      document.addEventListener("mousedown", handleClickOutside);
+      return () => document.removeEventListener("mousedown", handleClickOutside);
+    }
+  }, [shiftDropdownOpen]);
 
   const [siteOpen, setSiteOpen] = useState(false);
   const [selectedSiteId, setSelectedSiteId] = useState(null);
@@ -143,6 +157,11 @@ export default function EtmsRoster() {
   const rosterList = roster.data?.roster || [];
   const shiftList = shifts.data?.shifts || [];
   const leavesList = leavesQ.data?.leaves || [];
+
+  const selectedShiftObj = useMemo(() => {
+    if (selectedShiftId === "all") return null;
+    return shiftList.find((s) => String(s.id) === String(selectedShiftId)) || null;
+  }, [selectedShiftId, shiftList]);
 
   // Filtered roster list taking into account selectedShiftId, statusTab, and searchQuery
   const filteredRosterList = useMemo(() => {
@@ -628,9 +647,9 @@ export default function EtmsRoster() {
           </button>
         </div>
 
-        {/* Compact Shift Dropdown Selector */}
-        <div className="field-block" style={{ marginBottom: 0, minWidth: 170 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        {/* Compact Shift Dropdown Selector - Fixed Downward Opening */}
+        <div className="field-block" ref={shiftDropdownRef} style={{ marginBottom: 0, minWidth: 200, position: "relative" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 3 }}>
             <label style={{ margin: 0 }}>Shift Filter</label>
             <div style={{ display: "flex", gap: 6, fontSize: 10.5 }}>
               <button
@@ -651,21 +670,136 @@ export default function EtmsRoster() {
               )}
             </div>
           </div>
-          <select
+
+          {/* Trigger Button (Always clean, same height as inputs) */}
+          <button
+            type="button"
+            onClick={() => setShiftDropdownOpen(!shiftDropdownOpen)}
             className="etms-select"
-            value={selectedShiftId}
-            onChange={(e) => setSelectedShiftId(e.target.value)}
+            style={{
+              width: "100%",
+              height: 36,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 8,
+              textAlign: "left",
+              padding: "0 10px",
+              fontSize: 12,
+              fontWeight: 600,
+              background: "var(--surface)",
+              border: shiftDropdownOpen ? "1.5px solid var(--brand, #0284c7)" : "1px solid var(--line)",
+              borderRadius: 8,
+              boxShadow: shiftDropdownOpen ? "0 0 0 3px var(--brand-50, rgba(2, 132, 199, 0.15))" : "none",
+              cursor: "pointer",
+            }}
           >
-            <option value="all">All Shifts ({totalRosters} Total)</option>
-            {shiftList.map((s) => {
-              const count = rosterList.filter((r) => r.shift_id === s.id).length;
-              return (
-                <option key={s.id} value={String(s.id)}>
-                  {s.code} · {fmt12h(s.login_time || s.logout_time)} {count > 0 ? `(${count})` : ""}
-                </option>
-              );
-            })}
-          </select>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              <span style={{ fontSize: 12 }}>⏱️</span>
+              <span style={{ color: selectedShiftId === "all" ? "var(--text-2)" : "var(--text-1)", fontWeight: selectedShiftId === "all" ? 600 : 700 }}>
+                {selectedShiftObj ? `${selectedShiftObj.code} (${fmt12h(selectedShiftObj.login_time || selectedShiftObj.logout_time)})` : `All Shifts (${totalRosters})`}
+              </span>
+            </div>
+            <span style={{ fontSize: 9, color: "var(--text-3)", transform: shiftDropdownOpen ? "rotate(180deg)" : "none", transition: "transform 0.15s ease" }}>
+              ▼
+            </span>
+          </button>
+
+          {/* Guaranteed Downward-Opening Popover */}
+          {shiftDropdownOpen && (
+            <div
+              style={{
+                position: "absolute",
+                top: "calc(100% + 4px)",
+                left: 0,
+                width: "100%",
+                minWidth: 260,
+                maxHeight: 280,
+                overflowY: "auto",
+                background: "var(--surface, #ffffff)",
+                border: "1px solid var(--line, #e2e8f0)",
+                borderRadius: 8,
+                boxShadow: "0 10px 25px -5px rgba(0,0,0,0.18), 0 8px 10px -6px rgba(0,0,0,0.1)",
+                zIndex: 9999,
+                padding: 4,
+              }}
+            >
+              {/* Option: All Shifts */}
+              <div
+                onClick={() => {
+                  setSelectedShiftId("all");
+                  setShiftDropdownOpen(false);
+                }}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  padding: "8px 10px",
+                  borderRadius: 6,
+                  cursor: "pointer",
+                  fontSize: 12,
+                  fontWeight: selectedShiftId === "all" ? 700 : 500,
+                  background: selectedShiftId === "all" ? "var(--surface-2, #f1f5f9)" : "transparent",
+                  color: selectedShiftId === "all" ? "var(--brand, #0284c7)" : "var(--text-1)",
+                }}
+                onMouseEnter={(e) => (e.currentTarget.style.background = "var(--surface-2, #f1f5f9)")}
+                onMouseLeave={(e) => (e.currentTarget.style.background = selectedShiftId === "all" ? "var(--surface-2, #f1f5f9)" : "transparent")}
+              >
+                <span>All Shifts (Full View)</span>
+                <span style={{ fontSize: 11, color: "var(--text-3)", background: "var(--surface)", border: "1px solid var(--line)", padding: "1px 6px", borderRadius: 10 }}>
+                  {totalRosters}
+                </span>
+              </div>
+
+              <div style={{ height: 1, background: "var(--line, #e2e8f0)", margin: "4px 0" }} />
+
+              {/* List of Shifts */}
+              {shiftList.map((s) => {
+                const count = rosterList.filter((r) => r.shift_id === s.id).length;
+                const isSelected = String(selectedShiftId) === String(s.id);
+                const isNight = s.logout_time && (s.logout_time < "06:00" || s.logout_time > "20:00");
+                return (
+                  <div
+                    key={s.id}
+                    onClick={() => {
+                      setSelectedShiftId(String(s.id));
+                      setShiftDropdownOpen(false);
+                    }}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      padding: "7px 10px",
+                      borderRadius: 6,
+                      cursor: "pointer",
+                      fontSize: 12,
+                      fontWeight: isSelected ? 700 : 500,
+                      background: isSelected ? "var(--surface-2, #f1f5f9)" : "transparent",
+                      color: isSelected ? "var(--brand, #0284c7)" : "var(--text-1)",
+                      transition: "background 0.1s ease",
+                    }}
+                    onMouseEnter={(e) => (e.currentTarget.style.background = "var(--surface-2, #f1f5f9)")}
+                    onMouseLeave={(e) => (e.currentTarget.style.background = isSelected ? "var(--surface-2, #f1f5f9)" : "transparent")}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                      <span>{isNight ? "🌙" : "☀️"}</span>
+                      <div>
+                        <span style={{ fontFamily: "var(--mono, monospace)", fontWeight: 700 }}>{s.code}</span>
+                        <span style={{ marginLeft: 6, color: "var(--text-2)", fontSize: 11 }}>
+                          {fmt12h(s.login_time || s.logout_time)}
+                        </span>
+                      </div>
+                    </div>
+                    {count > 0 && (
+                      <span style={{ fontSize: 10.5, fontWeight: 700, color: "#0284c7", background: "rgba(2, 132, 199, 0.1)", padding: "1px 6px", borderRadius: 10 }}>
+                        {count} pax
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {/* Real-time Search Box */}

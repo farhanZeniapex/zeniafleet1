@@ -12,6 +12,14 @@
   font-family: inherit;
 }
 
+/* Studio Canvas Mode - Zero padding & Full 100% viewport width */
+.etms-page--studio {
+  padding: 0 !important;
+  max-width: none !important;
+  width: 100% !important;
+  margin: 0 !important;
+}
+
 .etms-header {
   display: flex;
   justify-content: space-between;
@@ -850,3 +858,12 @@
 
 
 
+
+@keyframes zfSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.zf-spin {
+  animation: zfSpin 1s linear infinite;
+}

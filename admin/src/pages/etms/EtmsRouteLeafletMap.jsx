@@ -79,7 +79,7 @@ export default function EtmsRouteLeafletMap({
   const userInteractedRef = useRef(false);
   const hasFittedRef = useRef(false);
 
-  // Recenter & fit corridor with optimal city-level zoom & comfortable padding ("bich me karo")
+  // Recenter & fit corridor with optimal city-level zoom & comfortable padding (center view)
   const fitCorridorInCenter = (isFs = isFullscreen) => {
     const map = mapInstanceRef.current;
     if (!map || !plan) return;

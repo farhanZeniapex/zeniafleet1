@@ -350,9 +350,48 @@ function NavGroup({ sec, open, onToggle, allNavPaths, badges }) {
   );
 }
 
+// Instant Module Pre-Fetcher: Eliminates 2-3s lazy-loading compilation delay across sidebar navigation
+const prefetchRoutesMap = {
+  "/w/corporate_live/transport-control-tower": () => import("./pages/etms/EtmsTower.jsx"),
+  "/w/corporate_live/employee-master": () => import("./pages/etms/EtmsEmployees.jsx"),
+  "/w/corporate_live/roster-shifts": () => import("./pages/etms/EtmsRoster.jsx"),
+  "/w/corporate_live/route-making": () => import("./pages/etms/EtmsRouteMaking.jsx"),
+  "/w/corporate_live/route-planning": () => import("./pages/etms/EtmsRoutePlanning.jsx"),
+  "/w/corporate_live/cab-allocation": () => import("./pages/etms/EtmsAllocation.jsx"),
+  "/w/corporate_live/dispatcher-tower": () => import("./pages/etms/EtmsDispatcher.jsx"),
+  "/w/corporate_live/driver-cockpit": () => import("./pages/etms/EtmsDriverMobile.jsx"),
+  "/w/corporate_live/employee-tracking": () => import("./pages/etms/EtmsEmployeeTracking.jsx"),
+  "/w/corporate_live/sos-otp-boarding": () => import("./pages/etms/EtmsSos.jsx"),
+  "/w/corporate_live/escort-desk": () => import("./pages/etms/EtmsEscortDesk.jsx"),
+  "/w/corporate_live/transport-billing": () => import("./pages/etms/EtmsBilling.jsx"),
+  "/w/corporate_live/vendor-settlement": () => import("./pages/etms/EtmsVendorSettlement.jsx"),
+  "/w/corporate_live/sla-scorecard": () => import("./pages/etms/EtmsScorecard.jsx"),
+  "/w/fleet/tv": () => import("./pages/tv/UnifiedFleetTvWall.jsx"),
+};
+
+const prefetchedSet = new Set();
+function prefetchModule(path) {
+  if (!path) return;
+  const clean = String(path).split("?")[0];
+  if (prefetchedSet.has(clean)) return;
+  const loader = prefetchRoutesMap[clean];
+  if (loader) {
+    prefetchedSet.add(clean);
+    loader().catch(() => {});
+  }
+}
+
 function NavRow({ n, allNavPaths, badges }) {
   return (
-    <NavLink to={n.to} end={isNavRoot(n.to, allNavPaths)} className="side__link" title={n.label}>
+    <NavLink
+      to={n.to}
+      end={isNavRoot(n.to, allNavPaths)}
+      className="side__link"
+      title={n.label}
+      onMouseEnter={() => prefetchModule(n.to)}
+      onFocus={() => prefetchModule(n.to)}
+      onTouchStart={() => prefetchModule(n.to)}
+    >
       <span className="side__link-icon">{n.icon ? <Icon name={n.icon} size={17} /> : <i className="side__dot" />}</span>
       <span className="lbl">{n.label}</span>
       {n.badgeKey && badges[n.badgeKey] > 0 && <span className="nav-badge">{badges[n.badgeKey]}</span>}
@@ -749,6 +788,7 @@ function Shell({ children }) {
   const toggleCollapse = () => setCollapsed((c) => { localStorage.setItem("zf_side_collapsed", c ? "0" : "1"); return !c; });
   const avatarSrc = ctx?.user?.avatar || user?.avatar;
   const isTv = location.pathname.endsWith("/tv");
+  const isStudio = location.pathname.includes("/route-making") || location.pathname.includes("/route_making");
   const hasMod = (k) => (ctx?.modules || []).includes(k);
   // the tab names the screen and the tenant: "Reservations · <tenant name>"
   useEffect(() => { document.title = `${page.title} · ${branding?.product_name || tenant?.name || "ZeniaFleets"}`; }, [page.title, tenant?.name, branding?.product_name]);
@@ -894,11 +934,11 @@ function Shell({ children }) {
             </Dropdown>
           </header>
         )}
-        <div className={`page ${isTv ? "page--tv" : ""}`}>
+        <div className={`page ${isTv || isStudio ? "page--tv" : ""}`}>
           <ErrorBoundary resetKey={location.pathname}>
             {editProfile && <ProfileModal user={user} ctxUser={ctx?.user} isAdmin={isAdminUser} onClose={() => setEditProfile(false)} />}
             {/* the TV board is a fixed full-screen overlay: an animated transform on its wrapper would trap it */}
-            <div className={isTv ? "" : "page-enter"} key={location.pathname}>
+            <div className={isTv || isStudio ? "" : "page-enter"} key={location.pathname}>
               {gate.blocked
                 ? <NotEntitled moduleLabel={gate.label} reason={gate.reason} roleLabel={ctx?.user?.roleLabel} />
                 : children}
@@ -936,6 +976,15 @@ function Protected({ children }) {
 
 export default function App() {
   const location = useLocation();
+
+  useEffect(() => {
+    // Background idle preload: downloads and caches all core module chunks in memory after initial render
+    const timer = setTimeout(() => {
+      Object.keys(prefetchRoutesMap).forEach((p) => prefetchModule(p));
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, []);
+
   // control.* serves only the Control Center: every other path lands on /zenia.
   if (isControlHost() && !location.pathname.startsWith("/zenia")) return <Navigate to="/zenia" replace />;
   return (

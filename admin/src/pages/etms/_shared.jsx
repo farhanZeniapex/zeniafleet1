@@ -25,6 +25,7 @@ export function useCustomer() {
       const valid = customers.some((c) => c.id === id);
       if (!valid) {
         const preferred =
+          customers.find((c) => c.name?.toLowerCase().includes("vishva")) ||
           customers.find((c) => c.name?.toLowerCase().includes("yug")) ||
           customers[0];
         const first = preferred ? preferred.id : customers[0]?.id;
@@ -34,14 +35,19 @@ export function useCustomer() {
     }
   }, [customers, id]);
   const set = (v) => { setId(v); localStorage.setItem("etms_customer", String(v)); };
-  return { customerId: id, setCustomerId: set, customers };
+  const currentCustomer = customers.find((c) => c.id === id) || null;
+  return { customerId: id, setCustomerId: set, customers, currentCustomer };
 }
 
 /**
  * Standard Client selector and filter toolbar.
  * Bound to White-label CSS variables and standard 38px inputs.
  */
-export function CustomerBar({ customerId, setCustomerId, customers = [], children }) {
+export function CustomerBar({ customerId, setCustomerId, customers, cust, children }) {
+  const cId = customerId !== undefined ? customerId : cust?.customerId;
+  const setCId = setCustomerId || cust?.setCustomerId;
+  const cList = customers !== undefined ? customers : (cust?.customers || []);
+
   return (
     <div
       style={{
@@ -62,11 +68,11 @@ export function CustomerBar({ customerId, setCustomerId, customers = [], childre
         </label>
         <select
           className="etms-select"
-          value={customerId || ""}
-          onChange={(e) => setCustomerId(Number(e.target.value))}
+          value={cId || ""}
+          onChange={(e) => setCId && setCId(Number(e.target.value))}
         >
-          {!customers.length && <option value="">No clients registered</option>}
-          {customers.map((c) => (
+          {!cList.length && <option value="">Corporate Account</option>}
+          {cList.map((c) => (
             <option key={c.id} value={c.id}>
               {c.name}
             </option>

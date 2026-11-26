@@ -1,0 +1,12 @@
+"COLOR GUIDE:  SOFT RED = MANDATORY   |   SOFT ORANGE = RECOMMENDED & SAFETY   |   SOFT GREEN = OPTIONAL",,,,,,,,,,,
+name * [MANDATORY],landmark_1 * [MANDATORY],branch_site * [MANDATORY],emp_code [RECOMMENDED],gender (M/F) [SAFETY],phone [RECOMMENDED],emergency_phone [SAFETY],landmark_2 [OPTIONAL AREA],shift (e.g. 10:00 to 19:00),department,ride_date (DD-MM-YYYY),special_care (night_shield/pregnant)
+"","Manavnagar Society","Adalaj Corporate Campus","","","","","Chandkheda","02:30","","11-12-2026",""
+"","Solitaire Vista 2","Adalaj Corporate Campus","","","","","Gota","02:30","","11-12-2026",""
+"","Suryanarayan Society","Adalaj Corporate Campus","","","","","Sector 25","02:30","","11-12-2026",""
+"","Gandhinagar","Adalaj Corporate Campus","","","","","Sector 29","02:30","","11-12-2026",""
+"","Ekta Colony","Adalaj Corporate Campus","","","","","Sector 27","02:30","","11-12-2026",""
+"","Gandhinagar","Adalaj Corporate Campus","","","","","Sector 2B","02:30","","11-12-2026",""
+"","Siddheshvari Ploting","Adalaj Corporate Campus","","","","","Pethapur","02:30","","11-12-2026",""
+"","Radhe Residency","Adalaj Corporate Campus","","","","","Nana Chiloda","02:30","","11-12-2026",""
+"","Divyajivan City","Adalaj Corporate Campus","","","","","Nava Naroda","02:30","","11-12-2026",""
+"","Satyamev Riviera","Adalaj Corporate Campus","","","","","Randesan","02:30","","11-12-2026",""

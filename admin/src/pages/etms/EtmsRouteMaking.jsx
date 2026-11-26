@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
+import { createPortal } from "react-dom";
 import { useSearchParams } from "react-router-dom";
 import * as XLSX from "xlsx";
 import { api } from "../../api.js";
@@ -54,14 +55,21 @@ const formatTime12 = (t, defaultMinutes = 0) => {
 export default function EtmsRouteMaking() {
   const cust = useCustomer();
   const [searchParams] = useSearchParams();
-  const [date, setDate] = useState(searchParams.get("date") || today());
+  const [date, setDate] = useState(searchParams.get("date") || "2026-11-11");
   const [shiftDirection, setShiftDirection] = useState("all"); // 'all' | 'login' | 'logout'
   const [searchQuery, setSearchQuery] = useState("");
-  const [leftTab, setLeftTab] = useState("unassigned"); // 'unassigned' | 'corridors'
+  const [leftTab, setLeftTab] = useState("unassigned"); // 'unassigned' | 'corridors' | 'fleet'
+  const [rightTab, setRightTab] = useState("cab"); // 'cab' | 'alerts'
   const [filterType, setFilterType] = useState("all"); // 'all' | 'escort' | 'vip'
+  const [poolViewMode, setPoolViewMode] = useState("list"); // 'list' | 'cluster'
   const [selectedCorridorId, setSelectedCorridorId] = useState(null);
   const [selectedStopId, setSelectedStopId] = useState(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
+
+  // In-Website Fullscreen Toggle (Expands inside browser tab without taking over OS screen)
+  const toggleFullscreen = () => {
+    setIsFullscreen((prev) => !prev);
+  };
 
   // Studio Panel Expansion / Collapse state
   const [leftPanelOpen, setLeftPanelOpen] = useState(true);
@@ -77,6 +85,8 @@ export default function EtmsRouteMaking() {
   const [transferModalStop, setTransferModalStop] = useState(null);
   const [insertStopModalOpen, setInsertStopModalOpen] = useState(false);
   const [assignCabModalOpen, setAssignCabModalOpen] = useState(false);
+  const [newCorridorModalOpen, setNewCorridorModalOpen] = useState(false);
+  const [newCorridorForm, setNewCorridorForm] = useState({ name: "", direction: "all" });
   const [assignForm, setAssignForm] = useState({ vehicle_id: "", driver_id: "" });
   const [newStopForm, setNewStopForm] = useState({
     employee_id: "",
@@ -101,22 +111,38 @@ export default function EtmsRouteMaking() {
     [cust.customerId]
   );
   const sites = sitesQ.data?.sites || [];
-  const [selectedSiteId, setSelectedSiteId] = useState(null);
+  const [selectedSiteId, setSelectedSiteId] = useState("all");
 
   useEffect(() => {
-    if (sites.length > 0 && !selectedSiteId) {
-      setSelectedSiteId(sites[0].id);
+    if (sites.length > 0) {
+      if (selectedSiteId !== "all" && !sites.some((s) => s.id === Number(selectedSiteId))) {
+        setSelectedSiteId("all");
+      }
     }
   }, [sites, selectedSiteId]);
 
   const towerQ = useAsync(() => api("/etms/tower/live"), []);
   const tripsQ = useAsync(
-    () => (selectedSiteId ? api(`/etms/trips?site_id=${selectedSiteId}${date ? `&ride_date=${date}` : ""}`) : Promise.resolve({ trips: [] })),
-    [selectedSiteId, date]
+    () => {
+      const q = (selectedSiteId && selectedSiteId !== "all")
+        ? `/etms/trips?site_id=${selectedSiteId}${date ? `&ride_date=${date}` : ""}`
+        : cust.customerId
+        ? `/etms/trips?customer_id=${cust.customerId}${date ? `&ride_date=${date}` : ""}`
+        : `/etms/trips${date ? `?ride_date=${date}` : ""}`;
+      return api(q);
+    },
+    [selectedSiteId, cust.customerId, date]
   );
   const employeesQ = useAsync(
-    () => (cust.customerId ? api(`/etms/employees?customer_id=${cust.customerId}&limit=300`) : Promise.resolve({ rows: [] })),
-    [cust.customerId]
+    () => {
+      const q = (selectedSiteId && selectedSiteId !== "all")
+        ? `/etms/employees?site_id=${selectedSiteId}&limit=1000`
+        : cust.customerId
+        ? `/etms/employees?customer_id=${cust.customerId}&limit=1000`
+        : `/etms/employees?limit=1000`;
+      return api(q);
+    },
+    [selectedSiteId, cust.customerId]
   );
   const compQ = useAsync(() => api("/etms/compliance/fleet"), []);
 
@@ -129,8 +155,9 @@ export default function EtmsRouteMaking() {
 
   // Unified Clean Corridors List
   const corridors = useMemo(() => {
-    if (rawTrips.length > 0) {
-      return rawTrips.map((t, idx) => {
+    const validTrips = rawTrips.filter((t) => t.status !== "cancelled");
+    if (validTrips.length > 0) {
+      return validTrips.map((t, idx) => {
         const stops = [...(t.etms_trip_stops || [])].sort((a, b) => (Number(a.seq) || 0) - (Number(b.seq) || 0));
         const firstStop = stops[0]?.point_addr || "";
         let corridorName = t.notes && !t.notes.startsWith("{") ? cleanName(t.notes) : null;
@@ -139,6 +166,37 @@ export default function EtmsRouteMaking() {
           else if (firstStop.toLowerCase().includes("ahmedabad") || firstStop.toLowerCase().includes("bopal")) corridorName = "Ahmedabad West Corridor";
           else corridorName = `Corridor #${idx + 1}`;
         }
+        let calculatedKm = 0;
+        let coordsList = [];
+        if (t.planned_geometry) {
+          try {
+            const parsed = JSON.parse(t.planned_geometry);
+            if (Array.isArray(parsed) && parsed.length > 1) coordsList = parsed;
+          } catch (_) {}
+        }
+        if (coordsList.length === 0 && stops.length > 0) {
+          coordsList = stops.filter((s) => s.lat && s.lng).map((s) => [Number(s.lat), Number(s.lng)]);
+        }
+        if (coordsList.length > 1) {
+          for (let i = 0; i < coordsList.length - 1; i++) {
+            const [lat1, lon1] = coordsList[i];
+            const [lat2, lon2] = coordsList[i + 1];
+            const R = 6371;
+            const dLat = ((lat2 - lat1) * Math.PI) / 180;
+            const dLon = ((lon2 - lon1) * Math.PI) / 180;
+            const a =
+              Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+              Math.cos((lat1 * Math.PI) / 180) *
+                Math.cos((lat2 * Math.PI) / 180) *
+                Math.sin(dLon / 2) *
+                Math.sin(dLon / 2);
+            const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+            calculatedKm += R * c;
+          }
+        }
+        const finalKm = calculatedKm > 0 ? Number(calculatedKm.toFixed(1)) : (Number(t.distance_km) || 18.5);
+        const finalMins = calculatedKm > 0 ? Math.round((calculatedKm / 32) * 60 + stops.length * 2) : (Number(t.duration_mins) || 45);
+
         return {
           id: t.id,
           trip_id: t.id,
@@ -146,8 +204,8 @@ export default function EtmsRouteMaking() {
           name: cleanName(corridorName),
           direction: t.direction || "logout",
           status: t.status || "planned",
-          distance_km: t.distance_km || 25.4,
-          duration_mins: t.duration_mins || 55,
+          distance_km: finalKm,
+          duration_mins: finalMins,
           vehicle: t.fleet_vehicle ? {
             id: t.fleet_vehicle.id,
             registration_number: t.fleet_vehicle.registration_number,
@@ -161,21 +219,45 @@ export default function EtmsRouteMaking() {
           } : null,
           seats_filled: stops.length || t.seats_filled || 0,
           seats_total: t.fleet_vehicle?.seats || t.seats_total || 6,
-          stops: stops.map((s, sIdx) => ({
-            id: s.id,
-            seq: s.seq || sIdx + 1,
-            point_addr: s.point_addr,
-            lat: s.lat,
-            lng: s.lng,
-            employee_id: s.employee_id,
-            passenger_name: cleanName(s.etms_employee?.name || `Passenger ${sIdx + 1}`),
-            emp_code: s.etms_employee?.emp_code || `EMP-${s.employee_id}`,
-            phone: s.etms_employee?.phone || "",
-            gender: s.etms_employee?.gender || "M",
-            is_female: s.is_female || s.etms_employee?.gender === "F",
-            eta: formatTime12(s.eta, sIdx * 9),
-            boarding_status: s.boarding_status || "pending",
-          })),
+          stops: stops.map((s, sIdx) => {
+            const hubLat = Number(t.etms_site?.lat || sites.find((x) => x.id === t.site_id)?.lat || 23.185768);
+            const hubLng = Number(t.etms_site?.lng || sites.find((x) => x.id === t.site_id)?.lng || 72.618352);
+            const sLat = Number(s.lat);
+            const sLng = Number(s.lng);
+            let distFromHub = 0;
+            if (sLat && sLng) {
+              const R = 6371;
+              const dLat = ((sLat - hubLat) * Math.PI) / 180;
+              const dLon = ((sLng - hubLng) * Math.PI) / 180;
+              const a =
+                Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                Math.cos((hubLat * Math.PI) / 180) *
+                  Math.cos((sLat * Math.PI) / 180) *
+                  Math.sin(dLon / 2) *
+                  Math.sin(dLon / 2);
+              distFromHub = R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+            }
+            const isOutlier = distFromHub > 45;
+
+            return {
+              id: s.id,
+              seq: s.seq || sIdx + 1,
+              point_addr: s.point_addr,
+              lat: s.lat,
+              lng: s.lng,
+              employee_id: s.employee_id,
+              passenger_name: cleanName(s.etms_employee?.name || `Passenger ${sIdx + 1}`),
+              emp_code: s.etms_employee?.emp_code || `EMP-${s.employee_id}`,
+              phone: s.etms_employee?.phone || "",
+              gender: s.etms_employee?.gender || "M",
+              is_female: s.is_female || s.etms_employee?.gender === "F",
+              eta: formatTime12(s.eta, sIdx * 9),
+              boarding_status: s.boarding_status || "pending",
+              is_outlier: isOutlier,
+              outlier_km: Math.round(distFromHub),
+              otp: (Number(s.id) * 313 + 1205) % 9000 + 1000,
+            };
+          }),
           planned_geometry: t.planned_geometry,
           site: t.etms_site || sites.find((s) => s.id === t.site_id) || null,
         };
@@ -186,8 +268,10 @@ export default function EtmsRouteMaking() {
 
   // Auto-select first corridor
   useEffect(() => {
-    if (corridors.length > 0 && !selectedCorridorId) {
-      setSelectedCorridorId(corridors[0].id);
+    if (corridors.length > 0) {
+      if (!selectedCorridorId || !corridors.some((c) => c.id === selectedCorridorId)) {
+        setSelectedCorridorId(corridors[0].id);
+      }
     }
   }, [corridors, selectedCorridorId]);
 
@@ -207,10 +291,10 @@ export default function EtmsRouteMaking() {
     return allEmployees.filter((e) => !assignedIds.has(Number(e.id)));
   }, [allEmployees, corridors]);
 
-  // Standby Cabs
+  // Standby Cabs (all available unassigned vehicles)
   const standbyCabs = useMemo(() => {
     const assignedVehicleIds = new Set(corridors.map((c) => c.vehicle?.id).filter(Boolean));
-    return vehiclesList.filter((v) => !assignedVehicleIds.has(v.id)).slice(0, 6);
+    return vehiclesList.filter((v) => !assignedVehicleIds.has(v.id));
   }, [vehiclesList, corridors]);
 
   // Filtered Unassigned Pool
@@ -242,6 +326,39 @@ export default function EtmsRouteMaking() {
       return matchName || matchPlate || matchDriver || matchPax;
     });
   }, [corridors, shiftDirection, searchQuery]);
+
+  // Group Unassigned Employees into Smart Locality Clusters
+  const localityClusters = useMemo(() => {
+    const map = {};
+    const knownAreas = [
+      "Bopal", "Prahlad Nagar", "Vastrapur", "SG Highway", "Chandkheda",
+      "Motera", "Sabarmati", "Kudasan", "Infocity", "Sector 21", "Sector 7",
+      "Raysan", "Randesan", "Ghatlodiya", "Sola", "Thaltej", "Navrangpura",
+      "Maninagar", "Paldi", "Iskcon", "Satellite", "Ambawadi", "Naranpura"
+    ];
+
+    unassignedEmployees.forEach((emp) => {
+      const addr = (emp.pickup_point || emp.home_address || "").toLowerCase();
+      let matched = "Other Localities";
+      for (const area of knownAreas) {
+        if (addr.includes(area.toLowerCase())) {
+          matched = area;
+          break;
+        }
+      }
+      if (!map[matched]) map[matched] = [];
+      map[matched].push(emp);
+    });
+
+    return Object.entries(map)
+      .map(([areaName, emps]) => ({
+        area: areaName,
+        count: emps.length,
+        employees: emps,
+        cabsNeeded: Math.ceil(emps.length / 4),
+      }))
+      .sort((a, b) => b.count - a.count);
+  }, [unassignedEmployees]);
 
   // Dynamic AI Optimization Suggestion
   const aiSuggestion = useMemo(() => {
@@ -359,16 +476,17 @@ export default function EtmsRouteMaking() {
   // Drag-and-Drop Handler: Adding Unassigned Employee into Active Corridor
   const handleAddEmployeeToCorridor = async (emp, targetCorridorId = activeCorridor?.id, seqPos = null) => {
     if (!targetCorridorId || !emp) return;
+    const targetCorridor = corridors.find((c) => c.id === targetCorridorId);
+    if (targetCorridor && targetCorridor.seats_filled >= (targetCorridor.seats_total || 6)) {
+      showToast(`⚠️ Warning: Vehicle is already at full capacity (${targetCorridor.seats_total || 6} seats). Adding ${emp.name} will exceed seat limit!`);
+    }
     setBusyAction(true);
     try {
-      const targetCorridor = corridors.find((c) => c.id === targetCorridorId);
-      const targetSeq = seqPos != null ? seqPos : (targetCorridor?.stops || []).length + 1;
-
-      await api(`/etms/trips/${targetCorridorId}/stops/insert`, {
+      const res = await api(`/etms/trips/${targetCorridorId}/stops/insert`, {
         method: "POST",
         body: {
           employee_id: emp.id,
-          seq: targetSeq,
+          seq: seqPos, // If null, backend auto-calculates optimal detour sequence position
           point_addr: emp.pickup_point || emp.home_address || "Home Address",
           lat: Number(emp.pickup_lat || emp.home_lat || 23.0338),
           lng: Number(emp.pickup_lng || emp.home_lng || 72.5126),
@@ -377,7 +495,8 @@ export default function EtmsRouteMaking() {
       });
       tripsQ.reload();
       employeesQ.reload();
-      showToast(`${emp.name} added to ${targetCorridor?.name || "Cab"}`);
+      const placedSeq = res?.targetSeq || res?.stop?.seq;
+      showToast(`${emp.name} auto-sequenced into Stop #${placedSeq || 1} for ${targetCorridor?.name || "Cab"}`);
     } catch (e) {
       showToast(e.message || "Failed to add employee to corridor.");
     } finally {
@@ -443,19 +562,47 @@ export default function EtmsRouteMaking() {
     }
   };
 
-  // Assign Cab & Driver to Corridor
+  // Assign Cab & Driver to Corridor (with Same-Shift Double-Booking Validation)
   const handleAssignCabDriver = async () => {
     if (!activeCorridor || !assignForm.vehicle_id || !assignForm.driver_id) {
       showToast("Please select both a vehicle and a chauffeur.");
       return;
     }
+
+    const targetVehId = Number(assignForm.vehicle_id);
+    const targetDrvId = Number(assignForm.driver_id);
+
+    const vehConflict = corridors.find(c => 
+      c.id !== activeCorridor.id && 
+      c.vehicle?.id === targetVehId &&
+      c.status !== "cancelled" &&
+      (!c.date || c.date === activeCorridor.date) &&
+      (c.direction === activeCorridor.direction || activeCorridor.direction === "all" || c.direction === "all")
+    );
+
+    const drvConflict = corridors.find(c => 
+      c.id !== activeCorridor.id && 
+      c.driver?.id === targetDrvId &&
+      c.status !== "cancelled" &&
+      (!c.date || c.date === activeCorridor.date) &&
+      (c.direction === activeCorridor.direction || activeCorridor.direction === "all" || c.direction === "all")
+    );
+
+    if (vehConflict || drvConflict) {
+      const conflictMsg = vehConflict 
+        ? `Double-Booking: Vehicle is already allocated to ${cleanName(vehConflict.name)} for this shift!`
+        : `Double-Booking: Chauffeur is already allocated to ${cleanName(drvConflict.name)} for this shift!`;
+      showToast(`⚠️ ${conflictMsg}`);
+      return;
+    }
+
     setBusyAction(true);
     try {
       await api(`/etms/trips/${activeCorridor.id}/assign`, {
         method: "PATCH",
         body: {
-          vehicle_id: Number(assignForm.vehicle_id),
-          driver_id: Number(assignForm.driver_id),
+          vehicle_id: targetVehId,
+          driver_id: targetDrvId,
         },
       });
       setAssignCabModalOpen(false);
@@ -463,6 +610,30 @@ export default function EtmsRouteMaking() {
       showToast("Cab & Chauffeur assigned successfully.");
     } catch (e) {
       showToast(e.message || "Assignment failed.");
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  // 1-Click Quick Switch / Upgrade Vehicle (e.g. from 4-Seater to 6/7-Seater Standby Cab)
+  const handleQuickSwitchVehicle = async (targetVehicleId) => {
+    if (!activeCorridor || !targetVehicleId) return;
+    const veh = vehiclesList.find((v) => Number(v.id) === Number(targetVehicleId));
+    if (!veh) return;
+    const drvId = veh.assigned_driver_id || activeCorridor.driver?.id || driversList[0]?.id;
+    setBusyAction(true);
+    try {
+      await api(`/etms/trips/${activeCorridor.id}/assign`, {
+        method: "PATCH",
+        body: {
+          vehicle_id: Number(veh.id),
+          driver_id: drvId ? Number(drvId) : undefined,
+        },
+      });
+      await tripsQ.reload();
+      showToast(`Vehicle upgraded to ${veh.registration_number} (${veh.brand_model || "Cab"} · ${veh.seats || 4} Seats)!`);
+    } catch (e) {
+      showToast(e.message || "Failed to switch vehicle.");
     } finally {
       setBusyAction(false);
     }
@@ -490,11 +661,235 @@ export default function EtmsRouteMaking() {
           is_permanent: dragLocationModal.isPermanent,
         },
       });
+      if (dragLocationModal.stop) {
+        dragLocationModal.stop.lat = dragLocationModal.lat;
+        dragLocationModal.stop.lng = dragLocationModal.lng;
+      }
       setDragLocationModal(null);
       tripsQ.reload();
       showToast(`Location updated ${dragLocationModal.isPermanent ? "permanently in Employee Master" : "for today's trip only"}.`);
     } catch (e) {
       showToast(e.message || "Location update failed.");
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  // Apply Custom Pencil Road Waypoints
+  const handleApplyCustomWaypoints = async (waypoints, geometry) => {
+    if (!waypoints || waypoints.length === 0) return;
+    setBusyAction(true);
+    try {
+      if (activeCorridor) {
+        await api(`/etms/trips/${activeCorridor.id}/geometry`, {
+          method: "PATCH",
+          body: { waypoints, geometry },
+        });
+        showToast(`Custom pencil route applied! Road geometry snapped to ${waypoints.length} waypoint(s).`);
+        await tripsQ.reload();
+      } else {
+        // No active corridor selected — create a new corridor with this drawn road path!
+        const siteObj = (selectedSiteId && selectedSiteId !== "all") ? (sites.find((s) => s.id === Number(selectedSiteId)) || sites[0] || null) : (sites[0] || null);
+        const res = await api("/etms/trips/create-corridor", {
+          method: "POST",
+          body: {
+            customer_id: siteObj?.customer_id || cust.customerId || 39,
+            site_id: (selectedSiteId && selectedSiteId !== "all") ? Number(selectedSiteId) : (siteObj?.id || 4),
+            ride_date: date || today(),
+            direction: shiftDirection === "all" ? "all" : shiftDirection,
+            name: `${siteObj?.name ? siteObj.name.split("-")[0].trim() : "Custom"} Corridor #${corridors.length + 1}`,
+            waypoints,
+            geometry,
+          },
+        });
+        showToast("New corridor created from drawn path! You can now add passengers and assign cabs.");
+        await tripsQ.reload();
+        if (res?.trip?.id) {
+          setSelectedCorridorId(res.trip.id);
+        }
+      }
+    } catch (e) {
+      showToast(e.message || "Failed to save custom route.");
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  // Reset Route Geometry to Standard Shortest Road Path
+  const handleResetRouteGeometry = async () => {
+    if (!activeCorridor) return;
+    setBusyAction(true);
+    try {
+      await api(`/etms/trips/${activeCorridor.id}/reset-geometry`, { method: "POST" });
+      tripsQ.reload();
+      showToast("Route geometry reset to standard road route connecting all stops.");
+    } catch (e) {
+      showToast(e.message || "Failed to reset route geometry.");
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  // 1-Click Auto Route Split Handler (Multi-Cab Balanced Split)
+  const handleAutoSplitCorridor = async (numParts = 2) => {
+    if (!activeCorridor) return;
+    setBusyAction(true);
+    try {
+      const res = await api(`/etms/trips/${activeCorridor.id}/split`, {
+        method: "POST",
+        body: { num_parts: numParts },
+      });
+      await tripsQ.reload();
+      showToast(res.message || "Corridor successfully split into balanced vehicles!");
+      if (res?.createdTrips?.[0]?.id) {
+        setSelectedCorridorId(res.createdTrips[0].id);
+      }
+    } catch (e) {
+      showToast(e.message || "Failed to split corridor.");
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  // 1-Click Upgrade Corridor to Corporate Bus / Shuttle (32 Seats)
+  const handleUpgradeToBus = async (seats = 32) => {
+    if (!activeCorridor) return;
+    setBusyAction(true);
+    try {
+      const res = await api(`/etms/trips/${activeCorridor.id}/upgrade-to-bus`, {
+        method: "POST",
+        body: { seats },
+      });
+      await tripsQ.reload();
+      showToast(res.message || `Route upgraded to Corporate Bus Shuttle (${seats} Seats)!`);
+    } catch (e) {
+      showToast(e.message || "Failed to upgrade route to bus.");
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  // 1-Click POSH Safe Sequence Handler (Male Passenger Placed Last)
+  const handlePoshSafeReorder = async () => {
+    if (!activeCorridor) return;
+    setBusyAction(true);
+    try {
+      const res = await api(`/etms/trips/${activeCorridor.id}/posh-safe-reorder`, { method: "POST" });
+      await tripsQ.reload();
+      showToast(res.message || "Route re-sequenced for POSH compliance: male passenger placed last.");
+    } catch (e) {
+      showToast(e.message || "POSH reorder failed.");
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  // Build Corridor from Locality Cluster
+  const handleBuildCorridorFromCluster = async (cluster) => {
+    if (!cluster.employees || cluster.employees.length === 0) return;
+    setBusyAction(true);
+    try {
+      const batch = cluster.employees.slice(0, 6);
+      const siteObj = (selectedSiteId && selectedSiteId !== "all") ? (sites.find((s) => s.id === Number(selectedSiteId)) || sites[0] || null) : (sites[0] || null);
+      const res = await api("/etms/trips/create-corridor", {
+        method: "POST",
+        body: {
+          customer_id: siteObj?.customer_id || cust.customerId || 39,
+          site_id: (selectedSiteId && selectedSiteId !== "all") ? Number(selectedSiteId) : (siteObj?.id || 4),
+          ride_date: date || "2026-11-11",
+          direction: shiftDirection === "all" ? "logout" : shiftDirection,
+          name: `${cluster.area} Corridor`,
+        },
+      });
+      if (res?.trip?.id) {
+        for (let i = 0; i < batch.length; i++) {
+          await api(`/etms/trips/${res.trip.id}/stops/insert`, {
+            method: "POST",
+            body: {
+              employee_id: batch[i].id,
+              seq: i + 1,
+              point_addr: batch[i].pickup_point || batch[i].home_address,
+              lat: Number(batch[i].pickup_lat || batch[i].home_lat || 23.0338),
+              lng: Number(batch[i].pickup_lng || batch[i].home_lng || 72.5126),
+            },
+          });
+        }
+        await tripsQ.reload();
+        await employeesQ.reload();
+        setSelectedCorridorId(res.trip.id);
+        showToast(`Corridor created for ${cluster.area} with ${batch.length} passengers!`);
+      }
+    } catch (e) {
+      showToast(e.message || "Failed to create cluster corridor.");
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  // Delete / Cancel Entire Route Corridor
+  const handleDeleteCorridor = async (corridorId) => {
+    const targetId = corridorId || activeCorridor?.id;
+    if (!targetId) return;
+    if (!window.confirm(`Are you sure you want to cancel Route #${targetId}? All assigned employees will return to the Unassigned Pool.`)) {
+      return;
+    }
+    setBusyAction(true);
+    try {
+      await api(`/etms/trips/${targetId}`, { method: "DELETE" });
+      tripsQ.reload();
+      employeesQ.reload();
+      showToast(`Route #${targetId} cancelled. Passengers returned to Unassigned Pool.`);
+      if (selectedCorridorId === targetId) {
+        setSelectedCorridorId(null);
+      }
+    } catch (e) {
+      showToast(e.message || "Failed to cancel corridor.");
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  // Remove Single Stop from Route
+  const handleRemoveStop = async (stopId, paxName) => {
+    if (!stopId) return;
+    setBusyAction(true);
+    try {
+      await api(`/etms/trips/stops/${stopId}`, { method: "DELETE" });
+      tripsQ.reload();
+      employeesQ.reload();
+      showToast(`${paxName || "Passenger"} removed from route and returned to Unassigned Pool.`);
+    } catch (e) {
+      showToast(e.message || "Failed to remove stop.");
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  // Create New Corridor
+  const handleCreateCorridor = async () => {
+    if (!newCorridorForm.name.trim()) {
+      showToast("Please enter a corridor name.");
+      return;
+    }
+    setBusyAction(true);
+    try {
+      const res = await api("/etms/trips/create-corridor", {
+        method: "POST",
+        body: {
+          customer_id: cust.customerId || 39,
+          site_id: (selectedSiteId && selectedSiteId !== "all") ? Number(selectedSiteId) : (sites[0]?.id || 4),
+          ride_date: date,
+          name: newCorridorForm.name,
+          direction: newCorridorForm.direction || "all",
+        },
+      });
+      setNewCorridorModalOpen(false);
+      setNewCorridorForm({ name: "", direction: "all" });
+      tripsQ.reload();
+      if (res.trip?.id) setSelectedCorridorId(res.trip.id);
+      showToast("New corridor created! Drag passengers from the pool to build route.");
+    } catch (e) {
+      showToast(e.message || "Failed to create corridor.");
     } finally {
       setBusyAction(false);
     }
@@ -538,26 +933,32 @@ export default function EtmsRouteMaking() {
     }
   };
 
-  const siteObj = activeCorridor?.site || sites[0] || null;
+  const siteObj = (selectedSiteId && selectedSiteId !== "all") ? (sites.find((s) => s.id === Number(selectedSiteId)) || activeCorridor?.site || sites[0] || null) : (activeCorridor?.site || sites[0] || null);
   const hubCoord = [Number(siteObj?.lat || 23.185768), Number(siteObj?.lng || 72.618352)];
 
   // POSH Escort status calculation
   const hasFemalePax = (activeCorridor?.stops || []).some((s) => s.is_female);
 
-  return (
+  const pageContent = (
     <div
-      className="etms-page"
+      className="etms-page etms-page--studio"
       style={{
         display: "flex",
         flexDirection: "column",
         height: isFullscreen ? "100vh" : "calc(100vh - 64px)",
         position: isFullscreen ? "fixed" : "relative",
-        top: isFullscreen ? 0 : "auto",
-        left: isFullscreen ? 0 : "auto",
-        width: "100%",
-        zIndex: isFullscreen ? 9999 : 1,
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        width: isFullscreen ? "100vw" : "100%",
+        maxWidth: "none",
+        zIndex: isFullscreen ? 99999 : 1,
         background: "#f1f5f9",
         overflow: "hidden",
+        margin: 0,
+        padding: 0,
+        boxSizing: "border-box",
       }}
     >
       {/* Toast Notification */}
@@ -584,75 +985,101 @@ export default function EtmsRouteMaking() {
       )}
 
       {/* ─────────────────────────────────────────────────────────────────────────
-          EXECUTIVE STUDIO TOOLBAR: Title, Stats, Date, Shift, Campus & Actions
+          EXECUTIVE STUDIO TOOLBAR: Selectors & Actions in 1 Sleek Row (No Scroll)
           ───────────────────────────────────────────────────────────────────────── */}
       <div
         style={{
-          padding: "8px 16px",
+          padding: "6px 14px",
           background: "#ffffff",
           borderBottom: "1px solid #e2e8f0",
           display: "flex",
           justifyContent: "space-between",
           alignItems: "center",
           flexShrink: 0,
-          gap: 12,
+          gap: 10,
+          overflowX: "hidden",
+          whiteSpace: "nowrap",
         }}
       >
-        {/* Brand & Stats */}
-        <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
-          <div style={{ width: 28, height: 28, borderRadius: 6, background: "#ea580c", display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontWeight: 900, fontSize: 13 }}>
-            ZF
-          </div>
-          <div>
+        {/* Brand & Studio Title: ONLY in Fullscreen Mode per user request */}
+        {isFullscreen && (
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
+            <div
+              style={{
+                width: 28,
+                height: 28,
+                borderRadius: 6,
+                background: "linear-gradient(135deg, #ea580c 0%, #c2410c 100%)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                color: "#fff",
+                fontWeight: 900,
+                fontSize: 12,
+                boxShadow: "0 2px 5px rgba(234, 88, 12, 0.3)",
+                flexShrink: 0,
+              }}
+            >
+              ZF
+            </div>
             <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-              <span style={{ fontSize: 13.5, fontWeight: 900, color: "#0f172a", letterSpacing: "0.2px" }}>
-                ROUTE MAKING STUDIO
+              <span style={{ fontSize: 13, fontWeight: 900, color: "#0f172a", letterSpacing: "0.2px" }}>
+                ROUTE STUDIO
               </span>
-              <span style={{ fontSize: 9, fontWeight: 800, color: "#ea580c", background: "#fff7ed", padding: "1px 6px", borderRadius: 4, border: "1px solid #fed7aa" }}>
-                AI VRP ENGINE
+              <span
+                style={{
+                  fontSize: 8.5,
+                  fontWeight: 800,
+                  color: "#047857",
+                  background: "#dcfce7",
+                  padding: "1px 6px",
+                  borderRadius: 10,
+                  border: "1px solid #bbf7d0",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 3,
+                }}
+              >
+                <span style={{ width: 5, height: 5, borderRadius: "50%", background: "#16a34a" }} />
+                AI-VRP 2.0
               </span>
-            </div>
-            <div style={{ fontSize: 10.5, color: "#64748b", display: "flex", gap: 6, alignItems: "center", marginTop: 1 }}>
-              <span>{corridors.length} Routes</span>
-              <span>•</span>
-              <span>{allEmployees.length} Passengers</span>
-              <span>•</span>
-              <span>{standbyCabs.length} Standby Cabs</span>
             </div>
           </div>
-        </div>
+        )}
 
-        {/* Global Selectors: Date, Shift, Campus */}
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-            <span style={{ fontSize: 11, fontWeight: 700, color: "#475569" }}>Date:</span>
+        {/* Global Selectors: Date, Shift, Client, Campus — Compact Inline */}
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 3 }}>
+            <span style={{ fontSize: 10.5, fontWeight: 700, color: "#475569" }}>Date:</span>
             <input
               type="date"
               value={date}
               onChange={(e) => setDate(e.target.value)}
               style={{
-                fontSize: 11,
-                padding: "4px 8px",
-                borderRadius: 6,
+                height: 28,
+                fontSize: 10.5,
+                padding: "2px 6px",
+                borderRadius: 5,
                 border: "1px solid #cbd5e1",
-                background: "#f8fafc",
+                background: "#ffffff",
                 fontWeight: 600,
                 color: "#0f172a",
               }}
             />
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-            <span style={{ fontSize: 11, fontWeight: 700, color: "#475569" }}>Shift:</span>
+          <div style={{ display: "flex", alignItems: "center", gap: 3 }}>
+            <span style={{ fontSize: 10.5, fontWeight: 700, color: "#475569" }}>Shift:</span>
             <select
               value={shiftDirection}
               onChange={(e) => setShiftDirection(e.target.value)}
               style={{
-                fontSize: 11,
-                padding: "4px 8px",
-                borderRadius: 6,
+                height: 28,
+                fontSize: 10.5,
+                padding: "2px 6px",
+                borderRadius: 5,
                 border: "1px solid #cbd5e1",
-                background: "#f8fafc",
+                background: "#ffffff",
                 fontWeight: 600,
                 color: "#0f172a",
               }}
@@ -663,25 +1090,63 @@ export default function EtmsRouteMaking() {
             </select>
           </div>
 
-          {sites.length > 0 && (
-            <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-              <span style={{ fontSize: 11, fontWeight: 700, color: "#475569" }}>Campus:</span>
+          {cust.customers.length > 1 && (
+            <div style={{ display: "flex", alignItems: "center", gap: 3 }}>
+              <span style={{ fontSize: 10.5, fontWeight: 700, color: "#475569" }}>Client:</span>
               <select
-                value={selectedSiteId || ""}
-                onChange={(e) => setSelectedSiteId(Number(e.target.value))}
+                value={cust.customerId || ""}
+                onChange={(e) => {
+                  const newId = Number(e.target.value);
+                  cust.setCustomerId(newId);
+                  setSelectedSiteId(null);
+                  setSelectedCorridorId(null);
+                }}
                 style={{
-                  fontSize: 11,
-                  padding: "4px 8px",
-                  borderRadius: 6,
+                  height: 28,
+                  fontSize: 10.5,
+                  padding: "2px 6px",
+                  borderRadius: 5,
                   border: "1px solid #cbd5e1",
-                  background: "#f8fafc",
+                  background: "#ffffff",
                   fontWeight: 600,
                   color: "#0f172a",
-                  maxWidth: "160px",
+                  maxWidth: "140px",
                 }}
               >
+                {cust.customers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {sites.length > 0 && (
+            <div style={{ display: "flex", alignItems: "center", gap: 3 }}>
+              <span style={{ fontSize: 10.5, fontWeight: 700, color: "#475569" }}>Campus:</span>
+              <select
+                value={selectedSiteId || "all"}
+                title={selectedSiteId === "all" || !selectedSiteId ? "All Campuses" : sites.find((s) => s.id === Number(selectedSiteId))?.name || "Select Campus"}
+                onChange={(e) => {
+                  setSelectedSiteId(e.target.value === "all" ? "all" : Number(e.target.value));
+                  setSelectedCorridorId(null);
+                }}
+                style={{
+                  height: 28,
+                  fontSize: 10.5,
+                  padding: "2px 6px",
+                  borderRadius: 5,
+                  border: "1px solid #cbd5e1",
+                  background: "#ffffff",
+                  fontWeight: 600,
+                  color: "#0f172a",
+                  maxWidth: "180px",
+                }}
+              >
+                <option value="all">🏢 All Campuses</option>
                 {sites.map((s) => (
-                  <option key={s.id} value={s.id}>
+                  <option key={s.id} value={s.id} title={s.name}>
                     {s.name}
                   </option>
                 ))}
@@ -690,33 +1155,41 @@ export default function EtmsRouteMaking() {
           )}
         </div>
 
-        {/* Action Controls */}
-        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        {/* Action Controls: Export, Fullscreen, Save & Dispatch in same row */}
+        <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
           <button
             type="button"
             onClick={handleExportExcel}
+            title="Export Excel (.xlsx)"
             style={{
-              fontSize: 11,
+              height: 28,
+              display: "flex",
+              alignItems: "center",
+              gap: 4,
+              padding: "0 9px",
+              borderRadius: 5,
+              border: "1px solid #bbf7d0",
+              background: "#f0fdf4",
+              color: "#15803d",
+              fontSize: 10.5,
               fontWeight: 700,
-              padding: "5px 10px",
-              borderRadius: 6,
-              border: "1px solid #cbd5e1",
-              background: "#ffffff",
-              color: "#334155",
               cursor: "pointer",
             }}
           >
-            Export Excel (.xlsx)
+            <span>📊</span>
+            <span>Export (.xlsx)</span>
           </button>
 
           <button
             type="button"
-            onClick={() => setIsFullscreen(!isFullscreen)}
+            onClick={toggleFullscreen}
+            title={isFullscreen ? "Exit Studio" : "Fullscreen"}
             style={{
-              fontSize: 11,
+              height: 28,
+              fontSize: 10.5,
               fontWeight: 700,
-              padding: "5px 12px",
-              borderRadius: 6,
+              padding: "0 9px",
+              borderRadius: 5,
               border: "1px solid #cbd5e1",
               background: isFullscreen ? "#0f172a" : "#ffffff",
               color: isFullscreen ? "#ffffff" : "#0f172a",
@@ -726,8 +1199,8 @@ export default function EtmsRouteMaking() {
               gap: 4,
             }}
           >
-            <span>⛶</span>
-            <span>{isFullscreen ? "Exit Studio" : "Fullscreen Studio"}</span>
+            <span>{isFullscreen ? "🗗" : "⛶"}</span>
+            <span>{isFullscreen ? "Exit" : "Fullscreen"}</span>
           </button>
 
           <button
@@ -735,18 +1208,24 @@ export default function EtmsRouteMaking() {
             onClick={handleSaveAndDispatch}
             disabled={busyAction || !activeCorridor}
             style={{
-              fontSize: 11,
+              height: 28,
+              fontSize: 10.5,
               fontWeight: 800,
-              padding: "6px 14px",
-              borderRadius: 6,
+              padding: "0 12px",
+              borderRadius: 5,
               border: "none",
-              background: "#ea580c",
+              background: "linear-gradient(135deg, #ea580c 0%, #c2410c 100%)",
               color: "#ffffff",
-              cursor: "pointer",
-              boxShadow: "0 2px 8px rgba(234, 88, 12, 0.3)",
+              cursor: busyAction || !activeCorridor ? "not-allowed" : "pointer",
+              opacity: busyAction || !activeCorridor ? 0.6 : 1,
+              boxShadow: "0 2px 6px rgba(234, 88, 12, 0.3)",
+              display: "flex",
+              alignItems: "center",
+              gap: 5,
             }}
           >
-            Save & Dispatch
+            <span>🚀</span>
+            <span>{busyAction ? "Dispatching..." : "Save & Dispatch"}</span>
           </button>
         </div>
       </div>
@@ -778,34 +1257,54 @@ export default function EtmsRouteMaking() {
                 onClick={() => setLeftTab("unassigned")}
                 style={{
                   flex: 1,
-                  padding: "8px 6px",
-                  fontSize: 11,
+                  padding: "8px 4px",
+                  fontSize: 10.5,
                   fontWeight: 700,
                   border: "none",
                   background: leftTab === "unassigned" ? "#ffffff" : "transparent",
                   color: leftTab === "unassigned" ? "#ea580c" : "#64748b",
                   borderBottom: leftTab === "unassigned" ? "2px solid #ea580c" : "none",
                   cursor: "pointer",
+                  whiteSpace: "nowrap",
                 }}
               >
-                Unassigned Pool ({filteredUnassigned.length})
+                Pool ({filteredUnassigned.length})
               </button>
               <button
                 type="button"
                 onClick={() => setLeftTab("corridors")}
                 style={{
                   flex: 1,
-                  padding: "8px 6px",
-                  fontSize: 11,
+                  padding: "8px 4px",
+                  fontSize: 10.5,
                   fontWeight: 700,
                   border: "none",
                   background: leftTab === "corridors" ? "#ffffff" : "transparent",
                   color: leftTab === "corridors" ? "#ea580c" : "#64748b",
                   borderBottom: leftTab === "corridors" ? "2px solid #ea580c" : "none",
                   cursor: "pointer",
+                  whiteSpace: "nowrap",
                 }}
               >
-                Active Corridors ({corridors.length})
+                Routes ({corridors.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setLeftTab("fleet")}
+                style={{
+                  flex: 1,
+                  padding: "8px 4px",
+                  fontSize: 10.5,
+                  fontWeight: 700,
+                  border: "none",
+                  background: leftTab === "fleet" ? "#ffffff" : "transparent",
+                  color: leftTab === "fleet" ? "#ea580c" : "#64748b",
+                  borderBottom: leftTab === "fleet" ? "2px solid #ea580c" : "none",
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Standby Fleet ({standbyCabs.length})
               </button>
             </div>
 
@@ -813,7 +1312,7 @@ export default function EtmsRouteMaking() {
             <div style={{ padding: "8px 10px 4px 10px" }}>
               <input
                 type="text"
-                placeholder="🔍 Search Employee / Locality"
+                placeholder={leftTab === "fleet" ? "🔍 Search Standby Cab / Model / Driver" : leftTab === "corridors" ? "🔍 Search Route / Vehicle Plate" : "🔍 Search Employee / Locality"}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 style={{
@@ -828,36 +1327,125 @@ export default function EtmsRouteMaking() {
               />
             </div>
 
-            {/* Filter Pills */}
+            {/* Filter Pills & List / Cluster View Toggle */}
             {leftTab === "unassigned" && (
-              <div style={{ display: "flex", gap: 6, padding: "4px 10px 8px 10px" }}>
-                {["all", "escort", "vip"].map((f) => (
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, padding: "4px 10px 8px 10px" }}>
+                <div style={{ display: "flex", gap: 4 }}>
+                  {["all", "escort", "vip"].map((f) => (
+                    <button
+                      key={f}
+                      type="button"
+                      onClick={() => setFilterType(f)}
+                      style={{
+                        border: "none",
+                        background: filterType === f ? "#0f172a" : "#f1f5f9",
+                        color: filterType === f ? "#ffffff" : "#475569",
+                        fontSize: 9.5,
+                        fontWeight: 700,
+                        padding: "3px 8px",
+                        borderRadius: 4,
+                        cursor: "pointer",
+                        textTransform: "capitalize",
+                      }}
+                    >
+                      {f === "escort" ? "Female" : f}
+                    </button>
+                  ))}
+                </div>
+
+                {/* List vs Cluster View Mode */}
+                <div style={{ display: "flex", alignItems: "center", background: "#f1f5f9", borderRadius: 4, padding: 2 }}>
                   <button
-                    key={f}
                     type="button"
-                    onClick={() => setFilterType(f)}
+                    onClick={() => setPoolViewMode("list")}
+                    title="List View"
                     style={{
                       border: "none",
-                      background: filterType === f ? "#0f172a" : "#f1f5f9",
-                      color: filterType === f ? "#ffffff" : "#475569",
-                      fontSize: 9.5,
-                      fontWeight: 700,
-                      padding: "3px 8px",
-                      borderRadius: 4,
+                      background: poolViewMode === "list" ? "#ffffff" : "transparent",
+                      color: poolViewMode === "list" ? "#0f172a" : "#64748b",
+                      fontSize: 9,
+                      fontWeight: 800,
+                      padding: "2px 6px",
+                      borderRadius: 3,
                       cursor: "pointer",
-                      textTransform: "capitalize",
+                      boxShadow: poolViewMode === "list" ? "0 1px 2px rgba(0,0,0,0.06)" : "none",
                     }}
                   >
-                    {f === "escort" ? "Female" : f}
+                    👥 List
                   </button>
-                ))}
+                  <button
+                    type="button"
+                    onClick={() => setPoolViewMode("cluster")}
+                    title="Group unassigned employees into area/locality clusters"
+                    style={{
+                      border: "none",
+                      background: poolViewMode === "cluster" ? "#ea580c" : "transparent",
+                      color: poolViewMode === "cluster" ? "#ffffff" : "#64748b",
+                      fontSize: 9,
+                      fontWeight: 800,
+                      padding: "2px 6px",
+                      borderRadius: 3,
+                      cursor: "pointer",
+                      boxShadow: poolViewMode === "cluster" ? "0 1px 2px rgba(0,0,0,0.06)" : "none",
+                    }}
+                  >
+                    ⚡ Clusters
+                  </button>
+                </div>
               </div>
             )}
 
             {/* Uniform Height Passenger Cards */}
             <div style={{ flex: 1, overflowY: "auto", padding: "6px 10px" }}>
               {leftTab === "unassigned" ? (
-                filteredUnassigned.length === 0 ? (
+                poolViewMode === "cluster" ? (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                    {localityClusters.map((cluster) => (
+                      <div
+                        key={cluster.area}
+                        style={{
+                          border: "1px solid #cbd5e1",
+                          borderRadius: 6,
+                          background: "#ffffff",
+                          padding: "8px 10px",
+                          boxShadow: "0 1px 3px rgba(0,0,0,0.03)",
+                        }}
+                      >
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                          <div>
+                            <div style={{ fontSize: 11.5, fontWeight: 800, color: "#0f172a" }}>
+                              📍 {cluster.area}
+                            </div>
+                            <div style={{ fontSize: 9.5, color: "#64748b", marginTop: 1 }}>
+                              {cluster.count} Pax · ~{cluster.cabsNeeded} Cab(s) needed
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleBuildCorridorFromCluster(cluster)}
+                            disabled={busyAction}
+                            style={{
+                              background: "#ea580c",
+                              color: "#ffffff",
+                              border: "none",
+                              borderRadius: 4,
+                              fontSize: 9.5,
+                              fontWeight: 800,
+                              padding: "4px 8px",
+                              cursor: "pointer",
+                            }}
+                          >
+                            + Build Cab
+                          </button>
+                        </div>
+                        <div style={{ fontSize: 9, color: "#94a3b8", marginTop: 4, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                          {cluster.employees.slice(0, 3).map((e) => e.name).join(", ")}
+                          {cluster.employees.length > 3 && ` +${cluster.employees.length - 3} more`}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : filteredUnassigned.length === 0 ? (
                   <div style={{ padding: 24, textAlign: "center", color: "#94a3b8", fontSize: 11 }}>
                     All employees assigned to active trips.
                   </div>
@@ -958,122 +1546,295 @@ export default function EtmsRouteMaking() {
                             flexShrink: 0,
                           }}
                         >
-                          + Add to Car
+                          + Add to Route
                         </button>
                       </div>
                     );
                   })
                 )
-              ) : (
-                filteredCorridors.map((c) => {
-                  const isSelected = activeCorridor?.id === c.id;
-                  const isOverCap = c.seats_filled > (c.seats_total || 6);
-
-                  return (
-                    <div
-                      key={c.id}
-                      onClick={() => setSelectedCorridorId(c.id)}
+              ) : leftTab === "corridors" ? (
+                <>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, padding: "0 2px" }}>
+                    <span style={{ fontSize: 10.5, fontWeight: 800, color: "#475569" }}>
+                      Active Corridors ({filteredCorridors.length})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setNewCorridorModalOpen(true)}
                       style={{
-                        padding: "8px 10px",
-                        borderRadius: 6,
-                        marginBottom: 6,
+                        border: "1px solid #ea580c",
+                        background: "#fff7ed",
+                        color: "#ea580c",
+                        fontSize: 10,
+                        fontWeight: 800,
+                        padding: "3px 8px",
+                        borderRadius: 4,
                         cursor: "pointer",
-                        border: isSelected ? "2px solid #ea580c" : "1px solid #e2e8f0",
-                        background: isSelected ? "#fff7ed" : "#ffffff",
-                        transition: "all 0.15s ease",
                       }}
                     >
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                        <span style={{ fontSize: 11.5, fontWeight: 700, color: "#0f172a" }}>
-                          {c.name}
-                        </span>
-                        <span
+                      + New Route
+                    </button>
+                  </div>
+                  {filteredCorridors.map((c) => {
+                    const isSelected = activeCorridor?.id === c.id;
+                    const isOverCap = c.seats_filled > (c.seats_total || 6);
+
+                    return (
+                      <div
+                        key={c.id}
+                        onClick={() => setSelectedCorridorId(c.id)}
+                        style={{
+                          padding: "8px 10px",
+                          borderRadius: 6,
+                          marginBottom: 6,
+                          cursor: "pointer",
+                          border: isSelected ? "2px solid #ea580c" : "1px solid #e2e8f0",
+                          background: isSelected ? "#fff7ed" : "#ffffff",
+                          transition: "all 0.15s ease",
+                        }}
+                      >
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                          <span style={{ fontSize: 11.5, fontWeight: 700, color: "#0f172a" }}>
+                            {c.name}
+                          </span>
+                          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                            <span
+                              style={{
+                                fontSize: 9,
+                                fontWeight: 700,
+                                padding: "1px 5px",
+                                borderRadius: 3,
+                                background: isOverCap ? "#fee2e2" : "#f1f5f9",
+                                color: isOverCap ? "#b91c1c" : "#475569",
+                              }}
+                            >
+                              {c.seats_filled}/{c.seats_total || 6} Pax
+                            </span>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleDeleteCorridor(c.id);
+                              }}
+                              title="Cancel / Delete Route"
+                              style={{
+                                border: "none",
+                                background: "#fee2e2",
+                                color: "#dc2626",
+                                borderRadius: 3,
+                                padding: "1px 5px",
+                                fontSize: 10,
+                                fontWeight: 800,
+                                cursor: "pointer",
+                              }}
+                            >
+                              ✕
+                            </button>
+                          </div>
+                        </div>
+
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 4 }}>
+                          <span style={{ fontSize: 10.5, color: "#64748b" }}>
+                            {c.vehicle?.registration_number || "Unallocated"} · {c.driver?.name || "No Driver"}
+                          </span>
+                          <span style={{ fontSize: 10, color: "#94a3b8" }}>
+                            {c.distance_km} km
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </>
+              ) : (
+                /* Standby Fleet Full-Height View */
+                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                  {standbyCabs
+                    .filter((v) => {
+                      if (!searchQuery.trim()) return true;
+                      const q = searchQuery.toLowerCase();
+                      return (
+                        (v.registration_number || "").toLowerCase().includes(q) ||
+                        (v.brand_model || v.model || "").toLowerCase().includes(q) ||
+                        (v.assigned_driver_name || "").toLowerCase().includes(q)
+                      );
+                    })
+                    .map((v) => {
+                      const isSuv = (v.seats || 4) > 5;
+                      const isPremium = (v.brand_model || "").toLowerCase().includes("innova");
+                      const driverName = v.assigned_driver_name || driversList.find((d) => d.id === v.assigned_driver_id)?.name || "Chauffeur on Standby";
+                      const driverPhone = driversList.find((d) => d.id === v.assigned_driver_id)?.phone || "";
+
+                      return (
+                        <div
+                          key={v.id}
                           style={{
-                            fontSize: 9,
-                            fontWeight: 700,
-                            padding: "1px 5px",
-                            borderRadius: 3,
-                            background: isOverCap ? "#fee2e2" : "#f1f5f9",
-                            color: isOverCap ? "#b91c1c" : "#475569",
+                            padding: "9px 10px",
+                            borderRadius: 6,
+                            background: "#ffffff",
+                            border: "1px solid #e2e8f0",
+                            boxShadow: "0 1px 2px rgba(0,0,0,0.03)",
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: 5,
                           }}
                         >
-                          {c.seats_filled}/{c.seats_total || 6} Pax
-                        </span>
-                      </div>
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                              <span style={{ fontSize: 13 }}>{isPremium ? "🚐" : isSuv ? "🚙" : "🚗"}</span>
+                              <span style={{ fontSize: 11, fontWeight: 800, color: "#0f172a", fontFamily: "monospace" }}>
+                                {v.registration_number}
+                              </span>
+                              <span
+                                style={{
+                                  fontSize: 9,
+                                  fontWeight: 700,
+                                  padding: "1px 5px",
+                                  borderRadius: 3,
+                                  background: isPremium ? "#fdf4ff" : isSuv ? "#eff6ff" : "#f1f5f9",
+                                  color: isPremium ? "#9333ea" : isSuv ? "#2563eb" : "#475569",
+                                  border: isPremium ? "1px solid #f0abfc" : isSuv ? "1px solid #bfdbfe" : "1px solid #e2e8f0",
+                                }}
+                              >
+                                {v.seats || 4}-Seater
+                              </span>
+                            </div>
+                            <span style={{ fontSize: 9, fontWeight: 700, color: "#15803d", background: "#dcfce7", padding: "1px 6px", borderRadius: 4 }}>
+                              Ready ●
+                            </span>
+                          </div>
 
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 4 }}>
-                        <span style={{ fontSize: 10.5, color: "#64748b" }}>
-                          {c.vehicle?.registration_number || "Unallocated"} · {c.driver?.name || "No Driver"}
-                        </span>
-                        <span style={{ fontSize: 10, color: "#94a3b8" }}>
-                          {c.distance_km} km
-                        </span>
-                      </div>
+                          <div style={{ fontSize: 10, color: "#64748b", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                            <span>{v.brand_model || "Fleet Cab"}</span>
+                            <span style={{ color: "#334155", fontWeight: 600 }}>👤 {driverName} {driverPhone ? `(${driverPhone})` : ""}</span>
+                          </div>
+
+                          <div style={{ display: "flex", gap: 5, marginTop: 2 }}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (activeCorridor) {
+                                  handleQuickSwitchVehicle(v.id);
+                                } else {
+                                  setAssignForm({ vehicle_id: v.id, driver_id: v.assigned_driver_id || "" });
+                                  setNewCorridorModalOpen(true);
+                                }
+                              }}
+                              disabled={busyAction}
+                              style={{
+                                flex: 1,
+                                padding: "5px 8px",
+                                fontSize: 10,
+                                fontWeight: 700,
+                                borderRadius: 4,
+                                border: "none",
+                                background: "#ea580c",
+                                color: "#ffffff",
+                                cursor: "pointer",
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                gap: 4,
+                              }}
+                            >
+                              <span>⚡</span>
+                              <span>{activeCorridor ? `Allocate to Route #${activeCorridor.trip_number || activeCorridor.id}` : "+ Create Route with Cab"}</span>
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  {standbyCabs.length === 0 && (
+                    <div style={{ padding: "16px 10px", textAlign: "center", background: "#f8fafc", borderRadius: 8, border: "1px dashed #cbd5e1" }}>
+                      <div style={{ color: "#0f172a", fontSize: 11, fontWeight: 800 }}>🚗 All Fleet Cabs Are Booked</div>
+                      <div style={{ color: "#64748b", fontSize: 10, marginTop: 4 }}>All standby vehicles are currently active on routes for this shift.</div>
+                      <a
+                        href="/w/corporate_live/cab-allocation"
+                        target="_blank"
+                        rel="noreferrer"
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 5,
+                          marginTop: 10,
+                          padding: "6px 12px",
+                          background: "#0f172a",
+                          color: "#ffffff",
+                          fontSize: 10,
+                          fontWeight: 700,
+                          borderRadius: 5,
+                          textDecoration: "none",
+                        }}
+                      >
+                        <span>➕ Onboard More Cabs / Drivers</span>
+                        <span>➔</span>
+                      </a>
                     </div>
-                  );
-                })
+                  )}
+                </div>
               )}
             </div>
 
-            {/* Standby Fleet Dock (Bottom) */}
-            <div
-              style={{
-                padding: "8px 12px",
-                borderTop: "1px solid #e2e8f0",
-                background: "#f8fafc",
-                flexShrink: 0,
-              }}
-            >
-              <div style={{ fontSize: 10.5, fontWeight: 800, color: "#0f172a", marginBottom: 5, display: "flex", alignItems: "center", gap: 5 }}>
-                <span>🚗</span>
-                <span>STANDBY CABS (Available):</span>
-              </div>
-
-              <div style={{ display: "flex", flexDirection: "column", gap: 4, maxHeight: "110px", overflowY: "auto" }}>
+            {/* Standby Fleet Slim Summary Dock (Bottom) */}
+            {leftTab !== "fleet" && (
+              <div
+                style={{
+                  padding: "8px 12px",
+                  borderTop: "1px solid #e2e8f0",
+                  background: "#f8fafc",
+                  flexShrink: 0,
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                }}
+              >
+                <div style={{ fontSize: 10.5, fontWeight: 800, color: "#0f172a", display: "flex", alignItems: "center", gap: 5 }}>
+                  <span>⚡</span>
+                  <span>Standby Fleet:</span>
+                  <span style={{ color: standbyCabs.length > 0 ? "#15803d" : "#64748b", fontWeight: 700 }}>
+                    {standbyCabs.length} Ready
+                  </span>
+                </div>
                 {standbyCabs.length === 0 ? (
-                  <div style={{ fontSize: 10, color: "#94a3b8" }}>No unallocated cabs on standby.</div>
+                  <a
+                    href="/w/corporate_live/cab-allocation"
+                    target="_blank"
+                    rel="noreferrer"
+                    style={{
+                      border: "1px solid #ea580c",
+                      background: "#fff7ed",
+                      color: "#ea580c",
+                      fontSize: 10,
+                      fontWeight: 700,
+                      padding: "3px 8px",
+                      borderRadius: 4,
+                      textDecoration: "none",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 3,
+                    }}
+                  >
+                    + Add More Fleet ❯
+                  </a>
                 ) : (
-                  standbyCabs.map((v) => (
-                    <div
-                      key={v.id}
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        fontSize: 10,
-                        padding: "3px 6px",
-                        borderRadius: 4,
-                        background: "#ffffff",
-                        border: "1px solid #e2e8f0",
-                      }}
-                    >
-                      <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                        • <strong>{v.brand_model || "Fleet Cab"}</strong> ({v.registration_number})
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setAssignForm({ vehicle_id: v.id, driver_id: v.assigned_driver_id || driversList[0]?.id || "" });
-                          setAssignCabModalOpen(true);
-                        }}
-                        style={{
-                          border: "none",
-                          background: "transparent",
-                          color: "#ea580c",
-                          fontWeight: 700,
-                          cursor: "pointer",
-                          textDecoration: "underline",
-                          fontSize: 9.5,
-                          flexShrink: 0,
-                        }}
-                      >
-                        Assign
-                      </button>
-                    </div>
-                  ))
+                  <button
+                    type="button"
+                    onClick={() => setLeftTab("fleet")}
+                    style={{
+                      border: "1px solid #cbd5e1",
+                      background: "#ffffff",
+                      color: "#ea580c",
+                      fontSize: 10,
+                      fontWeight: 700,
+                      padding: "3px 8px",
+                      borderRadius: 4,
+                      cursor: "pointer",
+                    }}
+                  >
+                    Manage All Fleet ❯
+                  </button>
                 )}
               </div>
-            </div>
+            )}
           </div>
         )}
 
@@ -1096,9 +1857,12 @@ export default function EtmsRouteMaking() {
           <EtmsRouteMakingMap
             corridor={activeCorridor}
             hubCoord={hubCoord}
+            campusName={siteObj?.name || "Corporate Campus Hub"}
             selectedStopId={selectedStopId}
             onSelectStop={(id) => setSelectedStopId(id)}
             onStopDragEnd={handleStopDragEnd}
+            onAddCustomWaypoints={handleApplyCustomWaypoints}
+            onResetRouteGeometry={handleResetRouteGeometry}
             aiSuggestion={aiSuggestion}
             onApplyAiSuggestion={handleApplyAiSuggestion}
             isFullscreen={isFullscreen}
@@ -1138,337 +1902,775 @@ export default function EtmsRouteMaking() {
               <>
                 {/* Active Corridor Card */}
                 <div style={{ padding: "10px 14px", borderBottom: "1px solid #e2e8f0", background: "#f8fafc" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <span style={{ fontSize: 13, fontWeight: 800, color: "#0f172a" }}>
-                      {activeCorridor.name}
-                    </span>
-                    <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                  {/* Row 1: Corridor Name & Status Badges */}
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8, marginBottom: 8 }}>
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div style={{ fontSize: 13, fontWeight: 800, color: "#0f172a", lineHeight: 1.25, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                        {activeCorridor.name}
+                      </div>
+                      <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 3 }}>
+                        <span style={{ fontSize: 9.5, fontWeight: 700, color: "#64748b" }}>
+                          Trip #{activeCorridor.trip_number || activeCorridor.id}
+                        </span>
+                        <span style={{ fontSize: 9, color: "#94a3b8" }}>•</span>
+                        <span style={{ fontSize: 9.5, fontWeight: 700, color: (activeCorridor.direction || "login").toLowerCase() === "login" ? "#047857" : "#0284c7" }}>
+                          {(activeCorridor.direction || "login").toLowerCase() === "login" ? "Morning Pickup (IN)" : "Evening Drop (OUT)"}
+                        </span>
+                      </div>
+                    </div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 5, flexShrink: 0 }}>
                       <span
                         style={{
-                          fontSize: 9,
-                          fontWeight: 700,
-                          padding: "2px 6px",
+                          fontSize: 9.5,
+                          fontWeight: 800,
+                          padding: "2px 7px",
                           borderRadius: 4,
+                          letterSpacing: "0.03em",
                           textTransform: "uppercase",
-                          background: activeCorridor.status === "on_trip" ? "#dbeafe" : "#f1f5f9",
-                          color: activeCorridor.status === "on_trip" ? "#1e40af" : "#475569",
+                          background: activeCorridor.status === "on_trip" ? "#dcfce7" : activeCorridor.status === "allocated" ? "#e0f2fe" : "#f1f5f9",
+                          color: activeCorridor.status === "on_trip" ? "#15803d" : activeCorridor.status === "allocated" ? "#0369a1" : "#475569",
+                          border: activeCorridor.status === "on_trip" ? "1px solid #bbf7d0" : activeCorridor.status === "allocated" ? "1px solid #bae6fd" : "1px solid #cbd5e1",
                         }}
                       >
-                        {activeCorridor.status === "on_trip" ? "Live On-Road" : activeCorridor.status}
-                      </span>
-                      <span style={{ fontSize: 10.5, fontWeight: 700, color: "#ea580c" }}>
-                        Trip #{activeCorridor.id}
+                        ● {activeCorridor.status === "on_trip" ? "Live On-Road" : activeCorridor.status || "Allocated"}
                       </span>
                     </div>
                   </div>
 
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 4 }}>
-                    <span style={{ fontSize: 11, color: "#64748b" }}>
-                      Cab: <strong>{activeCorridor.vehicle?.registration_number || "Pending"}</strong> · {activeCorridor.driver?.name || "Pending Driver"}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAssignForm({
-                          vehicle_id: activeCorridor.vehicle?.id || "",
-                          driver_id: activeCorridor.driver?.id || "",
-                        });
-                        setAssignCabModalOpen(true);
-                      }}
-                      style={{
-                        border: "none",
-                        background: "transparent",
-                        color: "#ea580c",
-                        fontSize: 10,
-                        fontWeight: 700,
-                        cursor: "pointer",
-                        textDecoration: "underline",
-                      }}
-                    >
-                      Change Cab/Driver
-                    </button>
-                  </div>
-                </div>
-
-                {/* Gauges & Metrics */}
-                <div style={{ padding: "8px 14px", borderBottom: "1px solid #e2e8f0", background: "#ffffff" }}>
-                  {/* Seat Capacity Gauge */}
-                  <div>
-                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10.5, fontWeight: 700, color: "#334155", marginBottom: 3 }}>
-                      <span>Seat Capacity:</span>
-                      <span>{activeCorridor.seats_filled} / {activeCorridor.seats_total || 6} Seats</span>
-                    </div>
-                    <div style={{ width: "100%", height: 6, borderRadius: 3, background: "#e2e8f0", overflow: "hidden" }}>
-                      <div
-                        style={{
-                          width: `${Math.min(100, (activeCorridor.seats_filled / (activeCorridor.seats_total || 6)) * 100)}%`,
-                          height: "100%",
-                          background: activeCorridor.seats_filled > (activeCorridor.seats_total || 6) ? "#dc2626" : "#059669",
-                          transition: "width 0.2s ease",
-                        }}
-                      />
-                    </div>
-                  </div>
-
-                  {/* Detour SLA & Route Optimal indicator */}
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 10.5, marginTop: 6 }}>
-                    <span style={{ color: "#64748b" }}>Detour SLA:</span>
-                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                      {aiSuggestion?.isOptimal && (
-                        <span style={{ fontSize: 9, fontWeight: 700, color: "#047857", background: "#d1fae5", padding: "1px 5px", borderRadius: 3 }}>
-                          ✓ AI Route Optimal
-                        </span>
-                      )}
-                      <span style={{ fontWeight: 700, color: "#0f172a" }}>
-                        {activeCorridor.distance_km || 18.4} km · {activeCorridor.duration_mins || 42} mins <span style={{ color: "#059669" }}>(OK)</span>
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Escort Status */}
-                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10.5, marginTop: 4 }}>
-                    <span style={{ color: "#64748b" }}>Escort Status:</span>
-                    <span style={{ fontWeight: 700, color: hasFemalePax ? "#7c3aed" : "#059669", display: "flex", alignItems: "center", gap: 3 }}>
-                      <span>🛡️</span>
-                      <span>{hasFemalePax ? "POSH Compliant" : "No Escort Needed"}</span>
-                    </span>
-                  </div>
-                </div>
-
-                {/* Sequential Stop Dock Header */}
-                <div style={{ padding: "7px 14px", background: "#f8fafc", borderBottom: "1px solid #e2e8f0", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <span style={{ fontSize: 11, fontWeight: 800, color: "#0f172a" }}>
-                    SEQUENTIAL STOP DOCK:
-                  </span>
-                  <span style={{ fontSize: 9.5, color: "#94a3b8" }}>
-                    Drag [≡] or click [▲][▼]
-                  </span>
-                </div>
-
-                {/* Stop Sequence List (Uniform 46px Height Cards) */}
-                <div style={{ flex: 1, overflowY: "auto", padding: "8px 10px" }}>
-                  {activeCorridor.stops.map((s, idx) => {
-                    const isSelected = selectedStopId === s.id;
-                    const isDragOver = dragOverStopIdx === idx;
-                    const isFemale = s.is_female || s.gender === "F";
+                  {/* RIGHT PANEL 2-SECTION TABS (Matching Left Panel Tabs!) */}
+                  {(() => {
+                    const isOverloaded = activeCorridor.seats_filled > (activeCorridor.seats_total || 4);
+                    const isSlaBreached = activeCorridor.duration_mins > 120;
+                    const lastSt = activeCorridor.stops[activeCorridor.stops.length - 1];
+                    const isFemaleLast = (activeCorridor.direction || "logout").toLowerCase() === "logout" && lastSt && (lastSt.is_female || lastSt.gender === "F");
+                    const isPoshRisk = isFemaleLast && !activeCorridor.escort_id;
+                    const hasOutliers = activeCorridor.stops.some((s) => s.is_outlier);
+                    const activeAlertCount = (isOverloaded ? 1 : 0) + (isSlaBreached ? 1 : 0) + (isPoshRisk ? 1 : 0) + (hasOutliers ? 1 : 0);
 
                     return (
-                      <div
-                        key={s.id}
-                        draggable={true}
-                        onDragStart={(e) => {
-                          setDraggedStopIdx(idx);
-                          e.dataTransfer.setData("text/plain", String(idx));
+                      <>
+                        {/* 2 Segment Tabs */}
+                        <div
+                          style={{
+                            display: "flex",
+                            borderBottom: "1px solid #e2e8f0",
+                            background: "#f8fafc",
+                            margin: "8px -14px 10px -14px",
+                          }}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setRightTab("cab")}
+                            style={{
+                              flex: 1,
+                              padding: "8px 10px",
+                              fontSize: 11,
+                              fontWeight: 700,
+                              border: "none",
+                              background: rightTab === "cab" ? "#ffffff" : "transparent",
+                              color: rightTab === "cab" ? "#ea580c" : "#64748b",
+                              borderBottom: rightTab === "cab" ? "2px solid #ea580c" : "none",
+                              cursor: "pointer",
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              gap: 5,
+                            }}
+                          >
+                            <span>🚗</span>
+                            <span>Assigned Cab</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setRightTab("alerts")}
+                            style={{
+                              flex: 1,
+                              padding: "8px 10px",
+                              fontSize: 11,
+                              fontWeight: 700,
+                              border: "none",
+                              background: rightTab === "alerts" ? "#ffffff" : "transparent",
+                              color: activeAlertCount > 0 ? "#dc2626" : rightTab === "alerts" ? "#ea580c" : "#64748b",
+                              borderBottom: rightTab === "alerts" ? `2px solid ${activeAlertCount > 0 ? "#dc2626" : "#ea580c"}` : "none",
+                              cursor: "pointer",
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              gap: 5,
+                            }}
+                          >
+                            <span>{activeAlertCount > 0 ? "🚨" : "🛡️"}</span>
+                            <span>{activeAlertCount > 0 ? `Alerts & Issues (${activeAlertCount})` : "SLA & Health (OK)"}</span>
+                          </button>
+                        </div>
+
+                        {/* TAB 1: Assigned Cab & Chauffeur Cockpit */}
+                        {rightTab === "cab" && (
+                          <div
+                            style={{
+                              background: "#ffffff",
+                              border: "1px solid #e2e8f0",
+                              borderRadius: 6,
+                              padding: "9px 12px",
+                              display: "flex",
+                              flexDirection: "column",
+                              gap: 7,
+                            }}
+                          >
+                            {/* Row 1: Vehicle Plate, Badge, Change & Cancel Buttons */}
+                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                              <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, flex: 1 }}>
+                                <span style={{ fontSize: 13 }}>🚗</span>
+                                <span style={{ fontSize: 11.5, fontWeight: 800, color: "#0f172a", fontFamily: "monospace", letterSpacing: "0.5px" }}>
+                                  {activeCorridor.vehicle?.registration_number || "Cab Pending"}
+                                </span>
+                                <span
+                                  style={{
+                                    fontSize: 9,
+                                    fontWeight: 700,
+                                    padding: "1px 6px",
+                                    borderRadius: 3,
+                                    background: "#eff6ff",
+                                    color: "#2563eb",
+                                    border: "1px solid #bfdbfe",
+                                    whiteSpace: "nowrap",
+                                  }}
+                                >
+                                  {activeCorridor.seats_total || 4} Seats
+                                </span>
+                              </div>
+
+                              <div style={{ display: "flex", alignItems: "center", gap: 5, flexShrink: 0 }}>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setAssignForm({
+                                      vehicle_id: activeCorridor.vehicle?.id || "",
+                                      driver_id: activeCorridor.driver?.id || "",
+                                    });
+                                    setAssignCabModalOpen(true);
+                                  }}
+                                  title="Change Cab or Chauffeur"
+                                  style={{
+                                    border: "1px solid #cbd5e1",
+                                    background: "#f8fafc",
+                                    color: "#0f172a",
+                                    fontSize: 10,
+                                    fontWeight: 700,
+                                    cursor: "pointer",
+                                    padding: "3px 8px",
+                                    borderRadius: 4,
+                                    display: "flex",
+                                    alignItems: "center",
+                                    gap: 3,
+                                  }}
+                                >
+                                  <span>⇄</span>
+                                  <span>Change</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteCorridor(activeCorridor.id)}
+                                  title="Cancel route"
+                                  style={{
+                                    border: "1px solid #fecaca",
+                                    background: "#fef2f2",
+                                    color: "#dc2626",
+                                    fontSize: 10,
+                                    fontWeight: 700,
+                                    cursor: "pointer",
+                                    padding: "3px 7px",
+                                    borderRadius: 4,
+                                  }}
+                                >
+                                  ✕
+                                </button>
+                              </div>
+                            </div>
+
+                            {/* Row 2: Driver Details & Seat Count */}
+                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 10.5, color: "#475569" }}>
+                              <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                                <span>👤 {activeCorridor.driver?.name || "Driver Pending"}</span>
+                                {activeCorridor.driver?.phone && (
+                                  <span style={{ color: "#94a3b8" }}>· {activeCorridor.driver.phone}</span>
+                                )}
+                              </div>
+                              <span
+                                style={{
+                                  fontSize: 10,
+                                  fontWeight: 700,
+                                  color: isOverloaded ? "#dc2626" : "#059669",
+                                }}
+                              >
+                                {activeCorridor.seats_filled} / {activeCorridor.seats_total || 4} Pax
+                              </span>
+                            </div>
+
+                            {/* Row 3: 1-Click Dropdown to Switch / Upgrade Vehicle */}
+                            <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+                              <label style={{ fontSize: 9.5, fontWeight: 700, color: "#64748b", textTransform: "uppercase" }}>
+                                Switch / Upgrade Cab:
+                              </label>
+                              <select
+                                value={activeCorridor.vehicle?.id || ""}
+                                onChange={(e) => {
+                                  if (e.target.value) handleQuickSwitchVehicle(Number(e.target.value));
+                                }}
+                                disabled={busyAction}
+                                style={{
+                                  width: "100%",
+                                  padding: "5px 8px",
+                                  fontSize: 10.5,
+                                  fontWeight: 700,
+                                  borderRadius: 4,
+                                  border: "1px solid #cbd5e1",
+                                  background: "#f8fafc",
+                                  cursor: "pointer",
+                                  color: "#0f172a",
+                                  outline: "none",
+                                }}
+                              >
+                                <option value={activeCorridor.vehicle?.id || ""}>
+                                  {activeCorridor.vehicle?.registration_number
+                                    ? `Current: ${activeCorridor.vehicle.registration_number} (${activeCorridor.vehicle.brand_model || "Cab"} · ${activeCorridor.seats_total || 4} Seats)`
+                                    : "— Select Available Standby Cab —"}
+                                </option>
+                                {standbyCabs.map((v) => (
+                                  <option key={v.id} value={v.id}>
+                                    ⚡ Switch to: {v.registration_number} ({v.brand_model || "Cab"} · {v.seats || 4} Seats)
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
+                </div>
+
+                {rightTab === "cab" ? (
+                  <>
+                    {/* Sequential Stop Dock Header */}
+                    <div style={{ padding: "7px 14px", background: "#f8fafc", borderBottom: "1px solid #e2e8f0", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                      <span style={{ fontSize: 11, fontWeight: 800, color: "#0f172a" }}>
+                        SEQUENTIAL STOP DOCK:
+                      </span>
+                      <span style={{ fontSize: 9.5, color: "#94a3b8" }}>
+                        Drag [≡] or click [▲][▼]
+                      </span>
+                    </div>
+
+                    {/* Stop Sequence List (Uniform 46px Height Cards) */}
+                    <div style={{ flex: 1, overflowY: "auto", padding: "8px 10px" }}>
+                      {activeCorridor.stops.map((s, idx) => {
+                        const isSelected = selectedStopId === s.id;
+                        const isDragOver = dragOverStopIdx === idx;
+                        const isFemale = s.is_female || s.gender === "F";
+
+                        return (
+                          <div
+                            key={s.id || `stop-${idx}`}
+                            draggable={true}
+                            onDragStart={(e) => {
+                              setDraggedStopIdx(idx);
+                              e.dataTransfer.setData("text/plain", String(idx));
+                            }}
+                            onDragOver={(e) => {
+                              e.preventDefault();
+                              setDragOverStopIdx(idx);
+                            }}
+                            onDragLeave={() => {
+                              if (dragOverStopIdx === idx) setDragOverStopIdx(null);
+                            }}
+                            onDrop={(e) => {
+                              e.preventDefault();
+                              if (draggedStopIdx != null) {
+                                handleMoveStop(draggedStopIdx, idx);
+                                setDraggedStopIdx(null);
+                                setDragOverStopIdx(null);
+                              }
+                            }}
+                            onClick={() => setSelectedStopId(s.id)}
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              gap: 8,
+                              height: "46px",
+                              padding: "0 8px",
+                              marginBottom: 6,
+                              borderRadius: 6,
+                              background: isSelected ? "#fff7ed" : isDragOver ? "#eff6ff" : "#ffffff",
+                              border: isSelected ? "1.5px solid #ea580c" : isDragOver ? "1.5px dashed #2563eb" : "1px solid #e2e8f0",
+                              boxShadow: "0 1px 2px rgba(0,0,0,0.03)",
+                              cursor: "grab",
+                              transition: "all 0.15s ease",
+                            }}
+                          >
+                            {/* Drag Handle */}
+                            <span style={{ color: "#94a3b8", fontSize: 11, cursor: "grab", paddingRight: 2 }}>
+                              ⋮⋮
+                            </span>
+
+                            {/* Sequence Number */}
+                            <div
+                              style={{
+                                width: 22,
+                                height: 22,
+                                borderRadius: "50%",
+                                background: idx === 0 ? "#10b981" : idx === activeCorridor.stops.length - 1 ? "#ea580c" : isFemale ? "#8b5cf6" : "#0f172a",
+                                color: "#ffffff",
+                                fontSize: 10,
+                                fontWeight: 800,
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                flexShrink: 0,
+                              }}
+                            >
+                              {idx + 1}
+                            </div>
+
+                            {/* Passenger Details */}
+                            <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", justifyContent: "center" }}>
+                              <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                                <span
+                                  style={{
+                                    fontSize: 11,
+                                    fontWeight: 700,
+                                    color: "#0f172a",
+                                    whiteSpace: "nowrap",
+                                    overflow: "hidden",
+                                    textOverflow: "ellipsis",
+                                  }}
+                                >
+                                  {s.passenger_name}
+                                </span>
+                                {s.otp && (
+                                  <span style={{ fontSize: 8.5, color: "#64748b", background: "#f1f5f9", padding: "0 4px", borderRadius: 3, fontWeight: 600 }}>
+                                    OTP: {s.otp}
+                                  </span>
+                                )}
+                              </div>
+                              <div
+                                style={{
+                                  fontSize: 9.5,
+                                  color: "#64748b",
+                                  whiteSpace: "nowrap",
+                                  overflow: "hidden",
+                                  textOverflow: "ellipsis",
+                                }}
+                              >
+                                {s.point_addr || "Pickup Point"}
+                              </div>
+                            </div>
+
+                            {/* Estimated ETA */}
+                            <span style={{ fontSize: 9.5, fontWeight: 700, color: "#047857", background: "#dcfce7", padding: "2px 5px", borderRadius: 3, flexShrink: 0 }}>
+                              {s.eta || "07:00 AM"}
+                            </span>
+
+                            {/* Reorder Up / Down Buttons */}
+                            <div style={{ display: "flex", flexDirection: "column", gap: 1, flexShrink: 0 }}>
+                              <button
+                                type="button"
+                                disabled={idx === 0 || busyAction}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleMoveStop(idx, idx - 1);
+                                }}
+                                style={{
+                                  border: "1px solid #cbd5e1",
+                                  background: "#ffffff",
+                                  padding: "2px 5px",
+                                  borderRadius: 3,
+                                  fontSize: 9,
+                                  fontWeight: 700,
+                                  cursor: idx === 0 ? "not-allowed" : "pointer",
+                                  opacity: idx === 0 ? 0.3 : 1,
+                                }}
+                              >
+                                ▲
+                              </button>
+                              <button
+                                type="button"
+                                disabled={idx === activeCorridor.stops.length - 1 || busyAction}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleMoveStop(idx, idx + 1);
+                                }}
+                                style={{
+                                  border: "1px solid #cbd5e1",
+                                  background: "#ffffff",
+                                  padding: "2px 5px",
+                                  borderRadius: 3,
+                                  fontSize: 9,
+                                  fontWeight: 700,
+                                  cursor: idx === activeCorridor.stops.length - 1 ? "not-allowed" : "pointer",
+                                  opacity: idx === activeCorridor.stops.length - 1 ? 0.3 : 1,
+                                }}
+                              >
+                                ▼
+                              </button>
+                            </div>
+
+                            {/* Transfer Option */}
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setTransferModalStop(s);
+                              }}
+                              title="Transfer to another cab"
+                              style={{
+                                border: "none",
+                                background: "#f1f5f9",
+                                padding: "3px 6px",
+                                borderRadius: 4,
+                                fontSize: 10,
+                                cursor: "pointer",
+                                flexShrink: 0,
+                              }}
+                            >
+                              ⇄
+                            </button>
+
+                            {/* Remove Stop from Cab */}
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleRemoveStop(s.id, s.passenger_name);
+                              }}
+                              title="Remove stop (return passenger to Unassigned Pool)"
+                              style={{
+                                border: "none",
+                                background: "#fee2e2",
+                                color: "#dc2626",
+                                padding: "3px 6px",
+                                borderRadius: 4,
+                                fontSize: 10,
+                                fontWeight: 800,
+                                cursor: "pointer",
+                                flexShrink: 0,
+                              }}
+                            >
+                              ✕
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* Bottom Action Dock */}
+                    <div style={{ padding: "8px 12px", borderTop: "1px solid #e2e8f0", background: "#f8fafc", flexShrink: 0 }}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNewStopForm({
+                            employee_id: allEmployees[0]?.id || "",
+                            seq: (activeCorridor.stops || []).length + 1,
+                            point_addr: "",
+                            lat: hubCoord[0],
+                            lng: hubCoord[1],
+                            is_permanent: false,
+                          });
+                          setInsertStopModalOpen(true);
                         }}
-                        onDragOver={(e) => {
-                          e.preventDefault();
-                          setDragOverStopIdx(idx);
-                        }}
-                        onDragLeave={() => {
-                          if (dragOverStopIdx === idx) setDragOverStopIdx(null);
-                        }}
-                        onDrop={(e) => {
-                          e.preventDefault();
-                          if (draggedStopIdx != null) {
-                            handleMoveStop(draggedStopIdx, idx);
-                          } else if (draggedEmployee) {
-                            handleAddEmployeeToCorridor(draggedEmployee, activeCorridor.id, idx + 1);
-                          }
-                        }}
-                        onClick={() => setSelectedStopId(s.id)}
                         style={{
-                          height: "46px",
-                          display: "flex",
-                          alignItems: "center",
-                          gap: 8,
-                          padding: "6px 8px",
+                          width: "100%",
+                          padding: "6px 10px",
+                          fontSize: 10.5,
+                          fontWeight: 700,
+                          background: "#ffffff",
+                          color: "#0f172a",
+                          border: "1px solid #cbd5e1",
                           borderRadius: 6,
-                          marginBottom: 5,
-                          border: isDragOver
-                            ? "2px dashed #ea580c"
-                            : isSelected
-                            ? "1.5px solid #ea580c"
-                            : "1px solid #e2e8f0",
-                          background: isSelected ? "#fff7ed" : "#ffffff",
-                          cursor: "grab",
-                          opacity: draggedStopIdx === idx ? 0.35 : 1,
-                          transition: "all 0.15s ease",
-                          boxSizing: "border-box",
+                          cursor: "pointer",
+                          marginBottom: 6,
                         }}
                       >
-                        {/* Drag Handle */}
-                        <span style={{ fontSize: 12, color: "#94a3b8", cursor: "grab", userSelect: "none" }}>
-                          ⠿
-                        </span>
+                        + Insert Stop En-Route
+                      </button>
 
-                        {/* Sequence Badge */}
-                        <span
-                          style={{
-                            width: 20,
-                            height: 20,
-                            borderRadius: "50%",
-                            background: isFemale ? "#7c3aed" : "#0f172a",
-                            color: "#ffffff",
-                            fontSize: 10,
-                            fontWeight: 800,
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            flexShrink: 0,
-                          }}
-                        >
-                          {s.seq || idx + 1}
-                        </span>
-
-                        {/* Passenger Details with Clean Timestamp Badge */}
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                            <span style={{ fontSize: 11, fontWeight: 700, color: "#0f172a", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                              {s.passenger_name} {isFemale && "🛡️"}
-                            </span>
-                            <span style={{ fontSize: 9.5, fontWeight: 700, color: "#047857", background: "#f0fdf4", padding: "1px 5px", borderRadius: 3, flexShrink: 0 }}>
-                              {s.eta}
-                            </span>
-                          </div>
-                          <div style={{ fontSize: 9.5, color: "#64748b", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                            {s.point_addr}
-                          </div>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 10, color: "#475569" }}>
+                        <span>Toggle Master Update:</span>
+                        <div style={{ display: "flex", gap: 8 }}>
+                          <label style={{ display: "flex", alignItems: "center", gap: 3, cursor: "pointer" }}>
+                            <input type="radio" name="scope_bottom" defaultChecked />
+                            <span>Single Day</span>
+                          </label>
+                          <label style={{ display: "flex", alignItems: "center", gap: 3, cursor: "pointer" }}>
+                            <input type="radio" name="scope_bottom" />
+                            <span>Permanent</span>
+                          </label>
                         </div>
-
-                        {/* Move Up / Down Buttons */}
-                        <div style={{ display: "flex", gap: 2, flexShrink: 0 }}>
-                          <button
-                            type="button"
-                            disabled={idx === 0 || busyAction}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleMoveStop(idx, idx - 1);
-                            }}
-                            style={{
-                              border: "1px solid #cbd5e1",
-                              background: "#ffffff",
-                              padding: "2px 5px",
-                              borderRadius: 3,
-                              fontSize: 9,
-                              fontWeight: 700,
-                              cursor: idx === 0 ? "not-allowed" : "pointer",
-                              opacity: idx === 0 ? 0.3 : 1,
-                            }}
-                          >
-                            ▲
-                          </button>
-                          <button
-                            type="button"
-                            disabled={idx === activeCorridor.stops.length - 1 || busyAction}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleMoveStop(idx, idx + 1);
-                            }}
-                            style={{
-                              border: "1px solid #cbd5e1",
-                              background: "#ffffff",
-                              padding: "2px 5px",
-                              borderRadius: 3,
-                              fontSize: 9,
-                              fontWeight: 700,
-                              cursor: idx === activeCorridor.stops.length - 1 ? "not-allowed" : "pointer",
-                              opacity: idx === activeCorridor.stops.length - 1 ? 0.3 : 1,
-                            }}
-                          >
-                            ▼
-                          </button>
-                        </div>
-
-                        {/* Transfer Option */}
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setTransferModalStop(s);
-                          }}
-                          title="Transfer to another cab"
-                          style={{
-                            border: "none",
-                            background: "#f1f5f9",
-                            padding: "3px 6px",
-                            borderRadius: 4,
-                            fontSize: 10,
-                            cursor: "pointer",
-                            flexShrink: 0,
-                          }}
-                        >
-                          ⇄
-                        </button>
                       </div>
-                    );
-                  })}
-                </div>
 
-                {/* Bottom Action Dock */}
-                <div style={{ padding: "8px 12px", borderTop: "1px solid #e2e8f0", background: "#f8fafc", flexShrink: 0 }}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setNewStopForm({
-                        employee_id: allEmployees[0]?.id || "",
-                        seq: (activeCorridor.stops || []).length + 1,
-                        point_addr: "",
-                        lat: hubCoord[0],
-                        lng: hubCoord[1],
-                        is_permanent: false,
-                      });
-                      setInsertStopModalOpen(true);
-                    }}
-                    style={{
-                      width: "100%",
-                      padding: "6px 10px",
-                      fontSize: 10.5,
-                      fontWeight: 700,
-                      background: "#ffffff",
-                      color: "#0f172a",
-                      border: "1px solid #cbd5e1",
-                      borderRadius: 6,
-                      cursor: "pointer",
-                      marginBottom: 6,
-                    }}
-                  >
-                    + Insert Stop En-Route
-                  </button>
+                      <button
+                        type="button"
+                        onClick={handleOptimizeSequence}
+                        disabled={busyAction}
+                        style={{
+                          width: "100%",
+                          marginTop: 6,
+                          padding: "6px 10px",
+                          fontSize: 10.5,
+                          fontWeight: 800,
+                          background: "#0f172a",
+                          color: "#ffffff",
+                          border: "none",
+                          borderRadius: 6,
+                          cursor: "pointer",
+                        }}
+                      >
+                        Recalculate Corridor (AI TSP)
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  /* Dedicated Full-Height Smart Alerts & Issues Management Hub (No Stop Dock!) */
+                  <div style={{ flex: 1, overflowY: "auto", padding: "12px 14px", display: "flex", flexDirection: "column", gap: 10, background: "#f8fafc" }}>
+                    {/* Alert Hub Header */}
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid #e2e8f0", paddingBottom: 8 }}>
+                      <div>
+                        <div style={{ fontSize: 12, fontWeight: 800, color: "#0f172a" }}>
+                          🚨 Route Health & Smart Alert Desk
+                        </div>
+                        <div style={{ fontSize: 10, color: "#64748b", marginTop: 2 }}>
+                          Automated VRP diagnostics for Trip #{activeCorridor.trip_number || activeCorridor.id}
+                        </div>
+                      </div>
+                      <span
+                        style={{
+                          fontSize: 10,
+                          fontWeight: 800,
+                          padding: "2px 8px",
+                          borderRadius: 12,
+                          background: (activeCorridor.seats_filled > (activeCorridor.seats_total || 4) || activeCorridor.duration_mins > 120) ? "#fef2f2" : "#dcfce7",
+                          color: (activeCorridor.seats_filled > (activeCorridor.seats_total || 4) || activeCorridor.duration_mins > 120) ? "#dc2626" : "#15803d",
+                          border: (activeCorridor.seats_filled > (activeCorridor.seats_total || 4) || activeCorridor.duration_mins > 120) ? "1px solid #fca5a5" : "1px solid #bbf7d0",
+                        }}
+                      >
+                        {(activeCorridor.seats_filled > (activeCorridor.seats_total || 4) || activeCorridor.duration_mins > 120) ? "Action Required" : "All Constraints Met"}
+                      </span>
+                    </div>
 
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 10, color: "#475569" }}>
-                    <span>Toggle Master Update:</span>
-                    <div style={{ display: "flex", gap: 8 }}>
-                      <label style={{ display: "flex", alignItems: "center", gap: 3, cursor: "pointer" }}>
-                        <input type="radio" name="scope_bottom" defaultChecked />
-                        <span>Single Day</span>
-                      </label>
-                      <label style={{ display: "flex", alignItems: "center", gap: 3, cursor: "pointer" }}>
-                        <input type="radio" name="scope_bottom" />
-                        <span>Permanent</span>
-                      </label>
+                    {/* ISSUE 1: Capacity & Smart Fleet Recommendation */}
+                    <div style={{ background: "#ffffff", border: "1px solid #e2e8f0", borderRadius: 8, padding: "10px 12px", display: "flex", flexDirection: "column", gap: 8 }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                        <span style={{ fontSize: 11, fontWeight: 800, color: "#0f172a" }}>
+                          1. Vehicle Capacity & Fleet Sizing
+                        </span>
+                        <span style={{ fontSize: 10.5, fontWeight: 800, color: activeCorridor.seats_filled > (activeCorridor.seats_total || 4) ? "#dc2626" : "#059669" }}>
+                          {activeCorridor.seats_filled} / {activeCorridor.seats_total || 4} Seats
+                        </span>
+                      </div>
+
+                      {/* Capacity Bar */}
+                      <div style={{ width: "100%", height: 7, borderRadius: 4, background: "#e2e8f0", overflow: "hidden" }}>
+                        <div
+                          style={{
+                            width: `${Math.min(100, (activeCorridor.seats_filled / (activeCorridor.seats_total || 4)) * 100)}%`,
+                            height: "100%",
+                            background: activeCorridor.seats_filled > (activeCorridor.seats_total || 4) ? "#dc2626" : "#059669",
+                          }}
+                        />
+                      </div>
+
+                      {activeCorridor.seats_filled > (activeCorridor.seats_total || 4) ? (
+                        <div style={{ background: "#fff1f2", border: "1px solid #fecdd3", borderRadius: 6, padding: "8px 10px", display: "flex", flexDirection: "column", gap: 6 }}>
+                          <div style={{ fontSize: 10.5, fontWeight: 800, color: "#9f1239" }}>
+                            🚨 Overloaded by +{activeCorridor.seats_filled - (activeCorridor.seats_total || 4)} Passengers
+                          </div>
+                          <div style={{ fontSize: 9.5, color: "#be123c" }}>
+                            Vehicle cannot legally board {activeCorridor.seats_filled} passengers. Smart AI recommendations:
+                          </div>
+
+                          {/* Recommendation A: Bus Shuttle */}
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", background: "#ffffff", padding: "6px 8px", borderRadius: 5, border: "1px solid #ffe4e6" }}>
+                            <div>
+                              <div style={{ fontSize: 10, fontWeight: 700, color: "#0f172a" }}>Option A: Corporate Bus (32 Seats)</div>
+                              <div style={{ fontSize: 8.5, color: "#64748b" }}>Transfers all {activeCorridor.seats_filled} pax into 1 single shuttle</div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleUpgradeToBus(32)}
+                              disabled={busyAction}
+                              style={{ background: "#15803d", color: "#ffffff", border: "none", borderRadius: 4, padding: "5px 10px", fontSize: 9.5, fontWeight: 800, cursor: "pointer" }}
+                            >
+                              🚌 Assign Bus
+                            </button>
+                          </div>
+
+                          {/* Recommendation B: Multi-Cab Split */}
+                          {(() => {
+                            const reqCabs = Math.ceil(activeCorridor.seats_filled / 6);
+                            return (
+                              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", background: "#ffffff", padding: "6px 8px", borderRadius: 5, border: "1px solid #ffe4e6" }}>
+                                <div>
+                                  <div style={{ fontSize: 10, fontWeight: 700, color: "#0f172a" }}>Option B: Split into {reqCabs} Cabs</div>
+                                  <div style={{ fontSize: 8.5, color: "#64748b" }}>~{Math.ceil(activeCorridor.seats_filled / reqCabs)} passengers per cab (no overload)</div>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => handleAutoSplitCorridor(reqCabs)}
+                                  disabled={busyAction}
+                                  style={{ background: "#ea580c", color: "#ffffff", border: "none", borderRadius: 4, padding: "5px 10px", fontSize: 9.5, fontWeight: 800, cursor: "pointer" }}
+                                >
+                                  ⚡ Split {reqCabs} Cabs
+                                </button>
+                              </div>
+                            );
+                          })()}
+
+                          {/* Option C: 2 Cabs (50/50) */}
+                          <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                            <button
+                              type="button"
+                              onClick={() => handleAutoSplitCorridor(2)}
+                              disabled={busyAction}
+                              style={{ background: "transparent", color: "#b91c1c", border: "1px solid #fca5a5", borderRadius: 3, padding: "3px 8px", fontSize: 9, fontWeight: 700, cursor: "pointer" }}
+                            >
+                              ✂️ Standard 2-Cab Split (50/50)
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div style={{ fontSize: 10, color: "#059669", fontWeight: 700 }}>
+                          ✓ Vehicle capacity is optimal. {(activeCorridor.seats_total || 4) - activeCorridor.seats_filled} vacant seats remaining.
+                        </div>
+                      )}
+                    </div>
+
+                    {/* ISSUE 2: Commute Detour & SLA Analysis */}
+                    <div style={{ background: "#ffffff", border: "1px solid #e2e8f0", borderRadius: 8, padding: "10px 12px", display: "flex", flexDirection: "column", gap: 7 }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                        <span style={{ fontSize: 11, fontWeight: 800, color: "#0f172a" }}>
+                          2. Route Distance & Detour SLA
+                        </span>
+                        <span style={{ fontSize: 10.5, fontWeight: 800, color: activeCorridor.duration_mins > 120 ? "#dc2626" : "#059669" }}>
+                          {activeCorridor.distance_km} km · {activeCorridor.duration_mins} mins
+                        </span>
+                      </div>
+
+                      {activeCorridor.duration_mins > 120 ? (
+                        <div style={{ background: "#fffbeb", border: "1px solid #fef08a", borderRadius: 6, padding: "8px 10px", display: "flex", flexDirection: "column", gap: 4 }}>
+                          <div style={{ fontSize: 10.5, fontWeight: 800, color: "#b45309" }}>
+                            ⚠️ EXCESSIVE COMMUTE SLA BREACH ({Math.floor(activeCorridor.duration_mins / 60)}h {activeCorridor.duration_mins % 60}m)
+                          </div>
+                          <div style={{ fontSize: 9.5, color: "#92400e" }}>
+                            Total route commute exceeds corporate maximum of 120 minutes. Consider relocating or removing outlier stops.
+                          </div>
+                        </div>
+                      ) : (
+                        <div style={{ fontSize: 10, color: "#059669", fontWeight: 700 }}>
+                          ✓ Commute time is within corporate 2-hour SLA.
+                        </div>
+                      )}
+
+                      {/* Outlier Stop Indicator */}
+                      {activeCorridor.stops.some((s) => s.is_outlier) && (
+                        <div style={{ background: "#fff1f2", border: "1px solid #fda4af", borderRadius: 6, padding: "8px 10px", display: "flex", flexDirection: "column", gap: 4 }}>
+                          <div style={{ fontSize: 10, fontWeight: 800, color: "#9f1239" }}>
+                            📍 Outlier Stops (&gt;45km from Hub):
+                          </div>
+                          {activeCorridor.stops.filter((s) => s.is_outlier).map((outlier) => (
+                            <div key={outlier.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 9.5, color: "#be123c", background: "#ffffff", padding: "4px 8px", borderRadius: 4 }}>
+                              <span>{outlier.passenger_name} ({outlier.point_addr}) · ~{outlier.outlier_km}km</span>
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveStop(outlier.id, outlier.passenger_name)}
+                                style={{ background: "#fee2e2", color: "#dc2626", border: "1px solid #fca5a5", borderRadius: 3, padding: "2px 6px", fontSize: 8.5, fontWeight: 800, cursor: "pointer" }}
+                              >
+                                Remove
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* ISSUE 3: POSH Night Safety Compliance */}
+                    {(() => {
+                      const lastSt = activeCorridor.stops[activeCorridor.stops.length - 1];
+                      const isFemaleLast = (activeCorridor.direction || "logout").toLowerCase() === "logout" && lastSt && (lastSt.is_female || lastSt.gender === "F");
+                      const isPoshBreached = isFemaleLast && !activeCorridor.escort_id;
+
+                      return (
+                        <div style={{ background: "#ffffff", border: "1px solid #e2e8f0", borderRadius: 8, padding: "10px 12px", display: "flex", flexDirection: "column", gap: 7 }}>
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                            <span style={{ fontSize: 11, fontWeight: 800, color: "#0f172a" }}>
+                              3. POSH Women Safety & Escort Desk
+                            </span>
+                            <span style={{ fontSize: 10, fontWeight: 800, color: isPoshBreached ? "#dc2626" : "#7c3aed" }}>
+                              {isPoshBreached ? "Risk Flagged" : "Compliant"}
+                            </span>
+                          </div>
+
+                          {isPoshBreached ? (
+                            <div style={{ background: "#faf5ff", border: "1.5px solid #d8b4fe", borderRadius: 6, padding: "8px 10px", display: "flex", flexDirection: "column", gap: 6 }}>
+                              <div style={{ fontSize: 10.5, fontWeight: 800, color: "#6b21a8" }}>
+                                🛡️ Female Passenger Dropped Last: {lastSt.passenger_name}
+                              </div>
+                              <div style={{ fontSize: 9.5, color: "#7e22ce" }}>
+                                Corporate compliance mandates that female employees are not dropped alone at night without an escort or a male passenger on-board.
+                              </div>
+                              <div style={{ display: "flex", gap: 6, marginTop: 2 }}>
+                                <button
+                                  type="button"
+                                  onClick={handlePoshSafeReorder}
+                                  disabled={busyAction}
+                                  style={{ flex: 1, background: "#7e22ce", color: "#ffffff", border: "none", borderRadius: 4, padding: "5px 8px", fontSize: 9.5, fontWeight: 700, cursor: "pointer" }}
+                                >
+                                  🔄 Auto-Sequence Male Last
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setAssignCabModalOpen(true)}
+                                  style={{ background: "#f3e8ff", color: "#6b21a8", border: "1px solid #c084fc", borderRadius: 4, padding: "5px 8px", fontSize: 9.5, fontWeight: 700, cursor: "pointer" }}
+                                >
+                                  🛡️ Assign Escort Guard
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <div style={{ fontSize: 10, color: "#059669", fontWeight: 700 }}>
+                              ✓ POSH Compliant: No lone female passenger drop risk on this corridor.
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
+
+                    {/* Quick Switch to Cab & Passenger Dock */}
+                    <div style={{ marginTop: "auto", paddingTop: 8 }}>
+                      <button
+                        type="button"
+                        onClick={() => setRightTab("cab")}
+                        style={{
+                          width: "100%",
+                          padding: "8px 12px",
+                          fontSize: 11,
+                          fontWeight: 800,
+                          background: "#0f172a",
+                          color: "#ffffff",
+                          border: "none",
+                          borderRadius: 6,
+                          cursor: "pointer",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          gap: 6,
+                        }}
+                      >
+                        <span>➔</span>
+                        <span>View Sequential Stops & Passenger Dock</span>
+                      </button>
                     </div>
                   </div>
-
-                  <button
-                    type="button"
-                    onClick={handleOptimizeSequence}
-                    disabled={busyAction}
-                    style={{
-                      width: "100%",
-                      marginTop: 6,
-                      padding: "6px 10px",
-                      fontSize: 10.5,
-                      fontWeight: 800,
-                      background: "#0f172a",
-                      color: "#ffffff",
-                      border: "none",
-                      borderRadius: 6,
-                      cursor: "pointer",
-                    }}
-                  >
-                    Recalculate Corridor (AI TSP)
-                  </button>
-                </div>
+                )}
               </>
             ) : (
               <div style={{ padding: 24, textAlign: "center", color: "#94a3b8", fontSize: 12 }}>
@@ -1482,52 +2684,228 @@ export default function EtmsRouteMaking() {
       {/* ─────────────────────────────────────────────────────────────────────────
           MODALS
           ───────────────────────────────────────────────────────────────────────── */}
-      {assignCabModalOpen && (
-        <Modal open onClose={() => setAssignCabModalOpen(false)} title="Assign Cab & Driver to Corridor">
+      {newCorridorModalOpen && (
+        <Modal open onClose={() => setNewCorridorModalOpen(false)} title="Create New Route Corridor">
           <div style={{ padding: "6px 0", fontSize: 12 }}>
             <div style={{ marginBottom: 12 }}>
-              <label style={{ fontSize: 11, fontWeight: 700, color: "#475569" }}>Select Vehicle:</label>
-              <select
-                value={assignForm.vehicle_id}
-                onChange={(e) => setAssignForm({ ...assignForm, vehicle_id: e.target.value })}
-                style={{ width: "100%", padding: "7px", fontSize: 12, borderRadius: 6, border: "1px solid #cbd5e1", marginTop: 4 }}
-              >
-                <option value="">-- Choose Vehicle --</option>
-                {vehiclesList.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.registration_number} · {v.brand_model || "Fleet Cab"} ({v.seats || 6} Seats)
-                  </option>
-                ))}
-              </select>
+              <label style={{ fontSize: 11, fontWeight: 700, color: "#475569" }}>Corridor Name:</label>
+              <input
+                type="text"
+                value={newCorridorForm.name}
+                onChange={(e) => setNewCorridorForm({ ...newCorridorForm, name: e.target.value })}
+                placeholder="e.g. Sargasan Express or SG Highway Drop"
+                style={{ width: "100%", padding: "7px 10px", fontSize: 12, borderRadius: 6, border: "1px solid #cbd5e1", marginTop: 4, boxSizing: "border-box" }}
+              />
             </div>
 
-            <div style={{ marginBottom: 12 }}>
-              <label style={{ fontSize: 11, fontWeight: 700, color: "#475569" }}>Select Chauffeur:</label>
+            <div style={{ marginBottom: 14 }}>
+              <label style={{ fontSize: 11, fontWeight: 700, color: "#475569" }}>Shift Direction:</label>
               <select
-                value={assignForm.driver_id}
-                onChange={(e) => setAssignForm({ ...assignForm, driver_id: e.target.value })}
-                style={{ width: "100%", padding: "7px", fontSize: 12, borderRadius: 6, border: "1px solid #cbd5e1", marginTop: 4 }}
+                value={newCorridorForm.direction}
+                onChange={(e) => setNewCorridorForm({ ...newCorridorForm, direction: e.target.value })}
+                style={{ width: "100%", padding: "7px 10px", fontSize: 12, borderRadius: 6, border: "1px solid #cbd5e1", marginTop: 4, boxSizing: "border-box" }}
               >
-                <option value="">-- Choose Chauffeur --</option>
-                {driversList.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name} · {d.phone || d.dl_number || "Driver"}
-                  </option>
-                ))}
+                <option value="all">All Commutes</option>
+                <option value="login">Morning Pickup (IN)</option>
+                <option value="logout">Evening Drop (OUT)</option>
               </select>
             </div>
 
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 16 }}>
-              <button type="button" className="etms-btn etms-btn--ghost" onClick={() => setAssignCabModalOpen(false)}>
+              <button type="button" className="etms-btn etms-btn--ghost" onClick={() => setNewCorridorModalOpen(false)}>
                 Cancel
               </button>
-              <button type="button" className="etms-btn etms-btn--primary" disabled={busyAction} onClick={handleAssignCabDriver}>
-                {busyAction ? "Assigning..." : "Assign to Route"}
+              <button type="button" className="etms-btn etms-btn--primary" disabled={busyAction} onClick={handleCreateCorridor}>
+                {busyAction ? "Creating..." : "Create Route"}
               </button>
             </div>
           </div>
         </Modal>
       )}
+
+      {assignCabModalOpen && (() => {
+        const selectedVehConflict = corridors.find((c) =>
+          c.id !== activeCorridor?.id &&
+          c.vehicle?.id === Number(assignForm.vehicle_id) &&
+          c.status !== "cancelled" &&
+          (!c.date || c.date === activeCorridor?.date) &&
+          (c.direction === activeCorridor?.direction || activeCorridor?.direction === "all" || c.direction === "all")
+        );
+
+        const selectedDrvConflict = corridors.find((c) =>
+          c.id !== activeCorridor?.id &&
+          c.driver?.id === Number(assignForm.driver_id) &&
+          c.status !== "cancelled" &&
+          (!c.date || c.date === activeCorridor?.date) &&
+          (c.direction === activeCorridor?.direction || activeCorridor?.direction === "all" || c.direction === "all")
+        );
+
+        const hasConflict = !!(selectedVehConflict || selectedDrvConflict);
+        const availableVehiclesCount = vehiclesList.filter(
+          (v) => !corridors.some((c) => c.id !== activeCorridor?.id && c.vehicle?.id === v.id && c.status !== "cancelled" && (!c.date || c.date === activeCorridor?.date) && (c.direction === activeCorridor?.direction || activeCorridor?.direction === "all" || c.direction === "all"))
+        ).length;
+
+        return (
+          <Modal open onClose={() => setAssignCabModalOpen(false)} title="Assign Cab & Driver to Corridor">
+            <div style={{ padding: "6px 0", fontSize: 12 }}>
+              {/* Shift Context Header with Status Pill */}
+              <div style={{ background: "#f1f5f9", padding: "6px 10px", borderRadius: 6, marginBottom: 12, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <span style={{ fontSize: 11, fontWeight: 700, color: "#334155" }}>
+                  Shift: {activeCorridor?.date || date} · {activeCorridor?.direction === "login" ? "Morning Pickup (IN)" : activeCorridor?.direction === "logout" ? "Evening Drop (OUT)" : "All Commutes"}
+                </span>
+                <span
+                  style={{
+                    fontSize: 10,
+                    fontWeight: 800,
+                    padding: "2px 7px",
+                    borderRadius: 10,
+                    background: availableVehiclesCount > 0 ? "#dcfce7" : "#fee2e2",
+                    color: availableVehiclesCount > 0 ? "#15803d" : "#dc2626",
+                    border: availableVehiclesCount > 0 ? "1px solid #bbf7d0" : "1px solid #fca5a5",
+                  }}
+                >
+                  {availableVehiclesCount > 0 ? `${availableVehiclesCount} Available Cabs` : "0 Standby Cabs"}
+                </span>
+              </div>
+
+              <div style={{ marginBottom: 12 }}>
+                <label style={{ fontSize: 11, fontWeight: 700, color: "#475569" }}>Select Vehicle:</label>
+                <select
+                  value={assignForm.vehicle_id}
+                  onChange={(e) => setAssignForm({ ...assignForm, vehicle_id: e.target.value })}
+                  style={{
+                    width: "100%",
+                    padding: "7px",
+                    fontSize: 12,
+                    borderRadius: 6,
+                    border: selectedVehConflict ? "1.5px solid #ef4444" : "1px solid #cbd5e1",
+                    background: selectedVehConflict ? "#fff5f5" : "#ffffff",
+                    marginTop: 4,
+                  }}
+                >
+                  <option value="">-- Choose Vehicle --</option>
+                  {vehiclesList.map((v) => {
+                    const conflict = corridors.find((c) =>
+                      c.id !== activeCorridor?.id &&
+                      c.vehicle?.id === v.id &&
+                      c.status !== "cancelled" &&
+                      (!c.date || c.date === activeCorridor?.date) &&
+                      (c.direction === activeCorridor?.direction || activeCorridor?.direction === "all" || c.direction === "all")
+                    );
+                    return (
+                      <option key={v.id} value={v.id} style={{ color: conflict ? "#dc2626" : "#0f172a" }}>
+                        {conflict
+                          ? `🔴 ${v.registration_number} · ${v.brand_model || "Cab"} [⚠️ Booked on ${cleanName(conflict.name)}]`
+                          : `🟢 ${v.registration_number} · ${v.brand_model || "Fleet Cab"} (${v.seats || 6} Seats) — Available`}
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+
+              <div style={{ marginBottom: 12 }}>
+                <label style={{ fontSize: 11, fontWeight: 700, color: "#475569" }}>Select Chauffeur:</label>
+                <select
+                  value={assignForm.driver_id}
+                  onChange={(e) => setAssignForm({ ...assignForm, driver_id: e.target.value })}
+                  style={{
+                    width: "100%",
+                    padding: "7px",
+                    fontSize: 12,
+                    borderRadius: 6,
+                    border: selectedDrvConflict ? "1.5px solid #ef4444" : "1px solid #cbd5e1",
+                    background: selectedDrvConflict ? "#fff5f5" : "#ffffff",
+                    marginTop: 4,
+                  }}
+                >
+                  <option value="">-- Choose Chauffeur --</option>
+                  {driversList.map((d) => {
+                    const conflict = corridors.find((c) =>
+                      c.id !== activeCorridor?.id &&
+                      c.driver?.id === d.id &&
+                      c.status !== "cancelled" &&
+                      (!c.date || c.date === activeCorridor?.date) &&
+                      (c.direction === activeCorridor?.direction || activeCorridor?.direction === "all" || c.direction === "all")
+                    );
+                    return (
+                      <option key={d.id} value={d.id} style={{ color: conflict ? "#dc2626" : "#0f172a" }}>
+                        {conflict
+                          ? `🔴 ${d.name} [⚠️ Booked on ${cleanName(conflict.name)}]`
+                          : `🟢 ${d.name} · ${d.phone || d.phone_number || "Driver"} — Available`}
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+
+              {/* Real-time Double-Booking Conflict Alert Box */}
+              {hasConflict && (
+                <div style={{ background: "#fef2f2", border: "1.5px solid #fca5a5", borderRadius: 6, padding: "8px 10px", marginTop: 8, display: "flex", flexDirection: "column", gap: 3 }}>
+                  <div style={{ fontSize: 11, fontWeight: 800, color: "#b91c1c", display: "flex", alignItems: "center", gap: 4 }}>
+                    <span>🚨</span>
+                    <span>Same-Shift Double-Booking Prevented!</span>
+                  </div>
+                  <div style={{ fontSize: 10, color: "#991b1b", lineHeight: 1.4 }}>
+                    {selectedVehConflict && (
+                      <div>• Vehicle is currently booked on <strong>{cleanName(selectedVehConflict.name)}</strong> for this shift.</div>
+                    )}
+                    {selectedDrvConflict && (
+                      <div>• Chauffeur is currently booked on <strong>{cleanName(selectedDrvConflict.name)}</strong> for this shift.</div>
+                    )}
+                    You cannot assign the same cab/driver to overlapping corridors at the same time. If this driver is for a different time/shift, you may assign them on that shift.
+                  </div>
+                </div>
+              )}
+
+              {/* Direct Onboard New Vehicle / Driver Link */}
+              <div style={{ background: "#f8fafc", border: "1px dashed #cbd5e1", borderRadius: 6, padding: "8px 10px", marginTop: 10, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <div>
+                  <div style={{ fontSize: 10.5, fontWeight: 800, color: "#0f172a" }}>Need more Cabs or Drivers?</div>
+                  <div style={{ fontSize: 9.5, color: "#64748b" }}>Onboard fresh vehicles & chauffeurs in Fleet Master</div>
+                </div>
+                <a
+                  href="/w/corporate_live/cab-allocation"
+                  target="_blank"
+                  rel="noreferrer"
+                  style={{
+                    padding: "5px 10px",
+                    background: "#0f172a",
+                    color: "#ffffff",
+                    borderRadius: 5,
+                    fontSize: 10,
+                    fontWeight: 700,
+                    textDecoration: "none",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 4,
+                  }}
+                >
+                  <span>➕ Add Fleet Cab</span>
+                  <span>➔</span>
+                </a>
+              </div>
+
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 16 }}>
+                <button type="button" className="etms-btn etms-btn--ghost" onClick={() => setAssignCabModalOpen(false)}>
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="etms-btn etms-btn--primary"
+                  disabled={busyAction || hasConflict}
+                  style={{
+                    cursor: hasConflict ? "not-allowed" : "pointer",
+                    opacity: hasConflict ? 0.5 : 1,
+                  }}
+                  onClick={handleAssignCabDriver}
+                >
+                  {busyAction ? "Assigning..." : hasConflict ? "⚠️ Select Available Cab" : "Assign to Route"}
+                </button>
+              </div>
+            </div>
+          </Modal>
+        );
+      })()}
 
       {dragLocationModal && (
         <Modal open onClose={() => setDragLocationModal(null)} title="Update Stop Pickup Location">
@@ -1666,6 +3044,9 @@ export default function EtmsRouteMaking() {
           </div>
         </Modal>
       )}
+
     </div>
   );
+
+  return isFullscreen ? createPortal(pageContent, document.body) : pageContent;
 }
