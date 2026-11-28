@@ -1104,9 +1104,9 @@ export default function EtmsRoster() {
             disabled={publishing || !activeScopePlanned}
             onClick={() => {
               if (selectedDateTab === "all") {
-                publishAllDays();
+                publishAll();
               } else {
-                publishDay(selectedDateTab);
+                publish(selectedDateTab);
               }
             }}
             style={{
@@ -1899,7 +1899,7 @@ export default function EtmsRoster() {
               <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                 {activeScopeBooked > 0 && (
                   <Link
-                    to={`/w/corporate_live/route-planning?date=${selectedDateTab !== "all" ? selectedDateTab : today()}${selectedShiftId !== "all" ? `&shift_id=${selectedShiftId}` : ""}`}
+                    to={`/w/corporate_live/route-planning?date=${selectedDateTab !== "all" ? selectedDateTab : (allSortedDates[0] || today())}${selectedShiftId !== "all" ? `&shift_id=${selectedShiftId}` : ""}`}
                     style={{
                       background: "#059669",
                       color: "#ffffff",

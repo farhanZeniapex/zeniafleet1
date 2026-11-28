@@ -266,16 +266,16 @@ export default function RoutePlanningInspector({
                 padding: "2px 7px",
                 fontSize: 10.5,
                 fontWeight: 700,
-                background: inspectorView === "split" ? "var(--brand, #0284c7)" : "transparent",
+                background: inspectorView === "split" ? "var(--brand, #ea580c)" : "transparent",
                 color: inspectorView === "split" ? "#ffffff" : "var(--text-2)",
                 border: "none",
                 borderRadius: 3.5,
                 cursor: "pointer",
               }}
               onClick={() => setInspectorView("split")}
-              title="Side-by-Side 50/50 View"
+              title="Side-by-Side Map & Stop Timeline"
             >
-              Split
+              Map + Stops
             </button>
             <button
               type="button"
@@ -628,16 +628,17 @@ export default function RoutePlanningInspector({
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "1fr 1fr",
+            gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)",
             gap: 12,
             background: "var(--surface)",
             borderRadius: 12,
             border: "1px solid var(--line)",
             padding: 12,
+            minWidth: 0,
           }}
         >
           {/* Left Column: Map */}
-          <div style={{ borderRadius: 8, overflow: "hidden", border: "1px solid var(--line)", height: 420 }}>
+          <div style={{ borderRadius: 8, overflow: "hidden", border: "1px solid var(--line)", height: 420, minWidth: 0 }}>
             {mapMode === "street" ? (
               <EtmsRouteLeafletMap
                 plan={plan}
@@ -661,7 +662,7 @@ export default function RoutePlanningInspector({
           </div>
 
           {/* Right Column: Scrollable Stop Sequence */}
-          <div style={{ display: "flex", flexDirection: "column", height: 420 }}>
+          <div style={{ display: "flex", flexDirection: "column", height: 420, minWidth: 0 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, paddingBottom: 6, borderBottom: "1px solid var(--line)" }}>
               <span style={{ fontSize: 11.5, fontWeight: 750, color: "var(--ink)", textTransform: "uppercase" }}>
                 Sequential Timeline ({stops.length} Stops)

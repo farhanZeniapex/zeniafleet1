@@ -1537,6 +1537,8 @@ router.post("/routes/optimize", async (req, res) => {
               direction: dir,
               maxSeatsPerCab: b.max_seats === "auto" ? "auto" : (Number(b.max_seats) || 4),
               allowSmallCabs: !!b.allow_small_cabs,
+              fleetMix: Array.isArray(b.fleet_mix) && b.fleet_mix.length > 0 ? b.fleet_mix.map(Number) : null,
+              fleetInventory: b.fleet_inventory && typeof b.fleet_inventory === "object" ? b.fleet_inventory : null,
               usedVehicleIds: legUsedVehicleIds,
               usedDriverIds: legUsedDriverIds,
             });
@@ -1600,6 +1602,8 @@ router.post("/routes/optimize", async (req, res) => {
       direction: b.direction || "login",
       maxSeatsPerCab: b.max_seats === "auto" ? "auto" : (Number(b.max_seats) || 4),
       allowSmallCabs: !!b.allow_small_cabs,
+      fleetMix: Array.isArray(b.fleet_mix) && b.fleet_mix.length > 0 ? b.fleet_mix.map(Number) : null,
+      fleetInventory: b.fleet_inventory && typeof b.fleet_inventory === "object" ? b.fleet_inventory : null,
       employeeIds: b.employee_ids,
       rosterIds: b.roster_ids,
     });
@@ -3963,12 +3967,23 @@ async function ensureColumnsOnce() {
 async function getLiveCorridors(req) {
   const statusFilter = req.query.status
     ? String(req.query.status).split(',').map((s) => s.trim())
-    : ['allocated', 'dispatched', 'arriving', 'on_trip'];
+    : ['planned', 'allocated', 'dispatched', 'arriving', 'on_trip'];
 
   await ensureColumnsOnce();
 
+  const whereTrip = sc(req, { status: { [Op.in]: statusFilter } });
+  if (req.query.shift_id && req.query.shift_id !== 'all') {
+    whereTrip.shift_id = Number(req.query.shift_id);
+  }
+  if (req.query.direction && req.query.direction !== 'all') {
+    whereTrip.direction = req.query.direction;
+  }
+  if (req.query.ride_date && req.query.ride_date !== 'all') {
+    whereTrip.ride_date = req.query.ride_date;
+  }
+
   const trips = await models.etms_trips.findAll({
-    where: sc(req, { status: { [Op.in]: statusFilter } }),
+    where: whereTrip,
     include: [
       {
         model: models.etms_trip_stops,
@@ -4056,38 +4071,71 @@ async function getLiveCorridors(req) {
       const currentLat = lastPing?.lat ? Number(lastPing.lat) : (isLogout ? hubLat : (polyline[0]?.[0] || hubLat));
       const currentLng = lastPing?.lng ? Number(lastPing.lng) : (isLogout ? hubLng : (polyline[0]?.[1] || hubLng));
 
-      // Realistic Telemetry: If GPS is stopped or no recent movement, speed MUST BE 0 (no fake dummy speed)
+      // Realistic Telemetry:
+      // If trip is 'planned' or 'allocated', it is STAGED (scheduled, waiting for shift departure)
+      // Only active trips ('dispatched', 'arriving', 'on_trip') can be moving or halted
       let speed = 0;
-      let isHalted = true;
+      let isHalted = false;
       let haltDurationSec = 0;
+      let corridorStatus = t.status || 'planned';
 
-      if (lastPing) {
-        const pingAgeSec = Math.max(0, Math.round((Date.now() - new Date(lastPing.recorded_at).getTime()) / 1000));
-        const rawSpeed = lastPing.speed_kmph != null ? Number(lastPing.speed_kmph) : 0;
-        if (rawSpeed > 0 && t.status !== 'arriving') {
-          speed = Math.round(rawSpeed);
-          isHalted = false;
-          haltDurationSec = 0;
+      if (t.status === 'on_trip' || t.status === 'arriving' || t.status === 'dispatched') {
+        if (lastPing) {
+          const pingAgeSec = Math.max(0, Math.round((Date.now() - new Date(lastPing.recorded_at).getTime()) / 1000));
+          const rawSpeed = lastPing.speed_kmph != null ? Number(lastPing.speed_kmph) : 0;
+          if (rawSpeed > 0 && t.status !== 'arriving') {
+            speed = Math.round(rawSpeed);
+            corridorStatus = 'moving';
+          } else if (pingAgeSec > 180) {
+            speed = 0;
+            isHalted = true;
+            haltDurationSec = pingAgeSec;
+            corridorStatus = 'halted';
+          } else {
+            speed = 0;
+            corridorStatus = 'in_transit';
+          }
         } else {
           speed = 0;
-          isHalted = true;
-          haltDurationSec = pingAgeSec;
+          corridorStatus = t.status === 'dispatched' ? 'dispatched' : 'in_transit';
         }
       } else {
+        // Pre-trip: planned or allocated
         speed = 0;
-        isHalted = true;
+        isHalted = false;
         haltDurationSec = 0;
+        corridorStatus = 'staged';
       }
+
+      // Check if night commute based on database flag or shift operating window (20:00 to 06:00)
+      const shiftLoginTime = String(t.etms_shift?.login_time || '');
+      const shiftLogoutTime = String(t.etms_shift?.logout_time || '');
+      const isNightHours = (t.direction === 'login' && shiftLoginTime && (shiftLoginTime >= '20:00:00' || shiftLoginTime < '06:00:00')) ||
+                           (t.direction === 'logout' && shiftLogoutTime && (shiftLogoutTime >= '20:00:00' || shiftLogoutTime < '06:00:00')) ||
+                           (shiftLogoutTime && (shiftLogoutTime >= '20:00:00' || shiftLogoutTime < '06:00:00')) ||
+                           (shiftLoginTime && (shiftLoginTime >= '20:00:00' || shiftLoginTime < '06:00:00'));
+      const isNightTrip = Boolean(t.is_night || t.etms_shift?.is_night || isNightHours);
+
+      // Smart Route Name: Shows Origin, Destination & Shift Direction clearly
+      const dirLabel = isLogout ? 'Evening Drop' : 'Morning Pickup';
+      const campusShort = t.etms_site?.name ? (t.etms_site.name.split(' - ')[1] || t.etms_site.name).replace(/corporate|campus/gi, '').trim() : 'Campus';
+      const firstStopLabel = stopsList[0]?.name ? stopsList[0].name.split(',')[0].trim() : 'Origin';
+      const lastStopLabel = stopsList[stopsList.length - 1]?.name ? stopsList[stopsList.length - 1].name.split(',')[0].trim() : 'Destination';
+      const corridorTitle = isLogout
+        ? `Corridor #${t.id} · ${campusShort} ➔ ${lastStopLabel}`
+        : `Corridor #${t.id} · ${firstStopLabel} ➔ ${campusShort}`;
 
       return {
         corridor_id: `CORR-${t.id}`,
         id: `CORR-${t.id}`,
-        name: t.etms_shift?.name ? `${t.etms_shift.name} Corridor` : `Trip #${t.id} Corridor`,
-        direction: t.direction || 'logout',
+        name: corridorTitle,
+        direction: t.direction || 'login',
+        direction_label: dirLabel,
         distance_km: Number(t.distance_km || (stops.length * 4.2 + 6).toFixed(1)),
         duration_mins: Math.round(Number(t.distance_km || 20) * 2.2 + stops.length * 4),
         color: colors[idx % colors.length],
         zone: t.etms_site?.name ? `${t.etms_site.name}` : 'Corporate Hub',
+        is_night: isNightTrip,
         customer_id: t.customer_id,
         customer_name: t.customer?.name || (t.customer_id === 39 ? 'ZeniaHr' : 'Corporate Client'),
         customer_address: t.customer?.address || t.etms_site?.address || 'Capitol Icon, Sargasan, Gandhinagar',
@@ -4096,22 +4144,25 @@ async function getLiveCorridors(req) {
         site_address: t.etms_site?.address || t.customer?.address || 'Capitol Icon, Sargasan, Gandhinagar',
         hub_lat: t.etms_site?.lat ? Number(t.etms_site.lat) : 23.1950,
         hub_lng: t.etms_site?.lng ? Number(t.etms_site.lng) : 72.6100,
+        shift_id: t.shift_id,
         shift_code: t.etms_shift?.code || 'GEN-0900',
         shift_name: t.etms_shift?.name || 'General Shift',
+        shift_window: t.etms_shift ? `${String(t.etms_shift.login_time || '').slice(0, 5)} - ${String(t.etms_shift.logout_time || '').slice(0, 5)}` : 'Shift',
         trip_id: t.id,
         trip_code: t.slip_code || `TRIP-${t.id}`,
-        status: (t.status === 'arriving' || isHalted) ? 'halted' : 'in_transit',
+        status: corridorStatus,
+        trip_status: t.status || 'planned',
         vehicle: {
-          registration_number: t.fleet_vehicle?.registration_number || t.vehicle_label || 'Cab',
-          model: t.fleet_vehicle?.brand_model || 'Fleet Cab',
+          registration_number: t.fleet_vehicle?.registration_number || t.vehicle_label || (t.status === 'allocated' || t.status === 'dispatched' ? 'Assigned Cab' : 'Unassigned (Auto-Allocating)'),
+          model: t.fleet_vehicle?.brand_model || (t.vehicle_label ? t.vehicle_label : 'Fleet Cab'),
           type: (t.seats_total || 4) > 7 ? 'tempo' : (t.seats_total || 4) > 4 ? 'suv' : 'sedan',
           seats_total: t.seats_total || 4,
           seats_occupied: t.seats_filled || stops.length,
           seat_map: [],
         },
         driver: {
-          id: t.driver?.id || 1,
-          name: t.driver?.name || 'Assigned Driver',
+          id: t.driver?.id || null,
+          name: t.driver?.name || (t.driver_id ? 'Assigned Driver' : 'Pending Allocation'),
           phone: t.driver?.phone_number || '9876543210',
           rating: 4.9,
           trips_completed: 120,

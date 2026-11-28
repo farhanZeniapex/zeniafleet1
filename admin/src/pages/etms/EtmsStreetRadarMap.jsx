@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
-import L from "leaflet";
+import FleetConfig from "./FleetConfig";
 import "leaflet/dist/leaflet.css";
 import "leaflet.markercluster";
 import "leaflet.markercluster/dist/MarkerCluster.css";
@@ -82,8 +82,19 @@ export default function EtmsStreetRadarMap({
   selectedClientId = "all",
   onSelectClient = null,
   clientList = [],
+  selectedShiftId = "all",
+  onSelectShift = null,
+  shiftList = [],
+  selectedDirection = "all",
+  onSelectDirection = null,
 }) {
   const [snappedRoutes, setSnappedRoutes] = useState({});
+  // Local fallback selection when parent does not control selectedCorridorId
+  const [localSelectedId, setLocalSelectedId] = useState(null);
+  // Use prop if supplied, otherwise fall back to local state
+  const effectiveSelectedId = selectedCorridorId ?? localSelectedId;
+  // Debounce for double‑tap prevention (300 ms)
+  const lastTapRef = useRef(0);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const routeCacheRef = useRef({});
   const wrapperRef = useRef(null);
@@ -200,6 +211,14 @@ export default function EtmsStreetRadarMap({
       userInteractedRef.current = true;
     });
 
+    // Reset selection when clicking on empty map canvas
+    map.on("click", (e) => {
+      // Clear selection only if clicking blank map (not a feature)
+      if (e.originalEvent?.defaultPrevented) return;
+      setLocalSelectedId(null);
+      onSelectCorridor(null);
+    });
+
     return () => {
       map.remove();
       mapInstanceRef.current = null;
@@ -216,9 +235,17 @@ export default function EtmsStreetRadarMap({
 
     // Signature check to prevent unnecessary clearing and redrawing
     const sig = JSON.stringify({
-      c: (corridors || []).map((c) => [c.corridor_id, c.live_telemetry?.lat, c.live_telemetry?.lng, c.status, c.vehicle?.seats_occupied]),
+      c: (corridors || []).map((c) => [
+        c.corridor_id || c.id,
+        c.live_telemetry?.lat,
+        c.live_telemetry?.lng,
+        c.live_telemetry?.speed_kmh,
+        c.status,
+        c.vehicle?.seats_occupied,
+      ]),
       sel: selectedCorridorId,
       h: (hubs || []).map((h) => [h.id, h.customer_id]),
+      dir: selectedDirection,
       sn: Object.keys(snappedRoutes).length,
     });
     if (sig === prevPayloadHashRef.current && hasFittedInitialRef.current) {
@@ -316,9 +343,17 @@ export default function EtmsStreetRadarMap({
       allBounds.push([hLat, hLng]);
     });
 
+    const hasFocus = !!effectiveSelectedId;
+
     corridors.forEach((corr) => {
-      const isSelected = selectedCorridorId === corr.corridor_id;
+      const isSelected = String(selectedCorridorId) === String(corr.corridor_id || corr.id);
       const corridorColor = corr.eta_drift_alert ? "#ef4444" : (corr.color || "#2563eb");
+
+      // Dim non-selected corridors when a corridor is focused
+      const routeWeight = isSelected ? 6.5 : (hasFocus ? 2.5 : 3.5);
+      const glowWeight = isSelected ? 12 : (hasFocus ? 4 : 6);
+      const glowOpacity = isSelected ? 0.45 : (hasFocus ? 0.05 : 0.15);
+      const lineOpacity = isSelected ? 1.0 : (hasFocus ? 0.18 : 0.75);
 
       // A. Corridor Polyline Route (Road-Snapped)
       const key = corr.corridor_id || corr.id || corr.trip_id;
@@ -332,33 +367,35 @@ export default function EtmsStreetRadarMap({
         routeCacheRef.current[corr.id] ||
         (corr.polyline && corr.polyline.length > 1 ? corr.polyline : []);
       if (routeCoords.length > 0) {
-        routeCoords.forEach((pt) => allBounds.push(pt));
+        if (!hasFocus || isSelected) {
+          routeCoords.forEach((pt) => allBounds.push(pt));
+        }
 
         // Glowing underlay polyline
         L.polyline(routeCoords, {
           color: corridorColor,
-          weight: isSelected ? 10 : 6,
-          opacity: isSelected ? 0.35 : 0.15,
+          weight: glowWeight,
+          opacity: glowOpacity,
           lineJoin: "round",
           lineCap: "round",
           interactive: false,
         }).addTo(layerGroup);
 
-        // Main Route Polyline with Animated Water Flow (SVG renderer required for CSS flow)
+        // Main Route Polyline with Animated Water Flow
         const svgRenderer = map._zfSvgRenderer || (map._zfSvgRenderer = L.svg({ padding: 0.5 }).addTo(map));
         const polyline = L.polyline(routeCoords, {
           renderer: svgRenderer,
           color: corridorColor,
-          weight: isSelected ? 5.5 : 3.5,
-          opacity: isSelected ? 0.95 : 0.75,
-          dashArray: "8, 14",
+          weight: routeWeight,
+          opacity: lineOpacity,
+          dashArray: isSelected ? "10, 10" : "8, 14",
           className: isSelected ? "zf-tv-flow-line-fast" : "zf-tv-flow-line",
           lineJoin: "round",
           lineCap: "round",
         }).addTo(layerGroup);
 
-        // Road Directional Chevron Arrows
-        if (routeCoords.length >= 4) {
+        // Road Directional Chevron Arrows (Only prominent when selected or no focus)
+        if (routeCoords.length >= 4 && (!hasFocus || isSelected)) {
           const step = Math.max(3, Math.floor(routeCoords.length / 5));
           for (let pIdx = step; pIdx < routeCoords.length - 1; pIdx += step) {
             const p1 = routeCoords[pIdx];
@@ -373,27 +410,34 @@ export default function EtmsStreetRadarMap({
             const arrowIcon = L.divIcon({
               className: "zf-corridor-chevron-marker",
               html: `
-                <div style="transform: rotate(${Math.round(cssRotation)}deg); color: ${corridorColor}; font-size: 11px; font-weight: 900; line-height: 1; text-shadow: 0 0 4px #000000, 0 0 8px ${corridorColor}; opacity: ${isSelected ? 1 : 0.75}; pointer-events: none;">
+                <div style="transform: rotate(${Math.round(cssRotation)}deg); color: ${corridorColor}; font-size: 11px; font-weight: 900; line-height: 1; text-shadow: 0 0 4px #000000, 0 0 8px ${corridorColor}; opacity: ${isSelected ? 1 : 0.65}; pointer-events: none;">
                   ➤
                 </div>
               `,
               iconSize: [14, 14],
               iconAnchor: [7, 7],
             });
-            L.marker(p1, { icon: arrowIcon, interactive: false, zIndexOffset: 200 }).addTo(layerGroup);
+            L.marker(p1, { icon: arrowIcon, interactive: false, zIndexOffset: isSelected ? 350 : 200 }).addTo(layerGroup);
           }
         }
 
         // Hover & Click interaction on polyline
         polyline.on("mouseover", () => {
-          polyline.setStyle({ weight: 7, opacity: 1 });
+          polyline.setStyle({ weight: routeWeight + 2, opacity: 1 });
         });
         polyline.on("mouseout", () => {
-          polyline.setStyle({ weight: isSelected ? 5.5 : 3.5, opacity: isSelected ? 0.95 : 0.75 });
+          polyline.setStyle({ weight: routeWeight, opacity: lineOpacity });
         });
-        polyline.on("click", () => {
-          onSelectCorridor(corr);
-        });
+        polyline.on("click", (e) => {
+          if (e.originalEvent) {
+            e.originalEvent.stopPropagation();
+            e.originalEvent.preventDefault();
+          }
+          const newId = isSelected ? null : (corr.corridor_id || corr.id || corr.trip_id);
+          setLocalSelectedId(newId);
+          onSelectCorridor(isSelected ? null : corr);
+        })
+
 
         polyline.bindTooltip(
           `<strong>${corr.name}</strong><br/>${corr.vehicle?.model || "Fleet Cab"} · ${corr.status === "halted" ? "Halted at Stop" : `Speed: ${corr.live_telemetry?.speed_kmh} km/h`}`,
@@ -404,7 +448,9 @@ export default function EtmsStreetRadarMap({
       // B. Sequential Stop Pins
       (corr.stops || []).forEach((stop) => {
         if (!stop.lat || !stop.lng) return;
-        allBounds.push([stop.lat, stop.lng]);
+        if (!hasFocus || isSelected) {
+          allBounds.push([stop.lat, stop.lng]);
+        }
 
         const isBoarded = stop.status === "boarded";
         const isDestination = stop.status === "destination";
@@ -414,10 +460,12 @@ export default function EtmsStreetRadarMap({
           ? `<div class="etms-stop-special-icon" title="${stop.special_care}">${stop.special_care.includes("🤰") ? "🤰" : stop.special_care.includes("🩺") ? "🩺" : "👩"}</div>`
           : "";
 
+        const stopDimStyle = hasFocus && !isSelected ? "opacity: 0.25; filter: grayscale(80%);" : "";
+
         const stopIcon = L.divIcon({
           className: "etms-leaflet-stop-marker",
           html: `
-            <div class="etms-stop-pill ${isBoarded ? "etms-stop-pill--boarded" : ""}" style="border-color: ${corridorColor};">
+            <div class="etms-stop-pill ${isBoarded ? "etms-stop-pill--boarded" : ""}" style="border-color: ${corridorColor}; ${stopDimStyle}">
               ${isBoarded ? "✓" : stop.seq}
               ${specialBadge}
             </div>
@@ -427,7 +475,7 @@ export default function EtmsStreetRadarMap({
         });
 
         const stopTarget = stopClusterRef.current || layerGroup;
-        const stopMarker = L.marker([stop.lat, stop.lng], { icon: stopIcon }).addTo(stopTarget);
+        const stopMarker = L.marker([stop.lat, stop.lng], { icon: stopIcon, zIndexOffset: isSelected ? 800 : 300 }).addTo(stopTarget);
 
         stopMarker.bindTooltip(
           `
@@ -444,7 +492,11 @@ export default function EtmsStreetRadarMap({
           { direction: "top", offset: [0, -10] }
         );
 
-        stopMarker.on("click", () => {
+        stopMarker.on("click", (e) => {
+          if (e.originalEvent) {
+            e.originalEvent.stopPropagation();
+            e.originalEvent.preventDefault();
+          }
           onSelectCorridor(corr);
         });
       });
@@ -454,20 +506,37 @@ export default function EtmsStreetRadarMap({
         const dr = estimateDeadReckoningPosition(corr.live_telemetry, routeCoords);
         const cabLat = dr.lat ?? corr.live_telemetry.lat;
         const cabLng = dr.lng ?? corr.live_telemetry.lng;
-        allBounds.push([cabLat, cabLng]);
+        if (!hasFocus || isSelected) {
+          allBounds.push([cabLat, cabLng]);
+        }
 
         const speed = corr.live_telemetry.speed_kmh || 0;
         const heading = corr.live_telemetry.heading || 0;
-        const isHalted = !dr.isEstimated && (corr.status === "halted" || speed === 0);
+        const isLive = corr.status === "moving" || corr.status === "in_transit" || corr.status === "halted" || corr.status === "on_trip" || corr.status === "arriving";
+        const isHalted = !dr.isEstimated && isLive && (corr.status === "halted" || (corr.live_telemetry?.halt_duration_s || 0) > 180);
+        const isMoving = isLive && speed > 0;
+        const isStaged = !isLive || corr.status === "staged" || corr.status === "planned" || corr.status === "allocated";
+
+        const badgeText = dr.isEstimated
+          ? `~Est ${speed} km/h`
+          : isMoving
+          ? `${speed} km/h`
+          : isHalted
+          ? `Halt ${Math.floor((corr.live_telemetry.halt_duration_s || 0) / 60)}m`
+          : `STAGED`;
+
+        const badgeClass = isMoving ? "etms-cab-speed-badge etms-cab-moving-badge" : isHalted ? "etms-cab-speed-badge etms-cab-halt-badge" : "etms-cab-speed-badge etms-cab-staged-badge";
+
+        const cabDimStyle = hasFocus && !isSelected ? "opacity: 0.3; filter: grayscale(70%); transform: scale(0.85);" : (isSelected ? "transform: scale(1.18); box-shadow: 0 0 16px rgba(37,99,235,0.6);" : "");
 
         const cabIcon = L.divIcon({
           className: "etms-leaflet-cab-marker",
           html: `
-            <div class="etms-cab-icon-box" style="border-color: ${corridorColor}; ${dr.isEstimated ? "opacity: 0.65; border-style: dashed;" : ""}">
+            <div class="etms-cab-icon-box" style="border-color: ${corridorColor}; ${dr.isEstimated ? "opacity: 0.65; border-style: dashed;" : ""} ${cabDimStyle}">
               <div class="etms-cab-heading-arrow" style="border-bottom-color: ${corridorColor}; transform: translateX(-50%) rotate(${heading}deg);"></div>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="${corridorColor}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="8" rx="2"/><path d="M5 11l2-5h10l2 5"/><circle cx="7" cy="15" r="1.5"/><circle cx="17" cy="15" r="1.5"/></svg>
-              <div class="etms-cab-speed-badge ${isHalted ? "etms-cab-halt-badge" : ""}">
-                ${dr.isEstimated ? `~Est ${speed} km/h` : isHalted ? `Halt ${Math.floor(corr.live_telemetry.halt_duration_s / 60)}m` : `${speed} km/h`}
+              <div class="${badgeClass}">
+                ${badgeText}
               </div>
             </div>
           `,
@@ -477,27 +546,49 @@ export default function EtmsStreetRadarMap({
 
         const cabMarker = L.marker([cabLat, cabLng], {
           icon: cabIcon,
-          zIndexOffset: isSelected ? 1000 : 500,
+          zIndexOffset: isSelected ? 1500 : (hasFocus ? 200 : 500),
         }).addTo(layerGroup);
+
+        const dirBadge = (corr.direction || "login").toLowerCase() === "login"
+          ? `<span style="background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; padding: 1px 5px; border-radius: 4px; font-weight: 700; font-size: 10px;">⬆️ Pickup to Office</span>`
+          : `<span style="background: #fff7ed; color: #9a3412; border: 1px solid #fed7aa; padding: 1px 5px; border-radius: 4px; font-weight: 700; font-size: 10px;">⬇️ Drop to Home</span>`;
+
+        const statusBadge = isMoving
+          ? `<span style="color: #059669; font-weight: 700;">🟢 Moving (${speed} km/h)</span>`
+          : isHalted
+          ? `<span style="color: #d97706; font-weight: 700;">⚠️ Stationary Halt (${Math.floor((corr.live_telemetry.halt_duration_s || 0) / 60)}m)</span>`
+          : `<span style="color: #475569; font-weight: 700;">🕒 Staged (Scheduled for Departure)</span>`;
 
         cabMarker.bindTooltip(
           `
-          <div style="font-family: system-ui, sans-serif; font-size: 12px; line-height: 1.4;">
-            <div style="font-weight: 800; color: ${corridorColor};">${corr.name} · ${corr.vehicle?.registration_number}</div>
-            <div style="font-size: 11px; color: #475569;">${corr.vehicle?.model}</div>
-            <div style="font-weight: 700; margin-top: 4px;">Chauffeur: ${corr.driver?.name}</div>
-            <div style="font-size: 11px; font-weight: 700; color: ${isHalted ? "var(--warn, #d97706)" : "var(--ok, #16a34a)"};">
-              ${isHalted ? `Stationary Halt (${corr.live_telemetry.halt_duration_s}s)` : `Moving at ${speed} km/h (Heading ${heading}°)`}
+          <div style="font-family: system-ui, sans-serif; font-size: 11.5px; line-height: 1.45; min-width: 210px; max-width: 280px; padding: 2px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+              <strong style="color: ${corridorColor}; font-size: 12px;">${corr.name}</strong>
             </div>
-            <div style="font-size: 10px; color: #64748b; margin-top: 2px;">
-              Occupancy: ${corr.vehicle?.seats_occupied}/${corr.vehicle?.seats_total} Seats
+            <div style="display: flex; gap: 4px; margin-bottom: 6px;">
+              ${dirBadge}
+              <span style="background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; padding: 1px 5px; border-radius: 4px; font-weight: 600; font-size: 10px;">
+                ⏰ ${corr.shift_name || "Shift"} (${corr.shift_window || ""})
+              </span>
+            </div>
+            <div style="border-top: 1px solid #e2e8f0; padding-top: 5px; font-size: 11px;">
+              <div><strong>Car:</strong> ${corr.vehicle?.model || "Fleet Cab"} · <span style="font-family: monospace; font-weight: 700; color: #0f172a;">${corr.vehicle?.registration_number || "Unassigned"}</span></div>
+              <div style="margin-top: 2px;"><strong>Chauffeur:</strong> ${corr.driver?.name || "Pending Allocation"} ${corr.driver?.phone ? `(${corr.driver.phone})` : ""}</div>
+              <div style="margin-top: 4px;"><strong>Status:</strong> ${statusBadge}</div>
+              <div style="margin-top: 4px; color: #64748b; font-size: 10.5px;">
+                👥 Occupancy: <strong>${corr.vehicle?.seats_occupied || 0}/${corr.vehicle?.seats_total || 4} seats</strong> · 📍 <strong>${corr.stops?.length || 0} stops</strong>
+              </div>
             </div>
           </div>
           `,
           { direction: "top", offset: [0, -20] }
         );
 
-        cabMarker.on("click", () => {
+        cabMarker.on("click", (e) => {
+          if (e.originalEvent) {
+            e.originalEvent.stopPropagation();
+            e.originalEvent.preventDefault();
+          }
           onSelectCorridor(corr);
         });
       }
@@ -615,20 +706,22 @@ export default function EtmsStreetRadarMap({
         }}
       />
 
-      {/* Floating On-Map Corporate Client Selector HUD */}
-      {onSelectClient && (
-        <div
-          style={{
-            position: "absolute",
-            top: 10,
-            left: 10,
-            zIndex: 1000,
-            display: "flex",
-            alignItems: "center",
-            pointerEvents: "auto",
-          }}
-        >
-          {/* Single Clean Dropdown Selector */}
+      {/* Floating On-Map Filters HUD (Client, Shift, Direction) */}
+      <div
+        style={{
+          position: "absolute",
+          top: 10,
+          left: 10,
+          zIndex: 1000,
+          display: "flex",
+          alignItems: "center",
+          gap: 8,
+          flexWrap: "wrap",
+          pointerEvents: "auto",
+        }}
+      >
+        {/* Client Dropdown Selector */}
+        {onSelectClient && (
           <div
             style={{
               display: "flex",
@@ -642,7 +735,7 @@ export default function EtmsStreetRadarMap({
               boxShadow: "0 4px 14px rgba(0,0,0,0.35)",
             }}
           >
-            <span style={{ fontSize: 10.5, fontWeight: 800, color: "#38bdf8", textTransform: "uppercase", letterSpacing: "0.04em", display: "flex", alignItems: "center", gap: 3 }}>
+            <span style={{ fontSize: 10.5, fontWeight: 800, color: "#38bdf8", textTransform: "uppercase", letterSpacing: "0.04em" }}>
               Client:
             </span>
             <select
@@ -668,8 +761,129 @@ export default function EtmsStreetRadarMap({
               ))}
             </select>
           </div>
-        </div>
-      )}
+        )}
+
+        {/* Shift Dropdown Selector */}
+        {onSelectShift && (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+              background: "rgba(15, 23, 42, 0.95)",
+              backdropFilter: "blur(10px)",
+              border: "1px solid rgba(148, 163, 184, 0.35)",
+              borderRadius: 6,
+              padding: "4px 10px",
+              boxShadow: "0 4px 14px rgba(0,0,0,0.35)",
+            }}
+          >
+            <span style={{ fontSize: 10.5, fontWeight: 800, color: "#cbd5e1", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+              Shift:
+            </span>
+            <select
+              value={selectedShiftId || "all"}
+              onChange={(e) => onSelectShift(e.target.value)}
+              style={{
+                background: "transparent",
+                border: "none",
+                color: "#ffffff",
+                fontSize: 11.5,
+                fontWeight: 700,
+                outline: "none",
+                cursor: "pointer",
+              }}
+            >
+              <option value="all" style={{ background: "#0b0f19", color: "#ffffff" }}>
+                All Shifts
+              </option>
+              {shiftList.map((s) => (
+                <option key={s.id} value={String(s.id)} style={{ background: "#0b0f19", color: "#ffffff" }}>
+                  {s.name || `Shift #${s.id}`} ({String(s.login_time || '').slice(0, 5)} - {String(s.logout_time || '').slice(0, 5)})
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        {/* 3-Way Direction Segmented Selector (Login / Logout / All) */}
+        {onSelectDirection && (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              background: "rgba(15, 23, 42, 0.95)",
+              backdropFilter: "blur(10px)",
+              border: "1px solid rgba(148, 163, 184, 0.35)",
+              borderRadius: 6,
+              padding: "2px",
+              boxShadow: "0 4px 14px rgba(0,0,0,0.35)",
+              gap: 2,
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => onSelectDirection("login")}
+              style={{
+                background: selectedDirection === "login" ? "#059669" : "transparent",
+                color: selectedDirection === "login" ? "#ffffff" : "#94a3b8",
+                border: "none",
+                borderRadius: 4,
+                padding: "3px 8px",
+                fontSize: 11,
+                fontWeight: 700,
+                cursor: "pointer",
+                transition: "all 0.15s ease",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 4,
+              }}
+              title="Filter to Login / Pickup Commute to Office"
+            >
+              <span>⬆️</span> Pickup
+            </button>
+            <button
+              type="button"
+              onClick={() => onSelectDirection("logout")}
+              style={{
+                background: selectedDirection === "logout" ? "#ea580c" : "transparent",
+                color: selectedDirection === "logout" ? "#ffffff" : "#94a3b8",
+                border: "none",
+                borderRadius: 4,
+                padding: "3px 8px",
+                fontSize: 11,
+                fontWeight: 700,
+                cursor: "pointer",
+                transition: "all 0.15s ease",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 4,
+              }}
+              title="Filter to Logout / Drop Commute to Home"
+            >
+              <span>⬇️</span> Drop
+            </button>
+            <button
+              type="button"
+              onClick={() => onSelectDirection("all")}
+              style={{
+                background: selectedDirection === "all" ? "#334155" : "transparent",
+                color: selectedDirection === "all" ? "#ffffff" : "#94a3b8",
+                border: "none",
+                borderRadius: 4,
+                padding: "3px 8px",
+                fontSize: 11,
+                fontWeight: 700,
+                cursor: "pointer",
+                transition: "all 0.15s ease",
+              }}
+              title="Show Both Directions"
+            >
+              All
+            </button>
+          </div>
+        )}
+      </div>
 
       {/* Top-Right Floating Fit + Fullscreen Controls */}
       <div

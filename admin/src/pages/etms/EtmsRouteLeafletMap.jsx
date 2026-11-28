@@ -146,7 +146,7 @@ export default function EtmsRouteLeafletMap({
     const points = [];
 
     // Always include campus hub
-    if (plan.site?.lat && plan.site?.lng) {
+    if (plan?.site?.lat && plan?.site?.lng) {
       points.push([Number(plan.site.lat), Number(plan.site.lng)]);
     }
 
@@ -302,7 +302,7 @@ export default function EtmsRouteLeafletMap({
     };
   }, [plan]);
 
-  // 1. Initialize Leaflet map once
+  // 1. Initialize Leaflet map once & monitor container resize
   useEffect(() => {
     if (!mapContainerRef.current || mapInstanceRef.current) return;
 
@@ -337,7 +337,28 @@ export default function EtmsRouteLeafletMap({
       userInteractedRef.current = true;
     });
 
+    // Invalidate size after layout settles to guarantee tiles render even in nested grids/split views
+    const timer = setTimeout(() => {
+      if (mapInstanceRef.current) {
+        mapInstanceRef.current.invalidateSize();
+        fitCorridorInCenter();
+      }
+    }, 120);
+
+    // Auto-adapt whenever container dimensions change (e.g. switching between Map, Split, Fullscreen)
+    let ro = null;
+    if (typeof ResizeObserver !== "undefined" && mapContainerRef.current) {
+      ro = new ResizeObserver(() => {
+        if (mapInstanceRef.current) {
+          mapInstanceRef.current.invalidateSize();
+        }
+      });
+      ro.observe(mapContainerRef.current);
+    }
+
     return () => {
+      clearTimeout(timer);
+      if (ro) ro.disconnect();
       map.remove();
       mapInstanceRef.current = null;
       layerGroupRef.current = null;
@@ -354,7 +375,7 @@ export default function EtmsRouteLeafletMap({
     const allBounds = [];
     const activeRouteBounds = [];
 
-    const site = plan.site;
+    const site = plan?.site;
     const routes = plan.routes || [];
     const activeRouteForDir = routes[selectedRouteIdx] || routes[0];
     const direction = activeRouteForDir?.direction || plan.direction || "login";
@@ -770,7 +791,7 @@ export default function EtmsRouteLeafletMap({
             alignItems: "center",
             width: "100%",
             gap: 6,
-            flexWrap: "nowrap",
+            flexWrap: "wrap",
             minWidth: 0,
           }}
         >

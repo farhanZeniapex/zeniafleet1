@@ -576,7 +576,6 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  position: relative;
   cursor: pointer;
 }
 
@@ -631,6 +630,18 @@
   background: var(--warn);
   color: #ffffff;
   animation: pulse-warn 1.5s infinite;
+}
+
+.etms-cab-moving-badge {
+  background: #059669;
+  color: #ffffff;
+}
+
+.etms-cab-staged-badge {
+  background: #475569;
+  color: #f8fafc;
+  font-weight: 700;
+  border: 1px solid #64748b;
 }
 
 @keyframes pulse-warn {

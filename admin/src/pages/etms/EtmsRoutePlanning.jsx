@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import * as XLSX from "xlsx";
 import { api } from "../../api.js";
 import EtmsSmartCalendar from "./EtmsSmartCalendar.jsx";
-import { useAsync } from "../../components/bits.jsx";
+import { useAsync, Modal } from "../../components/bits.jsx";
 import { useCustomer, CustomerBar, statusPill, EscortPill, VehicleBadge, fmtPhone } from "./_shared.jsx";
 import {
   SvgCar,
@@ -161,6 +161,13 @@ export default function EtmsRoutePlanning() {
   };
 
   const [maxSeats, setMaxSeats] = useState("auto");
+  const [showFleetModal, setShowFleetModal] = useState(false);
+  const [fleetMode, setFleetMode] = useState("mix"); // "mix" (allowed sizes) | "inventory" (exact stock count)
+  const [fleetMix, setFleetMix] = useState([12, 8, 4]); // default 12S, 8S, 4S
+  const [customSeaters, setCustomSeaters] = useState([4, 6, 7, 8, 12]); // available seater choices
+  const [newSeaterInput, setNewSeaterInput] = useState("");
+  const [fleetInventory, setFleetInventory] = useState({ 12: 2, 8: 3, 7: 4, 6: 4, 4: 5 }); // available cabs per capacity
+  const [showOverflowDrawer, setShowOverflowDrawer] = useState(false); // Collapsible smart alert for spillover demand
   const dateInputRef = useRef(null);
   const [showSizingCalc, setShowSizingCalc] = useState(false);
   const [calcEmployees, setCalcEmployees] = useState(1000);
@@ -688,6 +695,11 @@ export default function EtmsRoutePlanning() {
     setOptimizing(true);
     setShiftId("all");
     try {
+      const activeMix = maxSeats === "custom_mix"
+        ? (fleetMode === "mix" ? fleetMix : Object.keys(fleetInventory).map(Number).filter((k) => (fleetInventory[k] || 0) > 0))
+        : null;
+      const activeInventory = maxSeats === "custom_mix" && fleetMode === "inventory" ? fleetInventory : null;
+
       const res = await api("/etms/routes/optimize", {
         method: "POST",
         body: {
@@ -696,7 +708,9 @@ export default function EtmsRoutePlanning() {
           shift_id: "all",
           ride_date: date,
           direction: direction || "all",
-          max_seats: maxSeats === "auto" ? "auto" : Number(maxSeats),
+          max_seats: maxSeats === "auto" || maxSeats === "custom_mix" ? "auto" : Number(maxSeats),
+          fleet_mix: activeMix,
+          fleet_inventory: activeInventory,
         },
       });
       if (!res.ok) throw new Error(res.message || "Full-day route optimization failed");
@@ -729,13 +743,20 @@ export default function EtmsRoutePlanning() {
     setSuccessInfo(null);
     setOptimizing(true);
     try {
+      const activeMix = maxSeats === "custom_mix"
+        ? (fleetMode === "mix" ? fleetMix : Object.keys(fleetInventory).map(Number).filter((k) => (fleetInventory[k] || 0) > 0))
+        : null;
+      const activeInventory = maxSeats === "custom_mix" && fleetMode === "inventory" ? fleetInventory : null;
+
       const optBody = {
         customer_id: cust.customerId,
         site_id: siteId,
         shift_id: shiftId,
         ride_date: date,
         direction,
-        max_seats: maxSeats === "auto" ? "auto" : Number(maxSeats),
+        max_seats: maxSeats === "auto" || maxSeats === "custom_mix" ? "auto" : Number(maxSeats),
+        fleet_mix: activeMix,
+        fleet_inventory: activeInventory,
       };
       if (empFilter && empFilter.length > 0) {
         optBody.employee_ids = empFilter;
@@ -1496,12 +1517,12 @@ export default function EtmsRoutePlanning() {
       return { x: Math.round(x), y: Math.round(y) };
     };
 
-    const sitePos = plan.site?.lat ? project(plan.site.lat, plan.site.lng) : { x: WIDTH / 2, y: HEIGHT / 2 };
+    const sitePos = activePlan.site?.lat ? project(activePlan.site.lat, activePlan.site.lng) : { x: WIDTH / 2, y: HEIGHT / 2 };
 
-    const projectedRoutes = plan.routes.map((r, rIdx) => {
+    const projectedRoutes = (activePlan.routes || []).map((r, rIdx) => {
       const stopsWithPos = (r.stops || []).map((s) => ({
         ...s,
-        pos: project(s.lat || plan.site.lat, s.lng || plan.site.lng),
+        pos: project(s.lat || activePlan.site?.lat, s.lng || activePlan.site?.lng),
       }));
 
       let pathD = "";
@@ -1525,7 +1546,7 @@ export default function EtmsRoutePlanning() {
     });
 
     return { WIDTH, HEIGHT, sitePos, projectedRoutes };
-  }, [plan]);
+  }, [activePlan]);
 
   if (showExportStudio) {
     return (
@@ -1928,14 +1949,20 @@ export default function EtmsRoutePlanning() {
 
             <div style={{ width: 1, height: 18, background: "var(--line)" }} />
 
-            {/* Fleet Cap */}
+            {/* Fleet Cap & Custom Fleet Mix Selector */}
             <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
               <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text-3)", textTransform: "uppercase" }}>Fleet:</span>
               <select
                 className="etms-select"
                 value={maxSeats}
                 onChange={(e) => {
-                  setMaxSeats(e.target.value === "auto" ? "auto" : Number(e.target.value));
+                  const val = e.target.value;
+                  if (val === "custom_mix") {
+                    setMaxSeats("custom_mix");
+                    setShowFleetModal(true);
+                  } else {
+                    setMaxSeats(val === "auto" ? "auto" : Number(val));
+                  }
                   setPlan(null);
                 }}
                 style={{
@@ -1944,9 +1971,12 @@ export default function EtmsRoutePlanning() {
                   fontSize: 11.5,
                   fontWeight: 650,
                   borderRadius: 6,
-                  minWidth: 140,
+                  minWidth: 150,
                 }}
               >
+                <option value="custom_mix">
+                  ⚡ Custom Mix ({fleetMode === "inventory" ? "Exact Stock" : `${fleetMix.join("/")}S`})
+                </option>
                 <option value="auto">Auto-Sizing (4S/6S/7S)</option>
                 <option value={4}>4-Seater (Sedan)</option>
                 <option value={6}>6-Seater (SUV)</option>
@@ -1954,6 +1984,32 @@ export default function EtmsRoutePlanning() {
                 <option value={8}>8-Seater (MPV)</option>
                 <option value={12}>12-Seater (Traveller)</option>
               </select>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMaxSeats("custom_mix");
+                  setShowFleetModal(true);
+                }}
+                style={{
+                  height: 30,
+                  padding: "0 10px",
+                  fontSize: 11,
+                  fontWeight: 650,
+                  borderRadius: 6,
+                  border: "1px solid #191922",
+                  background: "#191922",
+                  color: "#ffffff",
+                  cursor: "pointer",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 5,
+                  whiteSpace: "nowrap",
+                }}
+                title="Configure custom fleet sizes (4S, 7S, 8S, 12S) and exact garage stock cab counts"
+              >
+                <span>⚙️ Fleet Mix &amp; Stock</span>
+              </button>
             </div>
           </div>
 
@@ -2097,7 +2153,7 @@ export default function EtmsRoutePlanning() {
         >
           <div className="etms-kpi-card__head">
             <span className="etms-kpi-card__label">{routeKpis.demand.label}</span>
-            <span className="etms-kpi-card__badge" style={{ background: "#f1f5f9", color: "#475569" }}>
+            <span className="etms-kpi-card__badge" style={{ background: "var(--surface-2, #f1f5f9)", color: "var(--text-2, #475569)", border: "1px solid var(--line)" }}>
               {routeKpis.demand.badge}
             </span>
           </div>
@@ -2105,7 +2161,7 @@ export default function EtmsRoutePlanning() {
             <div className="etms-kpi-card__val">
               {routeKpis.demand.count} <span className="etms-kpi-card__unit">pax</span>
             </div>
-            <span style={{ fontSize: "10.5px", color: routeKpis.demand.count > 0 ? "var(--ok, #059669)" : "var(--text-4)", fontWeight: 700 }}>
+            <span style={{ fontSize: "10.5px", color: "var(--text-3)", fontWeight: 600 }}>
               {routeKpis.demand.count > 0 ? "100% geocoded" : "Zero waiting"}
             </span>
           </div>
@@ -2122,7 +2178,7 @@ export default function EtmsRoutePlanning() {
         >
           <div className="etms-kpi-card__head">
             <span className="etms-kpi-card__label">{routeKpis.cabs.label}</span>
-            <span className="etms-kpi-card__badge" style={{ background: "rgba(16, 185, 129, 0.1)", color: "#059669" }}>
+            <span className="etms-kpi-card__badge" style={{ background: "var(--surface-2, #f1f5f9)", color: "var(--text-2, #475569)", border: "1px solid var(--line)" }}>
               {routeKpis.cabs.badge}
             </span>
           </div>
@@ -2150,8 +2206,9 @@ export default function EtmsRoutePlanning() {
             <span
               className="etms-kpi-card__badge"
               style={{
-                background: routeKpis.occupancy.pct >= 75 ? "rgba(16, 185, 129, 0.1)" : "rgba(245, 158, 11, 0.12)",
-                color: routeKpis.occupancy.pct >= 75 ? "#059669" : "#d97706",
+                background: "var(--surface-2, #f1f5f9)",
+                color: "var(--text-2, #475569)",
+                border: "1px solid var(--line)",
               }}
             >
               {routeKpis.occupancy.badge}
@@ -2159,7 +2216,7 @@ export default function EtmsRoutePlanning() {
           </div>
           <div className="etms-kpi-card__body">
             <div className="etms-kpi-card__val">{routeKpis.occupancy.pct}%</div>
-            <span style={{ fontSize: "10.5px", color: routeKpis.occupancy.pct >= 75 ? "var(--ok, #059669)" : "#d97706", fontWeight: 700 }}>
+            <span style={{ fontSize: "10.5px", color: "var(--text-3)", fontWeight: 600 }}>
               {routeKpis.occupancy.pct >= 75 ? "Optimal" : "Standby"}
             </span>
           </div>
@@ -2179,8 +2236,9 @@ export default function EtmsRoutePlanning() {
             <span
               className="etms-kpi-card__badge"
               style={{
-                background: routeKpis.escort.isAlert ? "rgba(239, 68, 68, 0.1)" : "rgba(99, 102, 241, 0.1)",
-                color: routeKpis.escort.isAlert ? "#dc2626" : "#6366f1",
+                background: routeKpis.escort.isAlert ? "rgba(239, 68, 68, 0.1)" : "var(--surface-2, #f1f5f9)",
+                color: routeKpis.escort.isAlert ? "#dc2626" : "var(--text-2, #475569)",
+                border: routeKpis.escort.isAlert ? "1px solid rgba(239, 68, 68, 0.3)" : "1px solid var(--line)",
               }}
             >
               {routeKpis.escort.badge}
@@ -2188,7 +2246,7 @@ export default function EtmsRoutePlanning() {
           </div>
           <div className="etms-kpi-card__body">
             <div className="etms-kpi-card__val">{routeKpis.escort.val}</div>
-            <span style={{ fontSize: "10.5px", color: routeKpis.escort.isAlert ? "#dc2626" : "var(--ok, #059669)", fontWeight: 700 }}>
+            <span style={{ fontSize: "10.5px", color: routeKpis.escort.isAlert ? "#dc2626" : "var(--text-3)", fontWeight: 600 }}>
               {routeKpis.escort.isAlert ? "Action required" : "100% safe"}
             </span>
           </div>
@@ -2205,7 +2263,7 @@ export default function EtmsRoutePlanning() {
         >
           <div className="etms-kpi-card__head">
             <span className="etms-kpi-card__label">{routeKpis.mileage.label}</span>
-            <span className="etms-kpi-card__badge" style={{ background: "#f1f5f9", color: "#475569" }}>
+            <span className="etms-kpi-card__badge" style={{ background: "var(--surface-2, #f1f5f9)", color: "var(--text-2, #475569)", border: "1px solid var(--line)" }}>
               {routeKpis.mileage.badge}
             </span>
           </div>
@@ -2246,12 +2304,6 @@ export default function EtmsRoutePlanning() {
           </div>
 
           <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-            <Link
-              to={`/w/corporate_live/cab-allocation?date=${date}`}
-              style={{ fontSize: 11, fontWeight: 700, color: "#ffffff", textDecoration: "none", padding: "3px 12px", borderRadius: 6, background: "var(--brand, #ea580c)" }}
-            >
-              Cab Allocation Desk ➔
-            </Link>
             <button
               type="button"
               onClick={handleCancelDayTrips}
@@ -3226,34 +3278,146 @@ export default function EtmsRoutePlanning() {
       {/* 4. OPTIMIZED VRP PLAN RESULTS (HIGH-DENSITY CONSOLE) */}
       {activePlan && viewMode !== "roster" && (
         <>
-          {/* OVERFLOW POOL & CROSS-BRANCH ALERTS (Zero-Waste Guardrails) */}
+          {/* OVERFLOW POOL SMART ALERT BOX (Zero Clutter, Clean Table on Expand) */}
           {activePlan.overflow_employees?.length > 0 && (
-            <div style={{ background: "rgba(217, 119, 6, 0.08)", border: "1px solid rgba(217, 119, 6, 0.35)", borderRadius: 6, padding: "6px 12px", marginBottom: 8, display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 11.5 }}>
-                <strong style={{ color: "#b45309" }}>
-                  Overflow Pool ({activePlan.overflow_employees.length}):
-                </strong>
-                <span style={{ color: "var(--text-2)" }}>
-                  {activePlan.overflow_employees.map((o) => `${o.name} (${o.emp_code})`).join(", ")} — Nearby corridors full (separate cab avoided for dead-mileage)
-                </span>
-              </div>
-              <button
-                type="button"
-                className="etms-btn etms-btn--ghost"
-                style={{ fontSize: 10.5, fontWeight: 700, borderColor: "#d97706", color: "#b45309", padding: "2px 8px", height: 24 }}
-                onClick={async () => {
-                  setOptimizing(true);
-                  try {
-                    const res = await api("/etms/routes/optimize", {
-                      method: "POST",
-                      body: { customer_id: cust.customerId, site_id: siteId, shift_id: shiftId, ride_date: date, direction, max_seats: maxSeats, allow_small_cabs: true },
-                    });
-                    setPlan(res);
-                  } catch (e) { setErr(e.message); } finally { setOptimizing(false); }
+            <div style={{ marginBottom: 10 }}>
+              <div
+                style={{
+                  background: "rgba(217, 119, 6, 0.08)",
+                  border: "1px solid rgba(217, 119, 6, 0.3)",
+                  borderRadius: 6,
+                  padding: "6px 12px",
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  flexWrap: "nowrap",
+                  gap: 10,
+                  whiteSpace: "nowrap",
                 }}
               >
-                Force Book Sedan Override
-              </button>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11.5, overflow: "hidden", textOverflow: "ellipsis" }}>
+                  <span style={{ fontSize: 13 }}>⚠️</span>
+                  <strong style={{ color: "#b45309" }}>
+                    Overflow Pool ({activePlan.overflow_employees.length} Outliers)
+                  </strong>
+                  <span style={{ color: "var(--text-3)", fontSize: 11, overflow: "hidden", textOverflow: "ellipsis" }}>
+                    · Clustered corridors at capacity; isolated cabs avoided to prevent dead-mileage
+                  </span>
+                </div>
+
+                <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+                  <button
+                    type="button"
+                    className="btn small"
+                    style={{
+                      height: 24,
+                      fontSize: 10.5,
+                      fontWeight: 650,
+                      background: "var(--surface)",
+                      border: "1px solid var(--line)",
+                      color: "var(--text-1)",
+                      cursor: "pointer",
+                    }}
+                    onClick={() => setShowOverflowDrawer((prev) => !prev)}
+                  >
+                    {showOverflowDrawer ? "Hide Outliers ▲" : `View ${activePlan.overflow_employees.length} Outliers ▾`}
+                  </button>
+
+                  <button
+                    type="button"
+                    className="btn small"
+                    style={{
+                      height: 24,
+                      fontSize: 10.5,
+                      fontWeight: 700,
+                      background: "#191922",
+                      border: "1px solid #191922",
+                      color: "#ffffff",
+                      padding: "0 10px",
+                      cursor: "pointer",
+                    }}
+                    onClick={async () => {
+                      setOptimizing(true);
+                      try {
+                        const res = await api("/etms/routes/optimize", {
+                          method: "POST",
+                          body: {
+                            customer_id: cust.customerId,
+                            site_id: siteId,
+                            shift_id: shiftId,
+                            ride_date: date,
+                            direction,
+                            max_seats: maxSeats,
+                            allow_small_cabs: true,
+                            fleet_mix: fleetMix,
+                            fleet_inventory: fleetInventory,
+                          },
+                        });
+                        setPlan(res);
+                      } catch (e) {
+                        setErr(e.message);
+                      } finally {
+                        setOptimizing(false);
+                      }
+                    }}
+                    title="Auto-dispatch dedicated feeder sedans for remaining unassigned outliers"
+                  >
+                    + Auto-Allocate Cabs for Outliers
+                  </button>
+                </div>
+              </div>
+
+              {/* Collapsible Smart Drawer Table for Outlier Employees */}
+              {showOverflowDrawer && (
+                <div
+                  style={{
+                    marginTop: 6,
+                    background: "var(--surface)",
+                    border: "1px solid var(--line)",
+                    borderRadius: 6,
+                    padding: 8,
+                    maxHeight: 220,
+                    overflowY: "auto",
+                  }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6, paddingBottom: 4, borderBottom: "1px solid var(--line)" }}>
+                    <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text-3)", textTransform: "uppercase" }}>
+                      Spillover Outlier Passenger Manifest ({activePlan.overflow_employees.length} Total)
+                    </span>
+                    <span style={{ fontSize: 10.5, color: "var(--text-3)" }}>
+                      Assign separate cabs or adjust garage mix
+                    </span>
+                  </div>
+                  <table style={{ width: "100%", fontSize: 11, borderCollapse: "collapse" }}>
+                    <thead>
+                      <tr style={{ background: "var(--surface-2)", borderBottom: "1px solid var(--line)", height: 26 }}>
+                        <th style={{ width: 32, textAlign: "center", padding: "2px 4px" }}>#</th>
+                        <th style={{ width: "28%", textAlign: "left", padding: "2px 6px" }}>Passenger</th>
+                        <th style={{ width: "42%", textAlign: "left", padding: "2px 6px" }}>Stop Address</th>
+                        <th style={{ width: "15%", textAlign: "left", padding: "2px 6px" }}>Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {activePlan.overflow_employees.map((emp, i) => (
+                        <tr key={emp.employee_id || i} style={{ borderBottom: "1px solid var(--line)", height: 26 }}>
+                          <td style={{ textAlign: "center", color: "var(--text-3)", fontWeight: 700 }}>{i + 1}</td>
+                          <td style={{ padding: "2px 6px" }}>
+                            <strong>{emp.name}</strong> <span style={{ color: "var(--text-3)", fontSize: 10 }}>({emp.emp_code})</span>
+                          </td>
+                          <td style={{ padding: "2px 6px", color: "var(--text-2)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                            {emp.pickup_point || emp.home_address || "-"}
+                          </td>
+                          <td style={{ padding: "2px 6px" }}>
+                            <span style={{ fontSize: 10, padding: "1px 6px", borderRadius: 3, background: "#fef3c7", color: "#92400e", fontWeight: 700 }}>
+                              Unassigned Outlier
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           )}
 
@@ -3708,6 +3872,250 @@ export default function EtmsRoutePlanning() {
             </div>
           )}
         </>
+      )}
+
+      {/* CUSTOM FLEET MIX & GARAGE INVENTORY MODAL */}
+      {showFleetModal && (
+        <Modal
+          title="⚡ Fleet Sizing & Garage Inventory Configuration"
+          onClose={() => setShowFleetModal(false)}
+        >
+          <div style={{ display: "flex", flexDirection: "column", gap: 14, minWidth: 440 }}>
+            {/* Mode Switcher Tabs */}
+            <div style={{ display: "flex", borderBottom: "1px solid var(--line)", gap: 6, paddingBottom: 6 }}>
+              <button
+                type="button"
+                className="btn small"
+                onClick={() => setFleetMode("mix")}
+                style={{
+                  fontWeight: fleetMode === "mix" ? 700 : 500,
+                  background: fleetMode === "mix" ? "#191922" : "var(--surface-2)",
+                  color: fleetMode === "mix" ? "#ffffff" : "var(--text-1)",
+                  border: "1px solid var(--line)",
+                  fontSize: 11.5,
+                  padding: "4px 12px",
+                  cursor: "pointer",
+                }}
+              >
+                1. Allowed Fleet Mix (Checkboxes)
+              </button>
+              <button
+                type="button"
+                className="btn small"
+                onClick={() => setFleetMode("inventory")}
+                style={{
+                  fontWeight: fleetMode === "inventory" ? 700 : 500,
+                  background: fleetMode === "inventory" ? "#191922" : "var(--surface-2)",
+                  color: fleetMode === "inventory" ? "#ffffff" : "var(--text-1)",
+                  border: "1px solid var(--line)",
+                  fontSize: 11.5,
+                  padding: "4px 12px",
+                  cursor: "pointer",
+                }}
+              >
+                2. Exact Garage Stock (Cabs Count)
+              </button>
+            </div>
+
+            {/* TAB 1: ALLOWED SIZES (FLEET MIX) */}
+            {fleetMode === "mix" ? (
+              <div>
+                <div style={{ fontSize: 11.5, color: "var(--text-3)", marginBottom: 10 }}>
+                  Select allowed vehicle capacities for AI route clustering. Densest corridors will prioritize the largest checked size:
+                </div>
+
+                {/* Quick Presets */}
+                <div style={{ display: "flex", gap: 6, marginBottom: 12, flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className="btn small"
+                    style={{ fontSize: 10.5, fontWeight: 650, background: "var(--surface-2)", cursor: "pointer" }}
+                    onClick={() => setFleetMix([12, 8, 4])}
+                  >
+                    Preset: 4S, 8S &amp; 12S
+                  </button>
+                  <button
+                    type="button"
+                    className="btn small"
+                    style={{ fontSize: 10.5, fontWeight: 650, background: "var(--surface-2)", cursor: "pointer" }}
+                    onClick={() => setFleetMix([6, 4])}
+                  >
+                    Preset: Small Cabs (4S &amp; 6S)
+                  </button>
+                  <button
+                    type="button"
+                    className="btn small"
+                    style={{ fontSize: 10.5, fontWeight: 650, background: "var(--surface-2)", cursor: "pointer" }}
+                    onClick={() => setFleetMix(customSeaters)}
+                  >
+                    Select All
+                  </button>
+                </div>
+
+                {/* Checklist Grid */}
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 14 }}>
+                  {customSeaters.map((s) => {
+                    const isChecked = fleetMix.includes(s);
+                    return (
+                      <label
+                        key={s}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 8,
+                          padding: "8px 12px",
+                          borderRadius: 6,
+                          background: isChecked ? "rgba(25, 25, 34, 0.05)" : "var(--surface-2)",
+                          border: isChecked ? "1.5px solid #191922" : "1px solid var(--line)",
+                          cursor: "pointer",
+                          fontSize: 12,
+                          fontWeight: isChecked ? 700 : 500,
+                        }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          onChange={(e) => {
+                            if (e.target.checked) {
+                              setFleetMix([...fleetMix, s].sort((a, b) => b - a));
+                            } else {
+                              if (fleetMix.length > 1) {
+                                setFleetMix(fleetMix.filter((x) => x !== s));
+                              }
+                            }
+                          }}
+                        />
+                        <span>{s}-Seater ({s >= 12 ? "Traveller" : s >= 8 ? "MPV" : s >= 6 ? "SUV" : "Sedan"})</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : (
+              /* TAB 2: EXACT GARAGE STOCK (INVENTORY COUNT) */
+              <div>
+                <div style={{ fontSize: 11.5, color: "var(--text-3)", marginBottom: 10 }}>
+                  Enter the exact number of active cabs in your garage. AI will strictly plan routes within these vehicle quotas:
+                </div>
+
+                <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 12 }}>
+                  {customSeaters.map((s) => (
+                    <div
+                      key={s}
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        padding: "6px 12px",
+                        background: "var(--surface-2)",
+                        border: "1px solid var(--line)",
+                        borderRadius: 6,
+                      }}
+                    >
+                      <div style={{ fontSize: 12, fontWeight: 650 }}>
+                        {s}-Seater ({s >= 12 ? "Traveller" : s >= 8 ? "MPV" : s >= 6 ? "SUV" : "Sedan"})
+                      </div>
+                      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                        <input
+                          type="number"
+                          min="0"
+                          max="100"
+                          value={fleetInventory[s] ?? 0}
+                          onChange={(e) => {
+                            const val = Math.max(0, parseInt(e.target.value, 10) || 0);
+                            setFleetInventory({ ...fleetInventory, [s]: val });
+                          }}
+                          style={{ width: 60, height: 28, textAlign: "center", fontSize: 12, fontWeight: 700, borderRadius: 4, border: "1px solid var(--line)" }}
+                        />
+                        <span style={{ fontSize: 11, color: "var(--text-3)" }}>Cabs</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div style={{ background: "rgba(2, 132, 199, 0.08)", border: "1px solid rgba(2, 132, 199, 0.25)", padding: "8px 12px", borderRadius: 6, fontSize: 11.5, color: "#0284c7" }}>
+                  <strong>Total Fleet Capacity:</strong> {
+                    Object.keys(fleetInventory).reduce((sum, s) => sum + (Number(s) * (Number(fleetInventory[s]) || 0)), 0)
+                  } Seats across {
+                    Object.values(fleetInventory).reduce((sum, c) => sum + (Number(c) || 0), 0)
+                  } Garage Vehicles.
+                </div>
+              </div>
+            )}
+
+            {/* ADD CUSTOM SEATER CAPACITY */}
+            <div style={{ borderTop: "1px dashed var(--line)", paddingTop: 10 }}>
+              <div style={{ fontSize: 11, fontWeight: 700, color: "var(--text-3)", textTransform: "uppercase", marginBottom: 6 }}>
+                + Add Custom Seater (e.g. 5, 14, 20-Seater):
+              </div>
+              <div style={{ display: "flex", gap: 8 }}>
+                <input
+                  type="number"
+                  min="2"
+                  max="60"
+                  placeholder="e.g. 5 or 14"
+                  value={newSeaterInput}
+                  onChange={(e) => setNewSeaterInput(e.target.value)}
+                  style={{ width: 120, height: 30, fontSize: 12, padding: "0 8px", borderRadius: 5, border: "1px solid var(--line)" }}
+                />
+                <button
+                  type="button"
+                  className="btn small"
+                  style={{ height: 30, fontSize: 11.5, fontWeight: 650, background: "#191922", color: "#ffffff", border: "none", borderRadius: 5, cursor: "pointer" }}
+                  onClick={() => {
+                    const num = parseInt(newSeaterInput, 10);
+                    if (num && num >= 2 && !customSeaters.includes(num)) {
+                      const updated = [...customSeaters, num].sort((a, b) => a - b);
+                      setCustomSeaters(updated);
+                      setFleetMix([...fleetMix, num].sort((a, b) => b - a));
+                      setFleetInventory({ ...fleetInventory, [num]: 2 });
+                      setNewSeaterInput("");
+                    }
+                  }}
+                >
+                  + Add Custom Size
+                </button>
+              </div>
+            </div>
+
+            {/* Footer Apply Button */}
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, borderTop: "1px solid var(--line)", paddingTop: 10, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="btn small"
+                style={{ fontSize: 12, fontWeight: 600, cursor: "pointer" }}
+                onClick={() => setShowFleetModal(false)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn small"
+                style={{ fontSize: 12, fontWeight: 650, background: "var(--surface-2)", border: "1px solid var(--line)", cursor: "pointer" }}
+                onClick={() => {
+                  setShowFleetModal(false);
+                  setMaxSeats("custom_mix");
+                }}
+              >
+                Save Settings
+              </button>
+              <button
+                type="button"
+                className="btn primary small"
+                style={{ fontSize: 12, fontWeight: 700, background: "#191922", color: "#ffffff", border: "none", padding: "0 16px", height: 32, cursor: "pointer" }}
+                onClick={() => {
+                  setShowFleetModal(false);
+                  setMaxSeats("custom_mix");
+                  setTimeout(() => {
+                    handleOptimize();
+                  }, 60);
+                }}
+              >
+                ⚡ Apply &amp; Re-Optimize Routes ➔
+              </button>
+            </div>
+          </div>
+        </Modal>
       )}
 
       {/* DAY DEMAND MATRIX MODAL */}

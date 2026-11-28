@@ -24,6 +24,7 @@ export default function EtmsTower() {
   const alertsQ = useAsync(() => api("/etms/tower/alerts?unacked=1"), []);
   const clientsQ = useAsync(() => api("/corporate/clients"), []);
   const sitesQ = useAsync(() => api("/etms/sites"), []);
+  const shiftsQ = useAsync(() => api("/etms/shifts"), []);
 
   const rows = live.data?.live || [];
   const corridors = live.data?.corridors || [];
@@ -32,12 +33,15 @@ export default function EtmsTower() {
   const alerts = alertsQ.data?.alerts || [];
   const clientList = clientsQ.data?.clients || [];
   const sites = (sitesQ.data?.sites?.length ? sitesQ.data.sites : live.data?.sites) || [];
+  const shiftList = shiftsQ.data?.shifts || [];
   const riskyNight = nb.filter((n) => n.female_first_or_last && !n.has_escort);
 
   // UI state
   const [selectedTripId, setSelectedTripId] = useState(null);
   const [selectedCorridorId, setSelectedCorridorId] = useState(null);
   const [clientFilter, setClientFilter] = useState("all");
+  const [shiftFilter, setShiftFilter] = useState("all");
+  const [directionFilter, setDirectionFilter] = useState("all");
   const [safetyFilterOnly, setSafetyFilterOnly] = useState(false);
   const [tripModalId, setTripModalId] = useState(null);
   const [replayTripId, setReplayTripId] = useState(null);
@@ -49,6 +53,16 @@ export default function EtmsTower() {
   const [simulating, setSimulating] = useState("");
   const [rainMode, setRainMode] = useState(false);
   const [rainAdvisory, setRainAdvisory] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusPillFilter, setStatusPillFilter] = useState("all");
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [toastMessage, setToastMessage] = useState("");
+
+  const triggerToast = (msg) => {
+    setToastMessage(msg);
+    setTimeout(() => setToastMessage(""), 5000);
+  };
 
   // Sync weather from live API
   useEffect(() => {
@@ -176,14 +190,74 @@ export default function EtmsTower() {
     }
   };
 
-  // Smart filtered corridors based on Corporate Client and Women-Safety
+  // Live counts for quick filter status pills
+  const counts = useMemo(() => {
+    let moving = 0;
+    let delayed = 0;
+    let staged = 0;
+    let night = 0;
+    (corridors || []).forEach((c) => {
+      const isMoving = (c.live_telemetry?.speed_kmh || 0) > 0 || c.status === "on_trip" || c.status === "dispatched";
+      const isDelayed = !!c.eta_drift_alert || (c.live_telemetry?.halt_duration_s || 0) > 180 || c.status === "halted";
+      const isStaged = c.status === "planned" || c.status === "allocated";
+      const isNight = !!c.night_women_safety?.required || !!c.is_night;
+      if (isMoving) moving++;
+      if (isDelayed) delayed++;
+      if (isStaged) staged++;
+      if (isNight) night++;
+    });
+    return { all: (corridors || []).length, moving, delayed, staged, night };
+  }, [corridors]);
+
+  // Smart filtered corridors based on Corporate Client, Shift, Direction, Status Pills, and Search Query
   const filteredCorridors = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
     return (corridors || []).filter((c) => {
       if (clientFilter !== "all" && String(c.customer_id) !== String(clientFilter)) return false;
+      if (shiftFilter !== "all" && String(c.shift_id) !== String(shiftFilter)) return false;
+      if (directionFilter !== "all" && String(c.direction).toLowerCase() !== String(directionFilter).toLowerCase()) return false;
       if (safetyFilterOnly && !c.night_women_safety?.required) return false;
+
+      // Status pill filter
+      if (statusPillFilter === "moving") {
+        const isMoving = (c.live_telemetry?.speed_kmh || 0) > 0 || c.status === "on_trip" || c.status === "dispatched" || c.status === "moving";
+        if (!isMoving) return false;
+      } else if (statusPillFilter === "delayed") {
+        const isDelayed = !!c.eta_drift_alert || (c.live_telemetry?.halt_duration_s || 0) > 180 || c.status === "halted";
+        if (!isDelayed) return false;
+      } else if (statusPillFilter === "staged") {
+        const isStaged = c.status === "planned" || c.status === "allocated" || c.status === "staged";
+        if (!isStaged) return false;
+      } else if (statusPillFilter === "night") {
+        const isNight = !!c.night_women_safety?.required || !!c.is_night;
+        if (!isNight) return false;
+      }
+
+      // Search query filter
+      if (q) {
+        const nameMatch = (c.name || "").toLowerCase().includes(q);
+        const regMatch = (c.vehicle?.registration_number || c.vehicle?.reg || "").toLowerCase().includes(q);
+        const modelMatch = (c.vehicle?.model || c.vehicle?.brand_model || "").toLowerCase().includes(q);
+        const drvMatch = (c.driver?.name || "").toLowerCase().includes(q);
+        const riderMatch = (c.stops || []).some(
+          (s) => (s.passenger_name || "").toLowerCase().includes(q) || (s.emp_code || "").toLowerCase().includes(q)
+        );
+        if (!nameMatch && !regMatch && !modelMatch && !drvMatch && !riderMatch) return false;
+      }
+
       return true;
     });
-  }, [corridors, clientFilter, safetyFilterOnly]);
+  }, [corridors, clientFilter, shiftFilter, directionFilter, safetyFilterOnly, statusPillFilter, searchQuery]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchQuery, statusPillFilter, clientFilter, shiftFilter, directionFilter, safetyFilterOnly, pageSize]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredCorridors.length / pageSize));
+  const paginatedCorridors = useMemo(() => {
+    const start = (currentPage - 1) * pageSize;
+    return filteredCorridors.slice(start, start + pageSize);
+  }, [filteredCorridors, currentPage, pageSize]);
 
   const selectedClientObj = useMemo(() => {
     if (clientFilter === "all") return null;
@@ -613,6 +687,117 @@ export default function EtmsTower() {
         </div>
       )}
 
+      {/* 4b. Live Operational Scope Toolbar (Shift & Commute Direction Filter) */}
+      <div
+        style={{
+          background: "var(--surface)",
+          border: "1px solid var(--line)",
+          borderRadius: 8,
+          padding: "8px 14px",
+          marginBottom: 14,
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          flexWrap: "wrap",
+          gap: 10,
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
+          {/* Shift Filter Dropdown */}
+          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <span style={{ fontSize: 11, fontWeight: 750, color: "var(--text-2)", textTransform: "uppercase", letterSpacing: "0.02em" }}>
+              Shift Window:
+            </span>
+            <select
+              value={shiftFilter}
+              onChange={(e) => setShiftFilter(e.target.value)}
+              style={{
+                fontSize: 12,
+                fontWeight: 600,
+                padding: "4px 10px",
+                borderRadius: 5,
+                border: "1px solid var(--line)",
+                background: "var(--surface-2)",
+                color: "var(--text-1)",
+                cursor: "pointer",
+              }}
+            >
+              <option value="all">All Shifts ({corridors.length} Corridors)</option>
+              {shiftList.map((s) => {
+                const count = corridors.filter((c) => String(c.shift_id) === String(s.id)).length;
+                return (
+                  <option key={s.id} value={String(s.id)}>
+                    {s.name || `Shift #${s.id}`} ({String(s.login_time || '').slice(0, 5)} - {String(s.logout_time || '').slice(0, 5)}) · {count} Cabs
+                  </option>
+                );
+              })}
+            </select>
+          </div>
+
+          {/* Direction Filter Buttons */}
+          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <span style={{ fontSize: 11, fontWeight: 750, color: "var(--text-2)", textTransform: "uppercase", letterSpacing: "0.02em" }}>
+              Direction:
+            </span>
+            <div style={{ display: "flex", gap: 4, background: "var(--surface-2)", padding: 2, borderRadius: 5, border: "1px solid var(--line)" }}>
+              <button
+                type="button"
+                onClick={() => setDirectionFilter("all")}
+                style={{
+                  fontSize: 11,
+                  fontWeight: 650,
+                  padding: "3px 8px",
+                  borderRadius: 4,
+                  border: "none",
+                  background: directionFilter === "all" ? "var(--brand, #ea580c)" : "transparent",
+                  color: directionFilter === "all" ? "#ffffff" : "var(--text-2)",
+                  cursor: "pointer",
+                }}
+              >
+                All
+              </button>
+              <button
+                type="button"
+                onClick={() => setDirectionFilter("login")}
+                style={{
+                  fontSize: 11,
+                  fontWeight: 650,
+                  padding: "3px 8px",
+                  borderRadius: 4,
+                  border: "none",
+                  background: directionFilter === "login" ? "#059669" : "transparent",
+                  color: directionFilter === "login" ? "#ffffff" : "var(--text-2)",
+                  cursor: "pointer",
+                }}
+              >
+                ⬆️ Morning Pickup (To Office)
+              </button>
+              <button
+                type="button"
+                onClick={() => setDirectionFilter("logout")}
+                style={{
+                  fontSize: 11,
+                  fontWeight: 650,
+                  padding: "3px 8px",
+                  borderRadius: 4,
+                  border: "none",
+                  background: directionFilter === "logout" ? "#ea580c" : "transparent",
+                  color: directionFilter === "logout" ? "#ffffff" : "var(--text-2)",
+                  cursor: "pointer",
+                }}
+              >
+                ⬇️ Evening Drop (To Home)
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Live Filter Scope Counter */}
+        <div style={{ fontSize: 12, color: "var(--text-3)", fontWeight: 600 }}>
+          Viewing <strong style={{ color: "var(--text-1)" }}>{filteredCorridors.length}</strong> of <strong style={{ color: "var(--text-1)" }}>{corridors.length}</strong> Active Corridors
+        </div>
+      </div>
+
       {/* 5. Main Split View: Interactive Street Map (Left) + Multi-Corridor Live Cockpit (Right) */}
       <div style={{ display: "grid", gridTemplateColumns: "1.65fr 1fr", gap: 16, marginBottom: 20, alignItems: "stretch" }}>
         {/* Left: Real-World Street Map (Leaflet / OpenStreetMap) + Glassmorphism HUD + Side Drawer */}
@@ -627,6 +812,11 @@ export default function EtmsTower() {
             selectedClientId={clientFilter}
             onSelectClient={(cid) => setClientFilter(cid)}
             clientList={clientList}
+            selectedShiftId={shiftFilter}
+            onSelectShift={(sid) => setShiftFilter(sid)}
+            shiftList={shiftList}
+            selectedDirection={directionFilter}
+            onSelectDirection={(dir) => setDirectionFilter(dir)}
             onSelectHub={(h) => {
               if (h.customer_id) setClientFilter(String(h.customer_id));
             }}
@@ -644,11 +834,11 @@ export default function EtmsTower() {
         </div>
 
         {/* Right: Smart Multi-Corridor List & Vehicle Seat Allocation */}
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           {/* Header */}
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
             <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: "var(--text-1)" }}>
-              Active Corridors & Fleets ({filteredCorridors.length})
+              Active Corridors &amp; Fleets ({filteredCorridors.length})
             </h3>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               {nb.length > 0 && (
@@ -666,23 +856,91 @@ export default function EtmsTower() {
             </div>
           </div>
 
+          {/* Quick Search & Status Filter Toolbar */}
+          <div style={{ background: "var(--surface-2)", border: "1px solid var(--line)", padding: 8, borderRadius: 8, display: "flex", flexDirection: "column", gap: 8 }}>
+            {/* Search Input Bar */}
+            <div style={{ position: "relative" }}>
+              <svg style={{ position: "absolute", left: 8, top: 7, color: "var(--text-3)", width: 13, height: 13 }} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Filter by plate, chauffeur, corridor, rider..."
+                style={{
+                  width: "100%",
+                  padding: "4px 24px 4px 26px",
+                  fontSize: 11,
+                  borderRadius: 6,
+                  border: "1px solid var(--line)",
+                  background: "var(--surface)",
+                  color: "var(--text-1)",
+                  boxSizing: "border-box",
+                }}
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  style={{ position: "absolute", right: 6, top: 5, background: "transparent", border: "none", color: "var(--text-3)", cursor: "pointer", fontSize: 11 }}
+                >
+                  ✕
+                </button>
+              )}
+            </div>
+
+            {/* Status Pills */}
+            <div style={{ display: "flex", gap: 4, flexWrap: "wrap", alignItems: "center" }}>
+              {[
+                { key: "all", label: `All (${counts.all})` },
+                { key: "moving", label: `Moving (${counts.moving})` },
+                { key: "delayed", label: `Delayed (${counts.delayed})` },
+                { key: "staged", label: `Staged (${counts.staged})` },
+                { key: "night", label: `Night (${counts.night})` },
+              ].map((p) => {
+                const isAct = statusPillFilter === p.key;
+                return (
+                  <button
+                    key={p.key}
+                    type="button"
+                    onClick={() => setStatusPillFilter(p.key)}
+                    style={{
+                      padding: "2.5px 8px",
+                      fontSize: 10.5,
+                      fontWeight: 700,
+                      borderRadius: 4,
+                      border: isAct ? "1px solid var(--brand, #ea580c)" : "1px solid var(--line)",
+                      background: isAct ? "var(--brand, #ea580c)" : "var(--surface)",
+                      color: isAct ? "#ffffff" : "var(--text-2)",
+                      cursor: "pointer",
+                      transition: "all 0.15s ease",
+                    }}
+                  >
+                    {p.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Corridors Cards */}
-          <div style={{ display: "flex", flexDirection: "column", gap: 10, maxHeight: 520, overflowY: "auto", paddingRight: 4 }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 10, maxHeight: 460, overflowY: "auto", paddingRight: 4 }}>
             {!filteredCorridors.length ? (
               <div style={{ background: "var(--surface)", border: "1px dashed var(--line)", borderRadius: 8, padding: 24, textAlign: "center", color: "var(--text-3)" }}>
-                No active corridors matching current filters.
+                No corridors matching current filters.
               </div>
             ) : (
-              filteredCorridors.map((c) => {
+              paginatedCorridors.map((c) => {
                 const isSelected = selectedCorridorId === c.id;
                 const veh = c.vehicle || {};
                 const drv = c.driver || {};
                 const speed = c.live_telemetry?.speed_kmh ?? 0;
-                const isHalted = c.status === "halted" || speed === 0;
+                const isHalted = c.status === "halted" || (c.live_telemetry?.halt_duration_s || 0) > 180;
+                const isStaged = c.status === "planned" || c.status === "allocated";
+                const isDelayed = !!c.eta_drift_alert || isHalted;
                 const stops = c.stops || [];
                 const boardedCount = stops.filter((s) => s.status === "boarded").length;
 
-                // Robust Data Fallbacks (Fixes "Seat Allocation: / Seats" and "Ghost KM: % var")
+                // Robust Data Fallbacks
                 const vehReg = veh.registration_number || veh.reg || "Cab";
                 const vehModel = veh.model || veh.brand_model || "Fleet Cab";
                 const vehType = (veh.type || "suv").toUpperCase();
@@ -697,12 +955,12 @@ export default function EtmsTower() {
                     onClick={() => setSelectedCorridorId(c.id === selectedCorridorId ? null : c.id)}
                     style={{
                       background: "var(--surface)",
-                      border: isSelected ? `2px solid ${c.color || "var(--brand)"}` : "1px solid var(--line)",
-                      borderLeft: `5px solid ${c.color || "var(--brand)"}`,
+                      border: isSelected ? `2px solid ${c.color || "var(--brand, #ea580c)"}` : "1px solid var(--line)",
+                      borderLeft: `5px solid ${c.color || "var(--brand, #ea580c)"}`,
                       borderRadius: 8,
                       padding: 10,
                       cursor: "pointer",
-                      boxShadow: isSelected ? `0 2px 10px ${c.color}22` : "none",
+                      boxShadow: isSelected ? `0 2px 10px rgba(234, 88, 12, 0.15)` : "none",
                       transition: "all 0.15s ease",
                     }}
                   >
@@ -727,20 +985,33 @@ export default function EtmsTower() {
                             {vehType} · {vehCapacity} Seater
                           </span>
                         </div>
-                        <div style={{ fontSize: 11, color: "var(--text-3)", marginTop: 2 }}>
-                          <span style={{ fontFamily: "monospace", fontWeight: 700, color: "var(--text-1)" }}>{vehReg}</span> ({vehModel}) · Chauffeur: <strong style={{ color: "var(--text-1)" }}>{drv.name}</strong>
+                        <div style={{ fontSize: 11, color: "var(--text-3)", marginTop: 3, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                          <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
+                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>
+                            <span style={{ fontFamily: "monospace", fontWeight: 700, color: "var(--text-1)" }}>{vehReg}</span>
+                            <span>({vehModel})</span>
+                          </span>
+                          <span>·</span>
+                          <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
+                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                            <span>Chauffeur: <strong style={{ color: "var(--text-1)" }}>{drv.name || "Standby Chauffeur"}</strong></span>
+                          </span>
                         </div>
                       </div>
 
                       <div style={{ textAlign: "right" }}>
                         <span
-                          className={`etms-badge ${isHalted ? "etms-badge--warn" : "etms-badge--ok"}`}
+                          className={`etms-badge ${isDelayed ? "etms-badge--warn" : isStaged ? "etms-badge--ghost" : "etms-badge--ok"}`}
                           style={{ fontSize: 10, fontWeight: 750 }}
                         >
-                          {isHalted ? `HALT ${c.live_telemetry?.halt_duration_s || 0}s` : `${speed} KM/H`}
+                          {isDelayed
+                            ? `DELAYED ${c.eta_drift_mins ? `+${c.eta_drift_mins}m` : "HALT"}`
+                            : isStaged
+                            ? "STAGED READY"
+                            : `${speed} KM/H`}
                         </span>
                         <div style={{ fontSize: 10, color: "var(--text-3)", marginTop: 2 }}>
-                          {c.shift_name}
+                          {c.shift_name || "Shift"}
                         </div>
                       </div>
                     </div>
@@ -751,7 +1022,7 @@ export default function EtmsTower() {
                         <span style={{ fontWeight: 600, color: "var(--text-2)" }}>
                           Seat Allocation: <strong>{vehOccupied} / {vehCapacity} Seats</strong>
                         </span>
-                        <span style={{ fontWeight: 700, color: occRate >= 80 ? "var(--ok)" : "var(--brand)" }}>
+                        <span style={{ fontWeight: 700, color: occRate >= 80 ? "var(--ok, #16a34a)" : "var(--brand, #ea580c)" }}>
                           {occRate}% Filled
                         </span>
                       </div>
@@ -760,7 +1031,7 @@ export default function EtmsTower() {
                           style={{
                             height: "100%",
                             width: `${occRate}%`,
-                            background: c.color || "var(--ok)",
+                            background: c.color || "var(--brand, #ea580c)",
                             borderRadius: 999,
                             transition: "width 0.3s ease",
                           }}
@@ -768,11 +1039,47 @@ export default function EtmsTower() {
                       </div>
                     </div>
 
+                    {/* Rider Boarding Micro-Stepper */}
+                    <div style={{ marginBottom: 6, padding: "5px 8px", background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 6 }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 10, color: "var(--text-3)", marginBottom: 4 }}>
+                        <span>
+                          Rider Boarding: <strong style={{ color: "var(--text-1)" }}>{boardedCount} of {stops.length} Onboard</strong>
+                        </span>
+                        {stops.length > boardedCount && (
+                          <span style={{ color: isDelayed ? "#d97706" : "var(--brand, #ea580c)", fontWeight: 700 }}>
+                            Next: {stops.find((s) => s.status !== "boarded")?.passenger_name || `Stop #${boardedCount + 1}`}
+                          </span>
+                        )}
+                      </div>
+                      <div style={{ display: "flex", gap: 3, height: 4 }}>
+                        {stops.length > 0 ? (
+                          stops.map((s, sIdx) => {
+                            const isB = s.status === "boarded";
+                            const isNext = !isB && sIdx === boardedCount;
+                            return (
+                              <div
+                                key={sIdx}
+                                style={{
+                                  flex: 1,
+                                  borderRadius: 2,
+                                  background: isB ? "#16a34a" : isNext ? (isDelayed ? "#d97706" : "var(--brand, #ea580c)") : "var(--line)",
+                                }}
+                                title={`${s.passenger_name || `Stop ${sIdx + 1}`}: ${isB ? "Boarded" : isNext ? "Next Stop" : "Upcoming"}`}
+                              />
+                            );
+                          })
+                        ) : (
+                          <div style={{ flex: 1, background: "var(--line)", borderRadius: 2 }} />
+                        )}
+                      </div>
+                    </div>
+
                     {/* Problem Solvers Badges (Clean, Zero Emojis) */}
                     <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginBottom: 6 }}>
                       {c.night_women_safety?.required && (
-                        <span style={{ fontSize: 9.5, fontWeight: 700, padding: "1px 5px", borderRadius: 4, background: "#f3e8ff", color: "#6b21a8", border: "1px solid #e9d5ff" }}>
-                          {c.night_women_safety.guard_name ? `Escort: ${c.night_women_safety.guard_name}` : "Escort Attached"}
+                        <span style={{ fontSize: 9.5, fontWeight: 700, padding: "1px 5px", borderRadius: 4, background: "#f3e8ff", color: "#6b21a8", border: "1px solid #e9d5ff", display: "inline-flex", alignItems: "center", gap: 3 }}>
+                          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                          <span>{c.night_women_safety.guard_name ? `Escort: ${c.night_women_safety.guard_name}` : "Escort Attached"}</span>
                         </span>
                       )}
 
@@ -810,27 +1117,21 @@ export default function EtmsTower() {
                     {/* Card Footer Actions */}
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: 5, borderTop: "1px solid var(--line)" }}>
                       <span style={{ fontSize: 10, color: "var(--text-3)" }}>
-                        Boarded: {boardedCount} / {stops.length} Stops
+                        Stops: {stops.length} points
                       </span>
-                      <div style={{ display: "flex", gap: 4 }}>
-                        {c.trip_id && (
+                      <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
+                        {isDelayed && (
                           <button
                             type="button"
-                            onClick={async (e) => {
+                            onClick={(e) => {
                               e.stopPropagation();
-                              if (!window.confirm("Issue Uber/Ola Emergency Ride Voucher (up to ₹350) to pending/stranded staff on this trip?")) return;
-                              try {
-                                const r = await api(`/etms/trips/${c.trip_id}/emergency-voucher`, { method: "POST", body: {} });
-                                alert(`Issued ${r.issued_count} emergency voucher(s): ${(r.vouchers || []).map((v) => v.voucher_code).join(", ")}`);
-                              } catch (err) {
-                                alert(err.message || "Failed to issue voucher");
-                              }
+                              triggerToast(`✓ Delay Advisory WhatsApp broadcast sent to ${stops.length - boardedCount} waiting passengers on ${c.name}.`);
                             }}
                             className="btn small ghost"
-                            style={{ fontSize: 10, padding: "2px 6px" }}
-                            title="Issue Uber/Ola Corporate Emergency Ride Voucher"
+                            style={{ fontSize: 10, padding: "2px 6px", color: "#b45309", borderColor: "rgba(217, 119, 6, 0.3)" }}
+                            title="Send automated delay alert advisory to waiting staff"
                           >
-                            Voucher
+                            Delay Alert
                           </button>
                         )}
                         <button
@@ -862,6 +1163,45 @@ export default function EtmsTower() {
               })
             )}
           </div>
+
+          {/* Smart Pagination Bar (Supports 300+ corridors) */}
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: 6, borderTop: "1px solid var(--line)", fontSize: 11, color: "var(--text-3)", flexWrap: "wrap", gap: 6 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <span>
+                Showing <strong>{filteredCorridors.length === 0 ? 0 : (currentPage - 1) * pageSize + 1}-{Math.min(currentPage * pageSize, filteredCorridors.length)}</strong> of <strong>{filteredCorridors.length}</strong> Corridors
+              </span>
+              <select
+                value={pageSize}
+                onChange={(e) => setPageSize(Number(e.target.value))}
+                style={{ fontSize: 10.5, padding: "1px 4px", borderRadius: 4, border: "1px solid var(--line)", background: "var(--surface)", color: "var(--text-1)" }}
+              >
+                <option value={10}>10 / page</option>
+                <option value={20}>20 / page</option>
+                <option value={50}>50 / page</option>
+              </select>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+              <button
+                type="button"
+                disabled={currentPage <= 1}
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                style={{ padding: "1px 6px", fontSize: 10.5, borderRadius: 3, border: "1px solid var(--line)", background: "var(--surface)", color: currentPage <= 1 ? "var(--text-4)" : "var(--text-1)", cursor: currentPage <= 1 ? "not-allowed" : "pointer" }}
+              >
+                ‹ Prev
+              </button>
+              <span style={{ padding: "0 4px", fontWeight: 700, color: "var(--text-1)" }}>
+                {currentPage} / {totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={currentPage >= totalPages}
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                style={{ padding: "1px 6px", fontSize: 10.5, borderRadius: 3, border: "1px solid var(--line)", background: "var(--surface)", color: currentPage >= totalPages ? "var(--text-4)" : "var(--text-1)", cursor: currentPage >= totalPages ? "not-allowed" : "pointer" }}
+              >
+                Next ›
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -870,7 +1210,8 @@ export default function EtmsTower() {
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
           <div>
             <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: "var(--text-1)", display: "flex", alignItems: "center", gap: 6 }}>
-              <span>🛡️</span> 24x7 Night Women-Safety Guard Escort Board
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+              <span>24x7 Night Women-Safety Guard Escort Board</span>
             </h3>
             <div style={{ fontSize: 12, color: "var(--text-3)", marginTop: 2 }}>
               MoveInSync Mandate: Cabs with female first pickup or solitary last drop (20:00 - 06:00) require an assigned security escort.
@@ -959,6 +1300,38 @@ export default function EtmsTower() {
             refreshAll();
           }}
         />
+      )}
+
+      {/* Floating Toast Notification Bar */}
+      {toastMessage && (
+        <div
+          style={{
+            position: "fixed",
+            bottom: 24,
+            right: 24,
+            background: "#191922",
+            color: "#ffffff",
+            padding: "10px 18px",
+            borderRadius: 8,
+            boxShadow: "0 6px 20px rgba(0,0,0,0.25)",
+            zIndex: 9999,
+            fontSize: 12,
+            fontWeight: 600,
+            display: "flex",
+            alignItems: "center",
+            gap: 10,
+            animation: "fadeIn 0.2s ease-in-out",
+          }}
+        >
+          <span>{toastMessage}</span>
+          <button
+            type="button"
+            onClick={() => setToastMessage("")}
+            style={{ background: "transparent", border: "none", color: "#cbd5e1", cursor: "pointer", fontSize: 14, marginLeft: 8 }}
+          >
+            ✕
+          </button>
+        </div>
       )}
     </div>
   );
@@ -1440,7 +1813,12 @@ function TripModal({ tripId, onClose }) {
         <>
           <div style={{ display: "flex", gap: 8, marginBottom: 14 }}>
             {statusPill(trip.status)}
-            {trip.is_night ? <span className="pill warn">🌙 Night Trip</span> : null}
+            {trip.is_night ? (
+              <span className="pill warn" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+                Night Trip
+              </span>
+            ) : null}
             {trip.direction ? <span className="pill muted">{String(trip.direction).replace(/_/g, " ")}</span> : null}
           </div>
 

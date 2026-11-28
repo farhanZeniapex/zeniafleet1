@@ -132,6 +132,18 @@ function parseTimeToMinutes(t) {
 /**
  * OPTIMIZE: Generates intelligent route proposals without saving to DB.
  */
+function getVehicleClassInfo(seats) {
+  const s = Number(seats) || 4;
+  if (s >= 20) return { vehicleType: "bus", vehicleClass: `${s}-Seater Mini Bus / Traveller`, seatsCapacity: s };
+  if (s >= 14) return { vehicleType: "tempo", vehicleClass: `${s}-Seater Cruiser (Force Trax)`, seatsCapacity: s };
+  if (s >= 12) return { vehicleType: "tempo", vehicleClass: "12-Seater Tempo Traveller (Force Urbania)", seatsCapacity: 12 };
+  if (s >= 8) return { vehicleType: "mpv", vehicleClass: "8-Seater MPV (Innova / Scorpio / Tavera)", seatsCapacity: 8 };
+  if (s >= 7) return { vehicleType: "mpv", vehicleClass: "7-Seater MUV (Innova Crysta / Ertiga 7S)", seatsCapacity: 7 };
+  if (s >= 6) return { vehicleType: "suv", vehicleClass: "6-Seater SUV (Ertiga / Innova)", seatsCapacity: 6 };
+  if (s >= 5) return { vehicleType: "hatchback", vehicleClass: "5-Seater Hatchback (WagonR / Tiago)", seatsCapacity: 5 };
+  return { vehicleType: "sedan", vehicleClass: "4-Seater Sedan (Dzire / Etios)", seatsCapacity: 4 };
+}
+
 async function optimizeRoutes({
   tenantId,
   customerId,
@@ -146,6 +158,8 @@ async function optimizeRoutes({
   usedDriverIds = new Set(),
   employeeIds,
   rosterIds,
+  fleetMix = null,
+  fleetInventory = null,
 }) {
   const tid = Number(tenantId);
   const cid = Number(customerId);
@@ -243,20 +257,87 @@ async function optimizeRoutes({
     };
   });
 
-  // 4. Regional & Spatial Corridor Clustering
+  // 4. Regional & Spatial Corridor Clustering with Multi-Tier Fleet Sizing
   const isAuto = maxSeatsPerCab === "auto" || !Number(maxSeatsPerCab) || Number(maxSeatsPerCab) === 0;
 
-  // Function to partition a group of nodes into cab clusters
-  function clusterNodeGroup(groupNodes, maxSeats) {
+  // Working copy of garage inventory counts
+  const invCounts = {};
+  let hasInventoryConstraint = false;
+  if (fleetInventory && typeof fleetInventory === "object") {
+    Object.keys(fleetInventory).forEach((k) => {
+      const cnt = Number(fleetInventory[k]);
+      if (cnt > 0) {
+        invCounts[Number(k)] = cnt;
+        hasInventoryConstraint = true;
+      }
+    });
+  }
+
+  // Allowed capacities sorted descending: e.g. [12, 8, 4]
+  let allowedCapacities = [];
+  if (hasInventoryConstraint) {
+    allowedCapacities = Object.keys(invCounts).map(Number).sort((a, b) => b - a);
+  } else if (Array.isArray(fleetMix) && fleetMix.length > 0) {
+    allowedCapacities = [...new Set(fleetMix.map(Number))].filter((n) => n > 0).sort((a, b) => b - a);
+  } else if (isAuto) {
+    allowedCapacities = [12, 8, 7, 6, 4];
+  } else {
+    allowedCapacities = [Number(maxSeatsPerCab) || 6];
+  }
+
+  const MAX_DETOUR_KM = 4.2; // Maximum urban detour between successive stops
+  const FALLBACK_DETOUR_KM = 8.5; // Wider detour only when clustering isolated employees
+
+  // Function to partition a group of nodes into cab clusters respecting multi-tier fleet mix & inventory
+  function clusterNodeGroup(groupNodes) {
     const remaining = [...groupNodes].sort((a, b) => b.distFromSite - a.distFromSite);
     const subClusters = [];
-    const limit = maxSeats;
 
     while (remaining.length > 0) {
       const seed = remaining.shift();
       const cluster = [seed];
 
-      while (cluster.length < limit && remaining.length > 0) {
+      // Step A: Calculate local density around seed within realistic corridor detour
+      const corridorDensity = 1 + remaining.filter((cand) => {
+        return roadDistanceKm(seed.lat, seed.lng, cand.lat, cand.lng) <= MAX_DETOUR_KM;
+      }).length;
+
+      // Step B: Choose the best vehicle capacity from allowedCapacities based on corridor density & inventory
+      let targetCap = allowedCapacities[allowedCapacities.length - 1]; // default smallest
+
+      if (hasInventoryConstraint) {
+        // Pick largest available capacity in garage that matches density
+        let picked = null;
+        for (const cap of allowedCapacities) {
+          if ((invCounts[cap] || 0) > 0) {
+            if (corridorDensity >= Math.min(cap, 7) || !picked) {
+              picked = cap;
+              if (corridorDensity >= Math.round(cap * 0.75)) break;
+            }
+          }
+        }
+        if (picked) {
+          targetCap = picked;
+          invCounts[picked]--;
+        } else {
+          // Garage inventory exhausted: overflow / market sourcing required
+          targetCap = allowedCapacities[0] || 4;
+        }
+      } else {
+        // Unconstrained fleet mix: match density to largest fitting allowed capacity
+        for (const cap of allowedCapacities) {
+          if (corridorDensity >= Math.round(cap * 0.7) || (cap <= 8 && corridorDensity >= 5)) {
+            targetCap = cap;
+            break;
+          }
+        }
+        if (!targetCap) targetCap = allowedCapacities[allowedCapacities.length - 1];
+      }
+
+      cluster.targetCapacity = targetCap;
+
+      // Step C: Greedily pick up to targetCap nodes within detour
+      while (cluster.length < targetCap && remaining.length > 0) {
         const current = cluster[cluster.length - 1];
         let bestIdx = -1;
         let minDistance = Infinity;
@@ -264,7 +345,8 @@ async function optimizeRoutes({
         for (let i = 0; i < remaining.length; i++) {
           const candidate = remaining[i];
           const dist = roadDistanceKm(current.lat, current.lng, candidate.lat, candidate.lng);
-          if (dist < minDistance && dist <= 20.0) { // maximum corridor radius 20 km
+          const limitDist = cluster.length < 3 ? MAX_DETOUR_KM : FALLBACK_DETOUR_KM;
+          if (dist < minDistance && dist <= limitDist) {
             minDistance = dist;
             bestIdx = i;
           }
@@ -287,32 +369,16 @@ async function optimizeRoutes({
   const gandhinagarNodes = nodes.filter((n) => !isAhd(n));
 
   const clusters = [];
-  if (isAuto) {
-    // In Smart Auto-Sizing, split by city zone into optimal 6 or 7-seater corridors (respecting max 7-seater fleet ceiling)
-    const maxAutoSeats = 7;
-    if (ahmedabadNodes.length > 0 && gandhinagarNodes.length > 0) {
-      const ahdLimit = ahmedabadNodes.length <= 6 ? 6 : maxAutoSeats;
-      const gnLimit = gandhinagarNodes.length <= 6 ? 6 : maxAutoSeats;
-      clusters.push(...clusterNodeGroup(ahmedabadNodes, ahdLimit));
-      clusters.push(...clusterNodeGroup(gandhinagarNodes, gnLimit));
-    } else {
-      const autoLimit = nodes.length <= 6 ? 6 : maxAutoSeats;
-      clusters.push(...clusterNodeGroup(nodes, autoLimit));
-    }
+  if (ahmedabadNodes.length > 0 && gandhinagarNodes.length > 0) {
+    clusters.push(...clusterNodeGroup(ahmedabadNodes));
+    clusters.push(...clusterNodeGroup(gandhinagarNodes));
   } else {
-    // Fixed seat size (e.g. 4-seater Sedan, 6-seater SUV, 7-seater MUV, 8-seater MPV, or 12-seater Tempo)
-    const fixedSeats = Number(maxSeatsPerCab) || 6;
-    if (ahmedabadNodes.length > 0 && gandhinagarNodes.length > 0) {
-      clusters.push(...clusterNodeGroup(ahmedabadNodes, fixedSeats));
-      clusters.push(...clusterNodeGroup(gandhinagarNodes, fixedSeats));
-    } else {
-      clusters.push(...clusterNodeGroup(nodes, fixedSeats));
-    }
+    clusters.push(...clusterNodeGroup(nodes));
   }
 
   // 4b. Minimum Occupancy & Smart Spillover Merge (prevents booking a full cab for 1-2 leftover staff)
   const overflowEmployees = [];
-  const effectiveLimit = isAuto ? 7 : (Number(maxSeatsPerCab) || 6);
+  const maxPossibleCapacity = allowedCapacities[0] || 12;
   const enforceMinPax = !allowSmallCabs && nodes.length >= 6 && clusters.length > 1;
   if (enforceMinPax) {
     const keptClusters = [];
@@ -328,10 +394,11 @@ async function optimizeRoutes({
           let bestCl = null;
           let bestDist = Infinity;
           for (const kcl of keptClusters) {
-            if (kcl.length >= effectiveLimit) continue;
+            const clusterCap = kcl.targetCapacity || maxPossibleCapacity;
+            if (kcl.length >= clusterCap) continue;
             for (const existingStop of kcl) {
               const d = roadDistanceKm(empNode.lat, empNode.lng, existingStop.lat, existingStop.lng);
-              if (d <= 2.5 && d < bestDist) {
+              if (d <= 3.8 && d < bestDist) {
                 bestDist = d;
                 bestCl = kcl;
               }
@@ -340,6 +407,9 @@ async function optimizeRoutes({
           if (bestCl) {
             empNode.spillover_nodal_km = Math.round(bestDist * 10) / 10;
             bestCl.push(empNode);
+            if (bestCl.length > (bestCl.targetCapacity || 4)) {
+              bestCl.targetCapacity = bestCl.length;
+            }
             merged = true;
           }
           if (!merged) {
@@ -659,50 +729,13 @@ async function optimizeRoutes({
     const lastDrop = [...stops].reverse().find((s) => s.kind === "drop");
     const femaleAtRisk = isActualNight && ((direction === "login" && firstPickup?.is_female) || (direction === "logout" && lastDrop?.is_female));
 
-    // Vehicle class & capacity selection
+    // Multi-tier vehicle class & capacity selection
     const assignedCount = orderedEmployees.length;
-    let vehicleType = "suv";
-    let vehicleClass = "6-Seater SUV (Ertiga / Innova Crysta)";
-    let seatsCapacity = 6;
-
-    const requestedSeats = Number(maxSeatsPerCab);
-
-    if (requestedSeats === 8) {
-      vehicleType = "mpv";
-      vehicleClass = "8-Seater MPV (Innova / Scorpio / Tavera)";
-      seatsCapacity = 8;
-    } else if (requestedSeats === 7) {
-      vehicleType = "mpv";
-      vehicleClass = "7-Seater MUV (Innova Crysta / Ertiga 7S)";
-      seatsCapacity = 7;
-    } else if (requestedSeats === 6) {
-      vehicleType = "suv";
-      vehicleClass = "6-Seater SUV (Ertiga / Innova Crysta)";
-      seatsCapacity = 6;
-    } else if (requestedSeats === 4) {
-      vehicleType = "sedan";
-      vehicleClass = "4-Seater Sedan (Dzire / Etios)";
-      seatsCapacity = 4;
-    } else if (requestedSeats === 12) {
-      vehicleType = "tempo";
-      vehicleClass = "12-Seater Tempo Traveller (Force Urbania)";
-      seatsCapacity = 12;
-    } else {
-      // Smart Auto-Sizing: 6, 7, or 8 seaters based on cluster count (enterprise fleet - no sedans)
-      if (assignedCount > 7) {
-        vehicleType = "mpv";
-        vehicleClass = "8-Seater MPV (Innova / Scorpio / Tavera)";
-        seatsCapacity = 8;
-      } else if (assignedCount === 7) {
-        vehicleType = "mpv";
-        vehicleClass = "7-Seater MUV (Innova Crysta / Ertiga 7S)";
-        seatsCapacity = 7;
-      } else {
-        vehicleType = "suv";
-        vehicleClass = "6-Seater SUV (Ertiga / Innova Crysta)";
-        seatsCapacity = 6;
-      }
-    }
+    const targetCap = cluster.targetCapacity || (isAuto ? (assignedCount > 7 ? 8 : (assignedCount > 4 ? 6 : 4)) : (Number(maxSeatsPerCab) || 4));
+    const vehInfo = getVehicleClassInfo(targetCap);
+    const vehicleType = vehInfo.vehicleType;
+    const vehicleClass = vehInfo.vehicleClass;
+    const seatsCapacity = vehInfo.seatsCapacity;
 
     // Vehicle suggestion: first check if previously allocated trip on this corridor had a cab
     let matchedVeh = null;
@@ -791,6 +824,12 @@ async function optimizeRoutes({
     }
   }
 
+  const fleetSourcing = {};
+  routes.forEach((r) => {
+    const k = `${r.seats_capacity || 4}S`;
+    fleetSourcing[k] = (fleetSourcing[k] || 0) + 1;
+  });
+
   return {
     ok: true,
     summary: {
@@ -801,6 +840,10 @@ async function optimizeRoutes({
       total_distance_km: Math.round(totalKmAllRoutes * 10) / 10,
       total_duration_mins: totalMinsAllRoutes,
       co2_saved_kg: Math.round((nodes.length - overflowEmployees.length) * 2.4 * 10) / 10,
+      fleet_sourcing: {
+        breakdown: fleetSourcing,
+        has_inventory_constraint: hasInventoryConstraint,
+      },
     },
     shift: {
       id: shift.id,
