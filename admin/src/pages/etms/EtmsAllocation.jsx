@@ -1709,6 +1709,30 @@ export default function EtmsAllocation() {
                       <td style={{ textAlign: "right", padding: "0 10px", whiteSpace: "nowrap" }}>
                         {needsCab && (
                           <div style={{ display: "inline-flex", gap: 4, alignItems: "center", justifyContent: "flex-end" }}>
+                            {noFleetCabFits && (
+                              <button
+                                type="button"
+                                className="btn small"
+                                style={{
+                                  height: 24,
+                                  padding: "0 8px",
+                                  fontSize: 10,
+                                  fontWeight: 700,
+                                  background: "rgba(234, 88, 12, 0.12)",
+                                  color: "#ea580c",
+                                  border: "1px solid rgba(234, 88, 12, 0.35)",
+                                  borderRadius: 4,
+                                  cursor: "pointer",
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: 3,
+                                }}
+                                onClick={() => setSplitFor(t)}
+                                title={`Trip has ${pax} passengers exceeding registered max fleet capacity (${maxFleetSeats}S). Click to auto-split into 2 cabs.`}
+                              >
+                                <span>✂️ Split ({pax}P)</span>
+                              </button>
+                            )}
                             <button
                               type="button"
                               className="btn small"
@@ -2159,46 +2183,60 @@ function AssignModal({ trip, allTrips, onClose, onSplit, onDone }) {
       )}
 
       {noFleetCabAvailable && (
-        <div style={{ background: "#fef2f2", border: "1px solid #f87171", color: "#991b1b", padding: "10px 14px", borderRadius: 6, marginBottom: 12, fontSize: 11.5 }}>
+        <div style={{ background: "#fff7ed", border: "1px solid #fed7aa", color: "#9a3412", padding: "12px 14px", borderRadius: 8, marginBottom: 12, fontSize: 11.5 }}>
           <div style={{ fontWeight: 800, display: "flex", alignItems: "center", gap: 6, marginBottom: 4 }}>
             <span style={{ fontSize: 13 }}>⚠️</span>
-            <span>Fleet Capacity Deficit: No Registered Cab Has {paxCount} Seats (Max in Fleet: {maxFleetSeats} Seats)</span>
+            <span style={{ fontSize: 12 }}>Fleet Capacity Deficit: Trip Needs {paxCount} Seats (Max in Yard: {maxFleetSeats} Seats)</span>
           </div>
-          <div>
-            Trip #{trip.id} requires seating for <strong>{paxCount} passengers</strong>, but your registered fleet currently has no vehicle large enough.
+          <div style={{ color: "var(--text-1)", lineHeight: 1.4 }}>
+            Trip #{trip.id} has <strong>{paxCount} passengers</strong>, but your company fleet only has vehicles up to <strong>{maxFleetSeats} seats</strong>.
           </div>
-          <div style={{ marginTop: 6, padding: "6px 8px", background: "#fff", borderRadius: 4, border: "1px dashed #fca5a5", fontSize: 11, color: "#7f1d1d" }}>
-            <strong>Recommended Sourcing Actions:</strong>
-            <div style={{ marginTop: 2 }}>
-              1. Switch <strong>Fleet Source</strong> below to <em>"Contracted Vendor Fleet"</em> to dispatch an 8–12 Seater Tempo / SUV from an external vendor, OR
-            </div>
-            <div style={{ marginTop: 2 }}>
-              2. Split this corridor across available standby cabs without leaving this page:
-            </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginTop: 10, paddingTop: 8, borderTop: "1px dashed #fed7aa" }}>
             {onSplit && (
               <button
                 type="button"
                 className="btn small"
                 style={{
-                  background: "#ea580c",
+                  background: "var(--brand, #ea580c)",
                   color: "#fff",
                   fontWeight: 700,
-                  fontSize: 10.5,
-                  padding: "4px 10px",
+                  fontSize: 11,
+                  padding: "5px 12px",
                   border: "none",
-                  borderRadius: 4,
+                  borderRadius: 5,
                   cursor: "pointer",
-                  marginTop: 6,
                   display: "inline-flex",
                   alignItems: "center",
                   gap: 4,
+                  boxShadow: "0 1px 3px rgba(234, 88, 12, 0.25)",
                 }}
                 onClick={onSplit}
+                title={`Split this trip into 2 balanced cabs (${Math.ceil(paxCount / 2)}S + ${Math.floor(paxCount / 2)}S)`}
               >
-                <span>✂️</span>
-                <span>Auto-Split Corridor into 2 Cabs</span>
+                <span>⚡ 1-Click Auto-Split ({Math.ceil(paxCount / 2)}S + {Math.floor(paxCount / 2)}S Cabs)</span>
               </button>
             )}
+            <button
+              type="button"
+              className="btn small"
+              style={{
+                background: "var(--surface)",
+                color: "var(--text-1)",
+                fontWeight: 650,
+                fontSize: 11,
+                padding: "5px 12px",
+                border: "1px solid var(--line)",
+                borderRadius: 5,
+                cursor: "pointer",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 4,
+              }}
+              onClick={() => setF({ ...f, cab_source: "vendor" })}
+              title="Switch to Contracted Vendor Fleet to source an 8–12 Seater Tempo / SUV"
+            >
+              <span>🏢 Switch to Vendor Fleet</span>
+            </button>
           </div>
         </div>
       )}

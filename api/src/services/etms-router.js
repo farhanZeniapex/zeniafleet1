@@ -288,14 +288,15 @@ async function optimizeRoutes({
 
   const clusters = [];
   if (isAuto) {
-    // In Smart Auto-Sizing, split by city zone into optimal 6, 7, or 8-seater corridors
+    // In Smart Auto-Sizing, split by city zone into optimal 6 or 7-seater corridors (respecting max 7-seater fleet ceiling)
+    const maxAutoSeats = 7;
     if (ahmedabadNodes.length > 0 && gandhinagarNodes.length > 0) {
-      const ahdLimit = ahmedabadNodes.length <= 6 ? 6 : ahmedabadNodes.length <= 7 ? 7 : 8;
-      const gnLimit = gandhinagarNodes.length <= 6 ? 6 : gandhinagarNodes.length <= 7 ? 7 : 8;
+      const ahdLimit = ahmedabadNodes.length <= 6 ? 6 : maxAutoSeats;
+      const gnLimit = gandhinagarNodes.length <= 6 ? 6 : maxAutoSeats;
       clusters.push(...clusterNodeGroup(ahmedabadNodes, ahdLimit));
       clusters.push(...clusterNodeGroup(gandhinagarNodes, gnLimit));
     } else {
-      const autoLimit = nodes.length <= 6 ? 6 : nodes.length <= 7 ? 7 : 8;
+      const autoLimit = nodes.length <= 6 ? 6 : maxAutoSeats;
       clusters.push(...clusterNodeGroup(nodes, autoLimit));
     }
   } else {
