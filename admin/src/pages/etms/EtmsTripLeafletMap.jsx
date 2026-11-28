@@ -45,6 +45,7 @@ export default function EtmsTripLeafletMap({
   site = null,
   height = 260,
   onStopClick = () => {},
+  compactHud = false,
 }) {
   const [snappedPath, setSnappedPath] = useState(null);
   const mapContainerRef = useRef(null);
@@ -519,76 +520,78 @@ export default function EtmsTripLeafletMap({
         marginTop: 14,
       }}
     >
-      {/* 1. FLOATING LIVE RADAR HUD (Breadcrumbs & Live Car) */}
-      <div
-        style={{
-          position: "absolute",
-          top: 8,
-          left: 8,
-          right: 8,
-          zIndex: 500, // Kept below modal
-          background: "rgba(15, 23, 42, 0.92)",
-          backdropFilter: "blur(10px)",
-          WebkitBackdropFilter: "blur(10px)",
-          color: "#ffffff",
-          borderRadius: 6,
-          padding: "6px 10px",
-          boxShadow: "0 4px 14px rgba(0,0,0,0.25)",
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          flexWrap: "wrap",
-          gap: 6,
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-          <span
-            style={{
-              background: detail?.status === "on_trip" ? "#16a34a" : "#ea580c",
-              color: "#ffffff",
-              fontWeight: 800,
-              fontSize: 9.5,
-              padding: "1px 6px",
-              borderRadius: 4,
-              textTransform: "uppercase",
-            }}
-          >
-            {detail?.status === "on_trip" ? "LIVE" : detail?.status?.toUpperCase()}
-          </span>
-          <span style={{ fontSize: 11, fontWeight: 700 }}>
-            {vehReg} · {drvName}
-          </span>
-        </div>
+      {/* 1. FLOATING LIVE RADAR HUD (Breadcrumbs & Live Car) - Hidden in compact split view */}
+      {!compactHud && height >= 260 && (
+        <div
+          style={{
+            position: "absolute",
+            top: 8,
+            left: 8,
+            right: 8,
+            zIndex: 500, // Kept below modal
+            background: "rgba(15, 23, 42, 0.92)",
+            backdropFilter: "blur(10px)",
+            WebkitBackdropFilter: "blur(10px)",
+            color: "#ffffff",
+            borderRadius: 6,
+            padding: "6px 10px",
+            boxShadow: "0 4px 14px rgba(0,0,0,0.25)",
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: 6,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <span
+              style={{
+                background: detail?.status === "on_trip" ? "#16a34a" : "#ea580c",
+                color: "#ffffff",
+                fontWeight: 800,
+                fontSize: 9.5,
+                padding: "1px 6px",
+                borderRadius: 4,
+                textTransform: "uppercase",
+              }}
+            >
+              {detail?.status === "on_trip" ? "LIVE" : detail?.status?.toUpperCase()}
+            </span>
+            <span style={{ fontSize: 11, fontWeight: 700 }}>
+              {vehReg} · {drvName}
+            </span>
+          </div>
 
-        {/* Breadcrumb Trail */}
-        <div style={{ display: "flex", alignItems: "center", gap: 3, fontSize: 10, overflowX: "auto" }}>
-          {stops.map((s, idx) => {
-            const isMidRoute = (s.boarding_status === "dropped" || s.boarding_status === "boarded") && Boolean(s.is_mid_route || (s.no_show_reason && String(s.no_show_reason).toLowerCase().includes("mid-route")));
-            const isBoarded = (s.boarding_status === "boarded" || s.boarding_status === "dropped") && !isMidRoute;
-            const isNoShow = s.boarding_status === "no_show";
-            return (
-              <React.Fragment key={idx}>
-                <span
-                  style={{
-                    background: isMidRoute ? "#ea580c" : isBoarded ? "#16a34a" : isNoShow ? "#dc2626" : "rgba(255,255,255,0.15)",
-                    color: "#ffffff",
-                    padding: "1px 5px",
-                    borderRadius: 3,
-                    fontWeight: 700,
-                    whiteSpace: "nowrap",
-                  }}
-                >
-                  #{s.seq} {s.etms_employee?.name?.split(" ")[0]} {isMidRoute ? "(!)" : ""}
-                </span>
-                <span style={{ color: "#38bdf8", fontWeight: 800, fontSize: 9 }}>➔</span>
-              </React.Fragment>
-            );
-          })}
-          <span style={{ background: "#22c55e", color: "#0f172a", padding: "1px 5px", borderRadius: 3, fontWeight: 800 }}>
-            Campus Hub
-          </span>
+          {/* Breadcrumb Trail */}
+          <div style={{ display: "flex", alignItems: "center", gap: 3, fontSize: 10, overflowX: "auto" }}>
+            {stops.map((s, idx) => {
+              const isMidRoute = (s.boarding_status === "dropped" || s.boarding_status === "boarded") && Boolean(s.is_mid_route || (s.no_show_reason && String(s.no_show_reason).toLowerCase().includes("mid-route")));
+              const isBoarded = (s.boarding_status === "boarded" || s.boarding_status === "dropped") && !isMidRoute;
+              const isNoShow = s.boarding_status === "no_show";
+              return (
+                <React.Fragment key={idx}>
+                  <span
+                    style={{
+                      background: isMidRoute ? "#ea580c" : isBoarded ? "#16a34a" : isNoShow ? "#dc2626" : "rgba(255,255,255,0.15)",
+                      color: "#ffffff",
+                      padding: "1px 5px",
+                      borderRadius: 3,
+                      fontWeight: 700,
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    #{s.seq} {s.etms_employee?.name?.split(" ")[0]} {isMidRoute ? "(!)" : ""}
+                  </span>
+                  <span style={{ color: "#38bdf8", fontWeight: 800, fontSize: 9 }}>➔</span>
+                </React.Fragment>
+              );
+            })}
+            <span style={{ background: "#22c55e", color: "#0f172a", padding: "1px 5px", borderRadius: 3, fontWeight: 800 }}>
+              Campus Hub
+            </span>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* 2. LEAFLET REAL STREET MAP CONTAINER */}
       <div

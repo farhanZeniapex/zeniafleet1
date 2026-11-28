@@ -782,11 +782,12 @@ export default function EtmsRouteLeafletMap({
               return (
                 <span
                   style={{
-                    background: isDrop ? "#f59e0b" : "#22c55e",
-                    color: "#0f172a",
-                    fontWeight: 800,
+                    background: isDrop ? "rgba(245, 158, 11, 0.2)" : "rgba(234, 88, 12, 0.22)",
+                    color: isDrop ? "#fde68a" : "#fed7aa",
+                    border: isDrop ? "1px solid rgba(245, 158, 11, 0.4)" : "1px solid rgba(234, 88, 12, 0.4)",
+                    fontWeight: 750,
                     fontSize: 10,
-                    padding: "2px 6px",
+                    padding: "2px 7px",
                     borderRadius: 4,
                     textTransform: "uppercase",
                     letterSpacing: "0.03em",

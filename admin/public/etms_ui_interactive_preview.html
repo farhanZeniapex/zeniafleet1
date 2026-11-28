@@ -611,30 +611,93 @@
         </table>
       </div>
 
-      <!-- Right: Split Cockpit & Radar Map Preview -->
-      <div class="card" style="padding: 12px;">
-        <div style="font-weight: 800; font-size: 13px; margin-bottom: 8px; display: flex; justify-content: space-between;">
-          <span>Trip Cockpit Radar</span>
-          <span style="color: var(--success); font-size: 11px; font-weight: 700;">● Live GPS Telemetry</span>
+      <!-- Right: Clean 2-Row Active Trip Cockpit Preview -->
+      <div class="card" style="padding: 12px; display: flex; flex-direction: column; gap: 8px;">
+        <!-- Cockpit Row 1: Strict Single Line -->
+        <div style="display: flex; justify-content: space-between; align-items: center; white-space: nowrap; gap: 8px; border-bottom: 1px solid var(--border); padding-bottom: 8px;">
+          <div style="display: flex; align-items: center; gap: 6;">
+            <strong style="font-size: 13.5px; color: #191922;">Trip #1 Cockpit</strong>
+            <span class="tag-draft" style="font-size: 10px;">● cancelled</span>
+          </div>
+
+          <!-- Segmented Tab Switcher -->
+          <div style="display: inline-flex; background: var(--band); border: 1px solid var(--border); border-radius: 4px; padding: 2px; gap: 2px;">
+            <button style="padding: 2px 7px; font-size: 10.5px; font-weight: 700; background: #191922; color: #fff; border: none; border-radius: 3px; cursor: pointer;">Manifest (5)</button>
+            <button style="padding: 2px 7px; font-size: 10.5px; font-weight: 500; background: transparent; color: var(--text); border: none; border-radius: 3px; cursor: pointer;">Route Radar</button>
+            <button style="padding: 2px 7px; font-size: 10.5px; font-weight: 500; background: transparent; color: var(--text); border: none; border-radius: 3px; cursor: pointer;">Split View</button>
+          </div>
+
+          <!-- Actions -->
+          <div style="display: flex; gap: 4px; align-items: center;">
+            <button class="filter-btn primary" style="height: 22px; padding: 0 7px; font-size: 10.5px; background: #191922; border-color: #191922; color: #fff;">WhatsApp</button>
+            <button class="filter-btn" style="height: 22px; padding: 0 7px; font-size: 10.5px;">Copy Link</button>
+            <button class="filter-btn" style="height: 22px; padding: 0 5px; font-size: 10.5px;">✕</button>
+          </div>
         </div>
-        <div style="background: #f1f5f9; height: 180px; border-radius: 8px; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #475569; font-weight: 600; font-size: 12px; margin-bottom: 10px; border: 1px solid var(--border);">
-          <div style="font-size: 24px; margin-bottom: 4px;">🛰️</div>
-          <div>Live GPS Radar &amp; Moving Vehicle Marker</div>
-          <div style="font-size: 10px; color: var(--text-muted); margin-top: 2px;">Leaflet / OpenStreetMap Road Geometry</div>
+
+        <!-- Cockpit Row 2: Strict Single Line Metadata -->
+        <div style="display: flex; justify-content: space-between; align-items: center; background: var(--band); padding: 5px 10px; border-radius: 5px; font-size: 11px; white-space: nowrap; overflow: hidden; border: 1px solid var(--border);">
+          <div>
+            <span style="color: var(--text-muted); font-size: 9.5px; text-transform: uppercase; font-weight: 700;">Driver: </span>
+            <strong>Gopal Bhai</strong> <span style="color: var(--text-muted); font-size: 10px;">· +91 98765 43210</span>
+          </div>
+          <div>
+            <span style="color: var(--text-muted); font-size: 9.5px; text-transform: uppercase; font-weight: 700;">Vehicle: </span>
+            <code>GJ18AB5678</code> <span style="font-size: 10px; color: var(--text-muted);">· Suzuki Ertiga</span>
+          </div>
+          <div style="display: flex; align-items: center; gap: 6;">
+            <div>
+              <span style="color: var(--text-muted); font-size: 9.5px; text-transform: uppercase; font-weight: 700;">Shift: </span>
+              <strong>SFT-1430-2330</strong>
+            </div>
+            <span style="color: #16a34a; font-size: 10px; font-weight: 700;">● Daylight</span>
+          </div>
         </div>
-        <div style="font-size: 11.5px; border-top: 1px solid var(--border); padding-top: 8px;">
-          <div style="display: flex; justify-content: space-between; margin-bottom: 4px;">
-            <span style="color: var(--text-muted);">Active Cab:</span>
-            <strong>GJ01CD1234 (Suzuki Dzire)</strong>
-          </div>
-          <div style="display: flex; justify-content: space-between; margin-bottom: 4px;">
-            <span style="color: var(--text-muted);">Driver:</span>
-            <strong>Ramesh Patel (+91 98765 43210)</strong>
-          </div>
-          <div style="display: flex; justify-content: space-between; margin-bottom: 4px;">
-            <span style="color: var(--text-muted);">Boarding:</span>
-            <strong style="color: var(--success);">3 of 4 Pax Boarded (Dual-OTP Verified)</strong>
-          </div>
+
+        <!-- Body: Passenger Manifest Table -->
+        <div style="overflow-x: auto; margin-top: 4px;">
+          <table style="width: 100%; font-size: 11px;">
+            <thead>
+              <tr style="background: var(--band); color: var(--text-muted);">
+                <th style="padding: 4px 6px;">#</th>
+                <th style="padding: 4px 6px;">PASSENGER</th>
+                <th style="padding: 4px 6px;">STOP POINT</th>
+                <th style="padding: 4px 6px;">STATUS</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td style="padding: 4px 6px; font-weight: 700;">1</td>
+                <td style="padding: 4px 6px;"><strong>Vish-366</strong><div style="font-size: 9.5px; color: var(--text-muted);">EMP-366</div></td>
+                <td style="padding: 4px 6px;">Srinath Apartment</td>
+                <td style="padding: 4px 6px;"><span class="tag-draft">cancelled</span></td>
+              </tr>
+              <tr>
+                <td style="padding: 4px 6px; font-weight: 700;">2</td>
+                <td style="padding: 4px 6px;"><strong>Vish-01</strong><div style="font-size: 9.5px; color: var(--text-muted);">EMP-01</div></td>
+                <td style="padding: 4px 6px;">Manavnagar Society</td>
+                <td style="padding: 4px 6px;"><span class="tag-draft">cancelled</span></td>
+              </tr>
+              <tr>
+                <td style="padding: 4px 6px; font-weight: 700;">3</td>
+                <td style="padding: 4px 6px;"><strong>Vish-364</strong><div style="font-size: 9.5px; color: var(--text-muted);">EMP-364</div></td>
+                <td style="padding: 4px 6px;">Manavnagar Society</td>
+                <td style="padding: 4px 6px;"><span class="tag-draft">cancelled</span></td>
+              </tr>
+              <tr>
+                <td style="padding: 4px 6px; font-weight: 700;">4</td>
+                <td style="padding: 4px 6px;"><strong>Vish-361</strong><div style="font-size: 9.5px; color: var(--text-muted);">EMP-361</div></td>
+                <td style="padding: 4px 6px;">Satyamev Chavanni</td>
+                <td style="padding: 4px 6px;"><span class="tag-draft">cancelled</span></td>
+              </tr>
+              <tr>
+                <td style="padding: 4px 6px; font-weight: 700;">5</td>
+                <td style="padding: 4px 6px;"><strong>Vish-369</strong><div style="font-size: 9.5px; color: var(--text-muted);">EMP-369</div></td>
+                <td style="padding: 4px 6px;">Gandhi Park Society</td>
+                <td style="padding: 4px 6px;"><span class="tag-draft">cancelled</span></td>
+              </tr>
+            </tbody>
+          </table>
         </div>
       </div>
     </div>

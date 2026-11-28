@@ -21,18 +21,16 @@ export function CapacityGauge({ assigned, capacity }) {
   const asg = Number(assigned) || 0;
   const isOver = asg > cap;
   const pct = Math.min(100, Math.round((asg / cap) * 100));
-  const isFull = asg === cap;
-  const isLow = pct < 50;
-  const color = isOver ? "#dc2626" : isFull ? "#16a34a" : isLow ? "#d97706" : "var(--brand)";
+  const color = isOver ? "#dc2626" : "var(--brand, #ea580c)";
 
   return (
     <div style={{ display: "inline-flex", alignItems: "center", gap: 5 }} title={isOver ? `OVERCAPACITY: ${asg}/${cap} Pax!` : `${asg}/${cap} Seats (${pct}%)`}>
       <div
         style={{
-          width: 34,
-          height: 5,
+          width: 32,
+          height: 4,
           background: isOver ? "rgba(220, 38, 38, 0.2)" : "var(--line)",
-          borderRadius: 3,
+          borderRadius: 2,
           overflow: "hidden",
         }}
       >
@@ -41,19 +39,19 @@ export function CapacityGauge({ assigned, capacity }) {
             width: `${pct}%`,
             height: "100%",
             background: color,
-            borderRadius: 3,
+            borderRadius: 2,
           }}
         />
       </div>
       <span
         style={{
           fontFamily: "'IBM Plex Mono', monospace",
-          fontSize: 10.5,
+          fontSize: 10,
           fontWeight: 700,
-          color: isOver ? "#dc2626" : isFull ? "#16a34a" : "var(--text-1)",
+          color: isOver ? "#dc2626" : "var(--text-2)",
         }}
       >
-        {asg}/{cap} {isOver && "!"}
+        {asg}/{cap}{isOver && "!"}
       </span>
     </div>
   );
@@ -121,26 +119,28 @@ export default function RoutePlanningLedger({
               onClick={() => onSelectRoute(r.originalIndex)}
               style={{
                 background: isSelected
-                  ? "linear-gradient(90deg, rgba(234, 88, 12, 0.08) 0%, #ffffff 100%)"
+                  ? "#fff7ed"
                   : isOvercapacity
                   ? "#fef2f2"
                   : "var(--surface)",
                 border: isSelected
-                  ? "2px solid #ea580c"
+                  ? "1.5px solid #ea580c"
                   : isOvercapacity
                   ? "1px solid #fca5a5"
                   : "1px solid var(--line)",
                 borderLeft: isSelected
-                  ? "6px solid #ea580c"
-                  : `4px solid ${isOvercapacity ? "#dc2626" : palette.stroke}`,
+                  ? "4px solid #ea580c"
+                  : isOvercapacity
+                  ? "3px solid #dc2626"
+                  : "3px solid transparent",
                 borderRadius: 8,
-                padding: "8px 12px",
+                padding: "7px 11px",
                 cursor: "pointer",
-                transition: "all 0.2s cubic-bezier(0.16, 1, 0.3, 1)",
-                transform: isSelected ? "translateX(4px)" : "none",
+                transition: "all 0.18s cubic-bezier(0.16, 1, 0.3, 1)",
+                transform: isSelected ? "translateX(3px)" : "none",
                 boxShadow: isSelected
-                  ? "0 4px 14px rgba(234, 88, 12, 0.22), 0 1px 3px rgba(0,0,0,0.06)"
-                  : "0 1px 2px rgba(0,0,0,0.03)",
+                  ? "0 3px 10px rgba(234, 88, 12, 0.16)"
+                  : "none",
               }}
               onMouseEnter={(e) => {
                 if (!isSelected) {
@@ -180,20 +180,17 @@ export default function RoutePlanningLedger({
                   {isSelected && (
                     <span
                       style={{
-                        background: "#ea580c",
-                        color: "#ffffff",
-                        fontSize: 9.5,
-                        fontWeight: 750,
-                        padding: "1px 6px",
-                        borderRadius: 999,
-                        letterSpacing: "0.02em",
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: 3,
-                        boxShadow: "0 1px 4px rgba(234, 88, 12, 0.35)",
+                        background: "rgba(234, 88, 12, 0.12)",
+                        color: "#ea580c",
+                        fontSize: 9,
+                        fontWeight: 800,
+                        padding: "1px 5px",
+                        borderRadius: 3,
+                        letterSpacing: "0.04em",
+                        flexShrink: 0,
                       }}
                     >
-                      ● Active
+                      ACTIVE
                     </span>
                   )}
                   {r.direction && (
@@ -251,14 +248,14 @@ export default function RoutePlanningLedger({
                 <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, flex: 1, flexWrap: "wrap" }}>
                   <span
                     style={{
-                      fontFamily: "'IBM Plex Mono', monospace",
-                      fontWeight: 700,
+                      fontFamily: "inherit",
+                      fontWeight: 650,
                       fontSize: 10.5,
                       padding: "2px 7px",
                       borderRadius: 4,
-                      background: "rgba(2, 132, 199, 0.08)",
-                      color: "#0369a1",
-                      border: "1px solid rgba(2, 132, 199, 0.22)",
+                      background: "var(--surface-2)",
+                      color: "var(--text-2)",
+                      border: "1px solid var(--line)",
                       display: "inline-flex",
                       alignItems: "center",
                       gap: 4,
@@ -336,7 +333,7 @@ export default function RoutePlanningLedger({
                         padding: "0 8px",
                         fontSize: 10,
                         fontWeight: 700,
-                        background: "var(--brand, #f94f10)",
+                        background: "var(--brand, #ea580c)",
                         color: "#ffffff",
                         border: "none",
                         borderRadius: 4,
@@ -392,18 +389,19 @@ export default function RoutePlanningLedger({
                         padding: "0 8px",
                         fontSize: 10.5,
                         fontWeight: 700,
-                        background: "rgba(22, 163, 74, 0.1)",
-                        color: "#16a34a",
-                        border: "1px solid rgba(22, 163, 74, 0.3)",
+                        background: "rgba(234, 88, 12, 0.08)",
+                        color: "var(--brand, #ea580c)",
+                        border: "1px solid rgba(234, 88, 12, 0.35)",
                         borderRadius: 4,
                         cursor: "pointer",
                         display: "inline-flex",
                         alignItems: "center",
                         gap: 3,
+                        transition: "all 0.12s ease",
                       }}
                       title="Approve this corridor and send to Cab Allocation Desk"
                     >
-                      <SvgCheck size={10} color="#16a34a" />
+                      <SvgCheck size={10} color="var(--brand, #ea580c)" />
                       <span>Approve →</span>
                     </button>
                   )}
@@ -491,28 +489,28 @@ export default function RoutePlanningLedger({
                     {isSelected && (
                       <span
                         style={{
-                          background: "#ea580c",
-                          color: "#ffffff",
-                          fontSize: 9.5,
-                          fontWeight: 750,
-                          padding: "1px 6px",
-                          borderRadius: 999,
-                          letterSpacing: "0.02em",
+                          background: "rgba(234, 88, 12, 0.12)",
+                          color: "#ea580c",
+                          fontSize: 9,
+                          fontWeight: 800,
+                          padding: "1px 5px",
+                          borderRadius: 3,
+                          letterSpacing: "0.04em",
                         }}
                       >
-                        ● Active
+                        ACTIVE
                       </span>
                     )}
                     {r.direction && (
                       <span
                         style={{
-                          background: r.direction === "login" ? "rgba(2, 132, 199, 0.12)" : "rgba(234, 88, 12, 0.12)",
-                          color: r.direction === "login" ? "#0284c7" : "#ea580c",
-                          fontWeight: 800,
+                          background: "var(--surface-2)",
+                          color: "var(--text-2)",
+                          fontWeight: 700,
                           fontSize: 9.5,
                           padding: "1px 6px",
                           borderRadius: 4,
-                          border: r.direction === "login" ? "1px solid rgba(2, 132, 199, 0.2)" : "1px solid rgba(234, 88, 12, 0.2)",
+                          border: "1px solid var(--line)",
                           letterSpacing: "0.02em",
                           flexShrink: 0,
                         }}
@@ -528,14 +526,14 @@ export default function RoutePlanningLedger({
                 <td>
                   <span
                     style={{
-                      fontFamily: "'IBM Plex Mono', monospace",
-                      fontWeight: 700,
-                      fontSize: 11,
+                      fontFamily: "inherit",
+                      fontWeight: 650,
+                      fontSize: 10.5,
                       padding: "2px 7px",
                       borderRadius: 4,
-                      background: "rgba(2, 132, 199, 0.08)",
-                      color: "#0369a1",
-                      border: "1px solid rgba(2, 132, 199, 0.22)",
+                      background: "var(--surface-2)",
+                      color: "var(--text-2)",
+                      border: "1px solid var(--line)",
                       display: "inline-flex",
                       alignItems: "center",
                       gap: 4,
@@ -644,18 +642,19 @@ export default function RoutePlanningLedger({
                         padding: "0 10px",
                         fontSize: 11,
                         fontWeight: 700,
-                        background: "#16a34a",
-                        color: "#fff",
-                        border: "none",
+                        background: "rgba(234, 88, 12, 0.08)",
+                        color: "var(--brand, #ea580c)",
+                        border: "1px solid rgba(234, 88, 12, 0.35)",
                         borderRadius: 4,
                         cursor: "pointer",
                         display: "inline-flex",
                         alignItems: "center",
                         gap: 4,
+                        transition: "all 0.12s ease",
                       }}
                       title="Approve corridor and send to Cab Allocation Desk"
                     >
-                      <SvgCheck size={11} color="#fff" />
+                      <SvgCheck size={11} color="var(--brand, #ea580c)" />
                       <span>Approve →</span>
                     </button>
                   )}

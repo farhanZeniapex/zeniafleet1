@@ -150,9 +150,9 @@ export default function RoutePlanningInspector({
             style={{
               fontSize: 10,
               fontWeight: 700,
-              background: isLogout ? "rgba(245, 158, 11, 0.12)" : "rgba(34, 197, 94, 0.12)",
-              color: isLogout ? "#d97706" : "#16a34a",
-              border: isLogout ? "1px solid #fde68a" : "1px solid #bbf7d0",
+              background: "var(--surface-2)",
+              color: "var(--text-2)",
+              border: "1px solid var(--line)",
               padding: "1px 6px",
               borderRadius: 4,
               flexShrink: 0,
@@ -179,17 +179,17 @@ export default function RoutePlanningInspector({
           </span>
           <span
             style={{
-              fontFamily: "'IBM Plex Mono', monospace",
-              fontWeight: 700,
+              fontFamily: "inherit",
+              fontWeight: 650,
               fontSize: 10.5,
               padding: "1px 6px",
               borderRadius: 4,
-              background: "rgba(2, 132, 199, 0.08)",
-              color: "#0369a1",
-              border: "1px solid rgba(2, 132, 199, 0.22)",
+              background: "var(--surface-2)",
+              color: "var(--text-2)",
+              border: "1px solid var(--line)",
               display: "inline-flex",
               alignItems: "center",
-              gap: 3,
+              gap: 4,
               whiteSpace: "nowrap",
             }}
             title="Vehicle sized for this corridor by AI router"
@@ -362,10 +362,10 @@ export default function RoutePlanningInspector({
               }}
               disabled={committing || hasBlocker}
               style={{
-                background: hasBlocker ? "var(--surface-2)" : "#16a34a",
+                background: hasBlocker ? "var(--surface-2)" : "var(--brand, #ea580c)",
                 color: hasBlocker ? "var(--text-4, #94a3b8)" : "#ffffff",
                 fontWeight: 700,
-                padding: "3px 10px",
+                padding: "3px 12px",
                 fontSize: 11,
                 border: "none",
                 borderRadius: 4,
@@ -373,6 +373,7 @@ export default function RoutePlanningInspector({
                 display: "inline-flex",
                 alignItems: "center",
                 gap: 4,
+                boxShadow: hasBlocker ? "none" : "0 1px 3px rgba(234, 88, 12, 0.25)",
               }}
               title="Approve corridor and send to Cab Allocation Desk"
             >

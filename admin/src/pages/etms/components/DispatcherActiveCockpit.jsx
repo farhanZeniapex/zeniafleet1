@@ -406,20 +406,39 @@ export default function DispatcherActiveCockpit({
         boxSizing: "border-box",
       }}
     >
-      {/* 1. Header & View Tabs */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+      {/* 1. Header & View Tabs (Strict Single Row, Never Wraps) */}
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          flexWrap: "nowrap",
+          gap: 8,
+          whiteSpace: "nowrap",
+        }}
+      >
+        <div
+          style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}
+          title={detail.slip_code ? `Route Code: ${detail.slip_code}` : undefined}
+        >
           <span style={{ fontWeight: 800, fontSize: 14, color: "var(--ink)" }}>
             Trip #{detail.id} Cockpit
           </span>
-          <code style={{ fontSize: 11, background: "var(--surface-2)", padding: "1px 5px", borderRadius: 3 }}>
-            {detail.slip_code}
-          </code>
           {statusPill(detail.status)}
         </div>
 
         {/* View Switcher: Manifest / Map / Split */}
-        <div style={{ display: "inline-flex", background: "var(--surface-2)", borderRadius: 5, padding: 2, border: "1px solid var(--line)", gap: 2 }}>
+        <div
+          style={{
+            display: "inline-flex",
+            background: "var(--surface-2)",
+            borderRadius: 5,
+            padding: 2,
+            border: "1px solid var(--line)",
+            gap: 2,
+            flexShrink: 0,
+          }}
+        >
           <button
             type="button"
             onClick={() => setViewTab("manifest")}
@@ -427,7 +446,7 @@ export default function DispatcherActiveCockpit({
               padding: "2px 8px",
               fontSize: 11,
               fontWeight: viewTab === "manifest" ? 700 : 500,
-              background: viewTab === "manifest" ? "#0f172a" : "transparent",
+              background: viewTab === "manifest" ? "#191922" : "transparent",
               color: viewTab === "manifest" ? "#ffffff" : "var(--text-2)",
               border: "none",
               borderRadius: 3,
@@ -443,7 +462,7 @@ export default function DispatcherActiveCockpit({
               padding: "2px 8px",
               fontSize: 11,
               fontWeight: viewTab === "map" ? 700 : 500,
-              background: viewTab === "map" ? "#0f172a" : "transparent",
+              background: viewTab === "map" ? "#191922" : "transparent",
               color: viewTab === "map" ? "#ffffff" : "var(--text-2)",
               border: "none",
               borderRadius: 3,
@@ -459,7 +478,7 @@ export default function DispatcherActiveCockpit({
               padding: "2px 8px",
               fontSize: 11,
               fontWeight: viewTab === "split" ? 700 : 500,
-              background: viewTab === "split" ? "#0f172a" : "transparent",
+              background: viewTab === "split" ? "#191922" : "transparent",
               color: viewTab === "split" ? "#ffffff" : "var(--text-2)",
               border: "none",
               borderRadius: 3,
@@ -471,8 +490,8 @@ export default function DispatcherActiveCockpit({
         </div>
 
         {/* Header Right Actions: WhatsApp to Driver, Copy Link, Demo Tools & Close */}
-        <div style={{ display: "flex", gap: 6, alignItems: "center", position: "relative" }}>
-          {/* 1-Click WhatsApp Driver */}
+        <div style={{ display: "flex", gap: 6, alignItems: "center", flexShrink: 0 }}>
+          {/* 1-Click WhatsApp Driver (Zenia Theme Button) */}
           <button
             type="button"
             onClick={() => {
@@ -496,15 +515,15 @@ export default function DispatcherActiveCockpit({
               padding: "0 8px",
               fontSize: 11,
               fontWeight: 600,
-              background: "#15803d",
-              color: "#fff",
-              border: "none",
+              background: "#191922",
+              color: "#ffffff",
+              border: "1px solid #191922",
               borderRadius: 4,
               cursor: "pointer",
             }}
             title="Send Run Sheet link to Driver on WhatsApp"
           >
-            <SvgMessage size={11} color="#fff" />
+            <SvgMessage size={11} color="#ffffff" />
             <span>WhatsApp</span>
           </button>
 
@@ -639,28 +658,31 @@ export default function DispatcherActiveCockpit({
         </div>
       </div>
 
-      {/* 2. Driver & Vehicle Information Bar */}
+      {/* 2. Driver & Vehicle Information Bar (Strict Single Row, Clean 2nd Row) */}
       <div
         style={{
-          display: "grid",
-          gridTemplateColumns: "1fr 1fr 1fr",
-          gap: 8,
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          flexWrap: "nowrap",
+          gap: 12,
           background: "var(--surface-2)",
           padding: "6px 12px",
           borderRadius: 6,
           fontSize: 11,
-          alignItems: "center",
+          whiteSpace: "nowrap",
+          overflow: "hidden",
         }}
       >
-        <div>
+        <div style={{ display: "flex", alignItems: "center", gap: 5, overflow: "hidden", textOverflow: "ellipsis" }}>
           <span style={{ color: "var(--text-3)", fontSize: 9.5, textTransform: "uppercase", fontWeight: 700 }}>Driver: </span>
-          <strong>{detail.driver?.name || "Assigned Driver"}</strong>
+          <strong style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{detail.driver?.name || "Assigned Driver"}</strong>
           {detail.driver?.phone_number && (
-            <span style={{ color: "var(--text-3)", fontSize: 10.5, marginLeft: 5 }}>· {fmtPhone(detail.driver.phone_number)}</span>
+            <span style={{ color: "var(--text-3)", fontSize: 10.5 }}>· {fmtPhone(detail.driver.phone_number)}</span>
           )}
         </div>
 
-        <div>
+        <div style={{ display: "flex", alignItems: "center", gap: 5, flexShrink: 0 }}>
           <span style={{ color: "var(--text-3)", fontSize: 9.5, textTransform: "uppercase", fontWeight: 700 }}>Vehicle: </span>
           <VehicleBadge
             reg={detail.fleet_vehicle?.registration_number}
@@ -668,7 +690,7 @@ export default function DispatcherActiveCockpit({
           />
         </div>
 
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
           <div>
             <span style={{ color: "var(--text-3)", fontSize: 9.5, textTransform: "uppercase", fontWeight: 700 }}>Shift: </span>
             <strong>{detail.etms_shift?.code || "GEN"}</strong> ({detail.direction})
@@ -847,12 +869,15 @@ export default function DispatcherActiveCockpit({
 
       {viewTab === "split" && (
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          <EtmsTripLeafletMap
-            detail={detail}
-            height={160}
-            site={site || detail.etms_site || null}
-            onStopClick={(s) => onBoardStop(s)}
-          />
+          <div style={{ borderRadius: 6, overflow: "hidden", border: "1px solid var(--line)" }}>
+            <EtmsTripLeafletMap
+              detail={detail}
+              height={240}
+              site={site || detail.etms_site || null}
+              onStopClick={(s) => onBoardStop(s)}
+              compactHud={true}
+            />
+          </div>
           {renderManifestTable(true)}
         </div>
       )}

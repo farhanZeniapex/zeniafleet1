@@ -2638,7 +2638,6 @@ export default function EtmsRoutePlanning() {
                       <th style={{ minWidth: 160 }}>PASSENGER NAME</th>
                       <th style={{ width: 170 }}>DATE &amp; SHIFT</th>
                       <th style={{ minWidth: 320 }}>COMMUTE LEGS (PICKUP &amp; DROP FLOW)</th>
-                      <th style={{ width: 110 }}>CUT-OFF</th>
                       <th style={{ width: 95 }}>STATUS</th>
                       <th style={{ width: 115, textAlign: "right" }}>ACTIONS</th>
                     </tr>
@@ -2647,7 +2646,7 @@ export default function EtmsRoutePlanning() {
                     {/* Day Group Header matching Roster & Shifts */}
                     <tr style={{ background: "var(--surface-2)" }}>
                       <td
-                        colSpan={7}
+                        colSpan={6}
                         style={{
                           padding: "8px 14px",
                           borderBottom: "1px solid var(--line)",
@@ -2771,7 +2770,7 @@ export default function EtmsRoutePlanning() {
                           {/* 3. DATE & SHIFT */}
                           <td>
                             <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
-                              <span style={{ fontWeight: 700, color: isNight ? "#7c3aed" : "var(--text-1)", fontSize: 11.5 }}>
+                              <span style={{ fontWeight: 700, color: "var(--text-1)", fontSize: 11.5 }}>
                                 {s.code || `Shift #${s.id || "-"}`}
                               </span>
                               <span style={{ fontSize: 10, color: "var(--text-3)", background: "var(--surface-2)", padding: "1px 5px", borderRadius: 3 }}>
@@ -2794,7 +2793,7 @@ export default function EtmsRoutePlanning() {
                                   borderRadius: 4,
                                   border: "1px solid var(--line)",
                                   background: "var(--surface-2)",
-                                  color: isNight ? "#7c3aed" : "var(--text-2)",
+                                  color: "var(--text-2)",
                                   cursor: "pointer",
                                   maxWidth: 145,
                                   outline: "none",
@@ -2831,9 +2830,9 @@ export default function EtmsRoutePlanning() {
                                       borderRadius: 4,
                                       fontSize: 10,
                                       fontWeight: 750,
-                                      background: isLoginLapsed && !loginRoster.trip_id && loginRoster.status !== "completed" ? "rgba(220, 38, 38, 0.08)" : "rgba(2, 132, 199, 0.08)",
-                                      color: isLoginLapsed && !loginRoster.trip_id && loginRoster.status !== "completed" ? "#dc2626" : "#0284c7",
-                                      border: isLoginLapsed && !loginRoster.trip_id && loginRoster.status !== "completed" ? "1px solid rgba(220, 38, 38, 0.25)" : "1px solid rgba(2, 132, 199, 0.2)",
+                                      background: isLoginLapsed && !loginRoster.trip_id && loginRoster.status !== "completed" ? "#fef2f2" : "var(--surface-2)",
+                                      color: isLoginLapsed && !loginRoster.trip_id && loginRoster.status !== "completed" ? "#dc2626" : "var(--text-1)",
+                                      border: isLoginLapsed && !loginRoster.trip_id && loginRoster.status !== "completed" ? "1px solid #fca5a5" : "1px solid var(--line)",
                                       whiteSpace: "nowrap",
                                     }}
                                     title={isLoginLapsed && !loginRoster.trip_id ? "Scheduled pickup time has passed today without vehicle allocation" : `Pickup at ${inTimeStr}`}
@@ -2866,9 +2865,9 @@ export default function EtmsRoutePlanning() {
                                       borderRadius: 4,
                                       fontSize: 10,
                                       fontWeight: 750,
-                                      background: isLogoutLapsed && !logoutRoster.trip_id && logoutRoster.status !== "completed" ? "rgba(220, 38, 38, 0.08)" : "rgba(16, 185, 129, 0.08)",
-                                      color: isLogoutLapsed && !logoutRoster.trip_id && logoutRoster.status !== "completed" ? "#dc2626" : "#059669",
-                                      border: isLogoutLapsed && !logoutRoster.trip_id && logoutRoster.status !== "completed" ? "1px solid rgba(220, 38, 38, 0.25)" : "1px solid rgba(16, 185, 129, 0.2)",
+                                      background: isLogoutLapsed && !logoutRoster.trip_id && logoutRoster.status !== "completed" ? "#fef2f2" : "var(--surface-2)",
+                                      color: isLogoutLapsed && !logoutRoster.trip_id && logoutRoster.status !== "completed" ? "#dc2626" : "var(--text-1)",
+                                      border: isLogoutLapsed && !logoutRoster.trip_id && logoutRoster.status !== "completed" ? "1px solid #fca5a5" : "1px solid var(--line)",
                                       whiteSpace: "nowrap",
                                     }}
                                     title={isLogoutLapsed && !logoutRoster.trip_id ? "Scheduled drop time has passed today without vehicle allocation" : `Drop at ${outTimeStr}`}
@@ -2892,39 +2891,7 @@ export default function EtmsRoutePlanning() {
                             </div>
                           </td>
 
-                          {/* 5. CUT-OFF */}
-                          <td>
-                            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                              {loginRoster && (
-                                <div style={{ minHeight: 20, display: "flex", alignItems: "center" }}>
-                                  {isLoginLapsed && !loginRoster.trip_id ? (
-                                    <span style={{ fontSize: 10, fontWeight: 700, color: "#dc2626" }}>IN Time Over</span>
-                                  ) : loginRoster.cutoff_at && new Date() >= new Date(loginRoster.cutoff_at) ? (
-                                    <span style={{ fontSize: 10, fontWeight: 700, color: "var(--warn)", display: "inline-flex", alignItems: "center", gap: 3 }}>
-                                      <SvgShield size={9} color="var(--warn)" /> IN Locked
-                                    </span>
-                                  ) : (
-                                    <span style={{ fontSize: 10.5, color: "var(--ok)", fontWeight: 700 }}>IN Open</span>
-                                  )}
-                                </div>
-                              )}
-                              {logoutRoster && (
-                                <div style={{ minHeight: 20, display: "flex", alignItems: "center" }}>
-                                  {isLogoutLapsed && !logoutRoster.trip_id ? (
-                                    <span style={{ fontSize: 10, fontWeight: 700, color: "#dc2626" }}>OUT Time Over</span>
-                                  ) : logoutRoster.cutoff_at && new Date() >= new Date(logoutRoster.cutoff_at) ? (
-                                    <span style={{ fontSize: 10, fontWeight: 700, color: "var(--warn)", display: "inline-flex", alignItems: "center", gap: 3 }}>
-                                      <SvgShield size={9} color="var(--warn)" /> OUT Locked
-                                    </span>
-                                  ) : (
-                                    <span style={{ fontSize: 10.5, color: "var(--ok)", fontWeight: 700 }}>OUT Open</span>
-                                  )}
-                                </div>
-                              )}
-                            </div>
-                          </td>
-
-                          {/* 6. STATUS */}
+                          {/* 5. STATUS */}
                           <td>
                             <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                               {loginRoster && (
@@ -3511,7 +3478,7 @@ export default function EtmsRoutePlanning() {
                       handleCommit(routesToDispatch);
                     }}
                     style={{
-                      background: !selectedRoutesValidation.canDispatch ? "#fef3c7" : "#16a34a",
+                      background: !selectedRoutesValidation.canDispatch ? "#fef3c7" : "var(--brand, #ea580c)",
                       color: !selectedRoutesValidation.canDispatch ? "#b45309" : "#ffffff",
                       fontWeight: 700,
                       height: 28,
@@ -3523,7 +3490,7 @@ export default function EtmsRoutePlanning() {
                       display: "inline-flex",
                       alignItems: "center",
                       gap: 5,
-                      boxShadow: !selectedRoutesValidation.canDispatch ? "none" : "0 2px 6px rgba(22, 163, 74, 0.25)",
+                      boxShadow: !selectedRoutesValidation.canDispatch ? "none" : "0 2px 6px rgba(234, 88, 12, 0.25)",
                     }}
                     title={selectedRoutesValidation.reason || `Approve ${selectedRoutesForBatch.size} selected corridors and send to Cab Allocation Desk`}
                   >
@@ -3566,7 +3533,7 @@ export default function EtmsRoutePlanning() {
                       handleCommit(activePlan.routes);
                     }}
                     style={{
-                      background: !planAllValidation.canDispatch ? "#fef3c7" : "#16a34a",
+                      background: !planAllValidation.canDispatch ? "#fef3c7" : "var(--brand, #ea580c)",
                       color: !planAllValidation.canDispatch ? "#b45309" : "#ffffff",
                       fontWeight: 700,
                       height: 28,
@@ -3578,7 +3545,7 @@ export default function EtmsRoutePlanning() {
                       display: "inline-flex",
                       alignItems: "center",
                       gap: 5,
-                      boxShadow: !planAllValidation.canDispatch ? "none" : "0 2px 6px rgba(22, 163, 74, 0.25)",
+                      boxShadow: !planAllValidation.canDispatch ? "none" : "0 2px 6px rgba(234, 88, 12, 0.25)",
                     }}
                     title={planAllValidation.reason || "Approve all corridors and send to Cab Allocation Desk"}
                   >
