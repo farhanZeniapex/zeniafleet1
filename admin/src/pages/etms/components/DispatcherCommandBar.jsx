@@ -245,16 +245,16 @@ export default function DispatcherCommandBar({
         </div>
       </div>
 
-      {/* 2. ENTERPRISE FILTER TOOLBAR: PROPERLY SPACED, ZERO OVERLAPPING */}
+      {/* 2. ENTERPRISE FILTER TOOLBAR: PROPERLY SPACED, COMPACT 1-LINE */}
       <div
         style={{
           background: "var(--surface)",
           border: "1px solid var(--line)",
           borderRadius: 8,
-          padding: "10px 14px",
+          padding: "6px 12px",
           display: "flex",
           alignItems: "center",
-          gap: 16,
+          gap: 10,
           boxShadow: "var(--sh-card)",
           flexWrap: "wrap",
         }}
@@ -263,7 +263,7 @@ export default function DispatcherCommandBar({
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
           <label
             style={{
-              fontSize: 11,
+              fontSize: 10.5,
               fontWeight: 700,
               color: "var(--text-3)",
               textTransform: "uppercase",
@@ -271,19 +271,19 @@ export default function DispatcherCommandBar({
               whiteSpace: "nowrap",
             }}
           >
-            Corporate Client
+            Client
           </label>
           <select
             value={customerId || ""}
             onChange={(e) => setCustomerId(Number(e.target.value))}
             className="etms-input"
             style={{
-              height: 32,
-              fontSize: 12,
+              height: 30,
+              fontSize: 11.5,
               fontWeight: 600,
-              padding: "0 10px",
+              padding: "0 8px",
               borderRadius: 6,
-              minWidth: 150,
+              minWidth: 130,
               background: "var(--surface)",
               cursor: "pointer",
             }}
@@ -301,7 +301,7 @@ export default function DispatcherCommandBar({
           <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
             <label
               style={{
-                fontSize: 11,
+                fontSize: 10.5,
                 fontWeight: 700,
                 color: "var(--text-3)",
                 textTransform: "uppercase",
@@ -309,19 +309,19 @@ export default function DispatcherCommandBar({
                 whiteSpace: "nowrap",
               }}
             >
-              Campus / Site
+              Campus
             </label>
             <select
               value={selectedSiteId || ""}
               onChange={(e) => onSelectSite && onSelectSite(e.target.value ? Number(e.target.value) : null)}
               className="etms-input"
               style={{
-                height: 32,
-                fontSize: 12,
+                height: 30,
+                fontSize: 11.5,
                 fontWeight: 600,
-                padding: "0 10px",
+                padding: "0 8px",
                 borderRadius: 6,
-                minWidth: 160,
+                minWidth: 140,
                 background: "var(--surface)",
                 cursor: "pointer",
               }}
@@ -340,7 +340,7 @@ export default function DispatcherCommandBar({
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
           <label
             style={{
-              fontSize: 11,
+              fontSize: 10.5,
               fontWeight: 700,
               color: "var(--text-3)",
               textTransform: "uppercase",
@@ -348,7 +348,7 @@ export default function DispatcherCommandBar({
               whiteSpace: "nowrap",
             }}
           >
-            Ride Date
+            Date
           </label>
           <div style={{ display: "flex", alignItems: "center", gap: 2 }}>
             <button
@@ -360,8 +360,8 @@ export default function DispatcherCommandBar({
                 background: "var(--surface-2, #f8fafc)",
                 color: "var(--text-2)",
                 borderRadius: "6px 0 0 6px",
-                height: 32,
-                padding: "0 8px",
+                height: 30,
+                padding: "0 7px",
                 fontSize: 11,
                 cursor: "pointer",
                 display: "flex",
@@ -377,8 +377,8 @@ export default function DispatcherCommandBar({
                 if (e.target.value) setDate(e.target.value);
               }}
               style={{
-                height: 32,
-                fontSize: 12,
+                height: 30,
+                fontSize: 11.5,
                 fontWeight: 650,
                 fontFamily: "'IBM Plex Mono', monospace",
                 color: "var(--ink)",
@@ -387,7 +387,7 @@ export default function DispatcherCommandBar({
                 borderBottom: "1px solid var(--line)",
                 borderLeft: "none",
                 borderRight: "none",
-                padding: "0 8px",
+                padding: "0 6px",
                 outline: "none",
                 cursor: "pointer",
                 boxSizing: "border-box",
@@ -402,8 +402,8 @@ export default function DispatcherCommandBar({
                 background: "var(--surface-2, #f8fafc)",
                 color: "var(--text-2)",
                 borderRadius: isToday ? "0 6px 6px 0" : "0",
-                height: 32,
-                padding: "0 8px",
+                height: 30,
+                padding: "0 7px",
                 fontSize: 11,
                 cursor: "pointer",
                 display: "flex",
@@ -420,10 +420,10 @@ export default function DispatcherCommandBar({
                 style={{
                   border: "1px solid var(--line)",
                   borderLeft: "none",
-                  background: "#0284c7",
+                  background: "#191922",
                   color: "#ffffff",
                   borderRadius: "0 6px 6px 0",
-                  height: 32,
+                  height: 30,
                   padding: "0 9px",
                   fontSize: 11,
                   fontWeight: 700,
@@ -440,7 +440,7 @@ export default function DispatcherCommandBar({
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
           <label
             style={{
-              fontSize: 11,
+              fontSize: 10.5,
               fontWeight: 700,
               color: "var(--text-3)",
               textTransform: "uppercase",
@@ -457,7 +457,7 @@ export default function DispatcherCommandBar({
             totalCount={shifts.length}
             buttonTitle="Filter by Shift"
             fullViewLabel="All Shifts"
-            height={32}
+            height={30}
           />
         </div>
 
@@ -465,7 +465,7 @@ export default function DispatcherCommandBar({
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
           <label
             style={{
-              fontSize: 11,
+              fontSize: 10.5,
               fontWeight: 700,
               color: "var(--text-3)",
               textTransform: "uppercase",
@@ -480,12 +480,12 @@ export default function DispatcherCommandBar({
             onChange={(e) => setStatusFilter(e.target.value)}
             className="etms-input"
             style={{
-              height: 32,
-              fontSize: 12,
+              height: 30,
+              fontSize: 11.5,
               fontWeight: 600,
-              padding: "0 10px",
+              padding: "0 8px",
               borderRadius: 6,
-              minWidth: 160,
+              minWidth: 140,
               background: "var(--surface)",
               cursor: "pointer",
             }}

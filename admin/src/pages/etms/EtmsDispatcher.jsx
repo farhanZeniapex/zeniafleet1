@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useSearchParams, useNavigate, Link } from "react-router-dom";
 import { api } from "../../api.js";
 import { Modal, useAsync } from "../../components/bits.jsx";
 import { useCustomer, OtpBadge } from "./_shared.jsx";
@@ -8,13 +8,28 @@ import DispatcherSiteRibbon from "./components/DispatcherSiteRibbon.jsx";
 import DispatcherMetricTicker from "./components/DispatcherMetricTicker.jsx";
 import DispatcherTripLedger from "./components/DispatcherTripLedger.jsx";
 import DispatcherActiveCockpit from "./components/DispatcherActiveCockpit.jsx";
-import { SvgKey, SvgWarning, SvgCheck, SvgClock, SvgBolt, SvgCross } from "./components/DispatcherIcons.jsx";
+import EtmsTripLeafletMap from "./EtmsTripLeafletMap.jsx";
+import {
+  SvgKey,
+  SvgWarning,
+  SvgCheck,
+  SvgClock,
+  SvgBolt,
+  SvgCross,
+  SvgRadar,
+  SvgMap,
+  SvgFlag,
+  SvgCalendar,
+  SvgUser,
+  SvgCar,
+} from "./components/DispatcherIcons.jsx";
 import "./etms.css";
 
 const todayStr = () => new Date().toISOString().slice(0, 10);
 const NO_SHOW_WAIT_SECS = 120;
 
 export default function EtmsDispatcher() {
+  const navigate = useNavigate();
   const cust = useCustomer();
   const [searchParams] = useSearchParams();
   const [date, setDate] = useState(searchParams.get("date") || todayStr());
@@ -27,6 +42,7 @@ export default function EtmsDispatcher() {
   const [shiftFilter, setShiftFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all"); // Unified 2-way status filter
   const [searchQuery, setSearchQuery] = useState("");
+  const [viewMode, setViewMode] = useState("split"); // "split" | "map" | "table" | "unassigned"
 
   // Bulk Selection State (Row selection for 1-click batch dispatch)
   const [selectedTripIds, setSelectedTripIds] = useState(new Set());
@@ -82,6 +98,20 @@ export default function EtmsDispatcher() {
     [cust.customerId, date, siteId]
   );
   const trips = tripsQ.data?.trips || [];
+
+  // 4. Fetch Unassigned Roster Demand for this Date and Campus
+  const unassignedQ = useAsync(
+    () => {
+      if (!cust.customerId) return Promise.resolve({ roster: [] });
+      let q = `/etms/roster?customer_id=${cust.customerId}&from=${date}&to=${date}`;
+      if (siteId) q += `&site_id=${siteId}`;
+      return api(q);
+    },
+    [cust.customerId, date, siteId]
+  );
+  const unassignedDemand = useMemo(() => {
+    return (unassignedQ.data?.roster || []).filter((r) => !r.trip_id && r.status !== "cancelled");
+  }, [unassignedQ.data]);
 
   // Real-time clock tick & 15s Countdown
   useEffect(() => {
@@ -533,78 +563,294 @@ export default function EtmsDispatcher() {
           }}
         >
           <span>
-            0 trips for today ({date}). Looking for tomorrow's scheduled trips?
+            0 trips for today ({date}). View active corporate trips on 11 Dec 2026?
           </span>
-          <button
-            type="button"
-            className="btn small"
-            style={{ fontWeight: 700, color: "var(--brand)", borderColor: "var(--brand)", fontSize: 11 }}
-            onClick={() => {
-              const tomorrow = new Date();
-              tomorrow.setDate(tomorrow.getDate() + 1);
-              setDate(tomorrow.toISOString().slice(0, 10));
-            }}
-          >
-            Switch to Tomorrow (25-11-2026) →
-          </button>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button
+              type="button"
+              className="btn small"
+              style={{ fontWeight: 650, color: "#191922", borderColor: "var(--line)", background: "#FFFFFF", fontSize: 11 }}
+              onClick={() => setDate("2026-12-11")}
+            >
+              Switch to Active Date (11 Dec 2026) →
+            </button>
+            <button
+              type="button"
+              className="btn small"
+              style={{ fontWeight: 650, color: "var(--text-2)", borderColor: "var(--line)", background: "transparent", fontSize: 11 }}
+              onClick={() => {
+                const tomorrow = new Date();
+                tomorrow.setDate(tomorrow.getDate() + 1);
+                setDate(tomorrow.toISOString().slice(0, 10));
+              }}
+            >
+              Switch to Tomorrow →
+            </button>
+          </div>
         </div>
       )}
 
-      {/* 4. MAIN HIGH-PERFORMANCE DISPATCHER CONSOLE */}
+      {/* 4. HIGH-DENSITY VIEW MODE SELECTOR TABS */}
       <div
         style={{
-          display: "grid",
-          gridTemplateColumns: activeTripId && detail ? "420px minmax(0, 1fr)" : "1fr",
-          gap: 12,
-          alignItems: "start",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 8,
+          marginBottom: 12,
+          borderBottom: "1px solid var(--line)",
+          paddingBottom: 8,
+          flexWrap: "wrap",
         }}
       >
-        {/* Left: 1,000-Trip High Density Scalable Ledger */}
-        <div style={{ minWidth: 0 }}>
-          <div
+        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+          {/* Tab 1: Corridors & Map */}
+          <button
+            type="button"
+            onClick={() => setViewMode("split")}
             style={{
-              display: "flex",
-              justifyContent: "space-between",
+              display: "inline-flex",
               alignItems: "center",
-              marginBottom: 6,
-              flexWrap: "wrap",
               gap: 6,
+              padding: "6px 14px",
+              borderRadius: 6,
+              fontSize: 12,
+              fontWeight: viewMode === "split" ? 700 : 500,
+              background: viewMode === "split" ? "#FFFFFF" : "var(--surface-2)",
+              color: viewMode === "split" ? "#191922" : "var(--text-2)",
+              border: viewMode === "split" ? "1px solid #191922" : "1px solid var(--line)",
+              boxShadow: viewMode === "split" ? "0 1px 3px rgba(0,0,0,0.06)" : "none",
+              cursor: "pointer",
             }}
           >
-            {/* Title & Instant "Clear Filter / Show All" */}
-            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-              <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text-3)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
-                Active Ledger ({filteredTrips.length}{trips.length !== filteredTrips.length ? ` of ${trips.length}` : ""} {filteredTrips.length === 1 ? "Trip" : "Trips"})
-              </span>
+            <SvgRadar size={13} color={viewMode === "split" ? "#191922" : "currentColor"} />
+            <span>Corridors &amp; Map</span>
+            <span
+              style={{
+                background: viewMode === "split" ? "#191922" : "var(--line)",
+                color: viewMode === "split" ? "#FFFFFF" : "var(--text-3)",
+                fontSize: 10,
+                fontWeight: 700,
+                padding: "1px 6px",
+                borderRadius: 10,
+              }}
+            >
+              {filteredTrips.length}
+            </span>
+          </button>
 
-              {hasActiveFilters && (
-                <button
-                  type="button"
-                  onClick={resetAllFilters}
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 4,
-                    fontSize: 10.5,
-                    fontWeight: 700,
-                    padding: "2px 8px",
-                    borderRadius: 4,
-                    background: "rgba(2, 132, 199, 0.1)",
-                    color: "#0284c7",
-                    border: "1px solid rgba(2, 132, 199, 0.25)",
-                    cursor: "pointer",
-                  }}
-                  title="Reset all filters to view all trips"
-                >
-                  <SvgCross size={10} color="#0284c7" />
-                  <span>Show All ({trips.length} Trips)</span>
-                </button>
-              )}
+          {/* Tab 2: Full Map Focus */}
+          <button
+            type="button"
+            onClick={() => {
+              setViewMode("map");
+              if (!activeTripId && filteredTrips.length > 0) {
+                openTrip(filteredTrips[0].id);
+              }
+            }}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 6,
+              padding: "6px 14px",
+              borderRadius: 6,
+              fontSize: 12,
+              fontWeight: viewMode === "map" ? 700 : 500,
+              background: viewMode === "map" ? "#FFFFFF" : "var(--surface-2)",
+              color: viewMode === "map" ? "#191922" : "var(--text-2)",
+              border: viewMode === "map" ? "1px solid #191922" : "1px solid var(--line)",
+              boxShadow: viewMode === "map" ? "0 1px 3px rgba(0,0,0,0.06)" : "none",
+              cursor: "pointer",
+            }}
+          >
+            <SvgMap size={13} color={viewMode === "map" ? "#191922" : "currentColor"} />
+            <span>Full Map Focus</span>
+          </button>
+
+          {/* Tab 3: Corridor Table */}
+          <button
+            type="button"
+            onClick={() => setViewMode("table")}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 6,
+              padding: "6px 14px",
+              borderRadius: 6,
+              fontSize: 12,
+              fontWeight: viewMode === "table" ? 700 : 500,
+              background: viewMode === "table" ? "#FFFFFF" : "var(--surface-2)",
+              color: viewMode === "table" ? "#191922" : "var(--text-2)",
+              border: viewMode === "table" ? "1px solid #191922" : "1px solid var(--line)",
+              boxShadow: viewMode === "table" ? "0 1px 3px rgba(0,0,0,0.06)" : "none",
+              cursor: "pointer",
+            }}
+          >
+            <SvgFlag size={13} color={viewMode === "table" ? "#191922" : "currentColor"} />
+            <span>Corridor Table</span>
+          </button>
+
+          {/* Tab 4: Unassigned Demand */}
+          <button
+            type="button"
+            onClick={() => setViewMode("unassigned")}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 6,
+              padding: "6px 14px",
+              borderRadius: 6,
+              fontSize: 12,
+              fontWeight: viewMode === "unassigned" ? 700 : 500,
+              background: viewMode === "unassigned" ? "#FFFFFF" : "var(--surface-2)",
+              color: viewMode === "unassigned" ? "#191922" : "var(--text-2)",
+              border: viewMode === "unassigned" ? "1px solid #191922" : "1px solid var(--line)",
+              boxShadow: viewMode === "unassigned" ? "0 1px 3px rgba(0,0,0,0.06)" : "none",
+              cursor: "pointer",
+            }}
+          >
+            <SvgUser size={13} color={viewMode === "unassigned" ? "#191922" : "currentColor"} />
+            <span>Unassigned Demand</span>
+            <span
+              style={{
+                background: viewMode === "unassigned" ? "#191922" : "var(--line)",
+                color: viewMode === "unassigned" ? "#FFFFFF" : "var(--text-3)",
+                fontSize: 10,
+                fontWeight: 700,
+                padding: "1px 6px",
+                borderRadius: 10,
+              }}
+            >
+              {unassignedDemand.length}
+            </span>
+          </button>
+        </div>
+
+        {/* Quick link to Route Planning if unassigned demand exists */}
+        {unassignedDemand.length > 0 && (
+          <Link
+            to={`/w/corporate_live/route-planning?date=${date}${siteId ? `&site_id=${siteId}` : ""}`}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 6,
+              fontSize: 11.5,
+              fontWeight: 600,
+              color: "#191922",
+              textDecoration: "none",
+              padding: "4px 10px",
+              borderRadius: 5,
+              border: "1px solid var(--line)",
+              background: "#FFFFFF",
+            }}
+          >
+            <span>Route Planning ({unassignedDemand.length} Unassigned) ➔</span>
+          </Link>
+        )}
+      </div>
+
+      {/* 5. VIEW 1: CORRIDORS & MAP (SPLIT CONSOLE) */}
+      {viewMode === "split" && (
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: activeTripId && detail ? "420px minmax(0, 1fr)" : "1fr",
+            gap: 12,
+            alignItems: "start",
+          }}
+        >
+          {/* Left: 1,000-Trip High Density Scalable Ledger */}
+          <div style={{ minWidth: 0 }}>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                marginBottom: 6,
+                flexWrap: "wrap",
+                gap: 6,
+              }}
+            >
+              {/* Title & Instant "Clear Filter / Show All" */}
+              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text-3)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+                  Active Ledger ({filteredTrips.length}{trips.length !== filteredTrips.length ? ` of ${trips.length}` : ""} {filteredTrips.length === 1 ? "Trip" : "Trips"})
+                </span>
+
+                {hasActiveFilters && (
+                  <button
+                    type="button"
+                    onClick={resetAllFilters}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 4,
+                      fontSize: 10.5,
+                      fontWeight: 700,
+                      padding: "2px 8px",
+                      borderRadius: 4,
+                      background: "var(--surface-2)",
+                      color: "#191922",
+                      border: "1px solid var(--line)",
+                      cursor: "pointer",
+                    }}
+                    title="Reset all filters to view all trips"
+                  >
+                    <SvgCross size={10} color="#191922" />
+                    <span>Show All ({trips.length} Trips)</span>
+                  </button>
+                )}
+              </div>
+
+              {/* View Mode Toggle: Return to Full Table */}
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                {activeTripId && detail && (
+                  <button
+                    type="button"
+                    onClick={closeTrip}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 4,
+                      fontSize: 10.5,
+                      fontWeight: 650,
+                      padding: "2px 8px",
+                      borderRadius: 4,
+                      background: "var(--surface-2)",
+                      color: "var(--text-2)",
+                      border: "1px solid var(--line)",
+                      cursor: "pointer",
+                    }}
+                    title="Close Cockpit to view full-width ledger table"
+                  >
+                    <span>⛶ Full Ledger Table</span>
+                  </button>
+                )}
+                <span style={{ fontSize: 10.5, color: "var(--text-3)" }}>
+                  Sorted by priority
+                </span>
+              </div>
             </div>
 
-            {/* View Mode Toggle: Return to Full Table */}
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              {activeTripId && detail && (
+            <DispatcherTripLedger
+              trips={filteredTrips}
+              activeTripId={activeTripId}
+              isSplitView={Boolean(activeTripId && detail)}
+              onSelectTrip={(id) => openTrip(id)}
+              onAction={(actionType, id) => runAction(actionType, id)}
+              selectedTripIds={selectedTripIds}
+              onToggleSelectTrip={handleToggleSelectTrip}
+              onToggleSelectAll={handleToggleSelectAll}
+            />
+          </div>
+
+          {/* Right: Active Trip Cockpit & Dual-OTP Verification */}
+          {activeTripId && detail && (
+            <div style={{ minWidth: 0 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+                <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text-3)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+                  Active Cockpit &amp; Boarding Manifest
+                </span>
                 <button
                   type="button"
                   onClick={closeTrip}
@@ -613,87 +859,309 @@ export default function EtmsDispatcher() {
                     alignItems: "center",
                     gap: 4,
                     fontSize: 10.5,
-                    fontWeight: 650,
-                    padding: "2px 8px",
-                    borderRadius: 4,
-                    background: "var(--surface-2)",
-                    color: "var(--text-2)",
-                    border: "1px solid var(--line)",
+                    fontWeight: 600,
+                    padding: "1px 7px",
+                    borderRadius: 3,
+                    background: "transparent",
+                    color: "var(--text-3)",
+                    border: "none",
                     cursor: "pointer",
                   }}
-                  title="Close Cockpit to view full-width ledger table"
+                  title="Collapse Cockpit to expand table"
                 >
-                  <span>⛶ Full Ledger Table</span>
+                  <span>✕ Close</span>
+                </button>
+              </div>
+
+              <DispatcherActiveCockpit
+                detail={detail}
+                site={sites.find((s) => s.id === Number(detail.site_id)) || null}
+                nowTs={nowTs}
+                onClose={closeTrip}
+                onAction={(actionType, id, body) => runAction(actionType, id, body)}
+                onBoardStop={(s) => {
+                  setBoardModalStop(s);
+                  setOtpInput(s.demo_otp || "");
+                }}
+                onNoShowStop={(s) => handleNoShowClick(s)}
+                onMidDropStop={(s) => {
+                  setMidDropModalStop(s);
+                  setMidDropLoc("Metro Station Junction");
+                }}
+                simulatingGps={simulatingGps}
+                onSimulateGps={handleSimulateGps}
+              />
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 6. VIEW 2: FULL MAP FOCUS (LIVE RADAR & GPS CORRIDORS) */}
+      {viewMode === "map" && (
+        <div style={{ background: "#FFFFFF", border: "1px solid var(--line)", borderRadius: 8, padding: 12 }}>
+          {/* Top Control Strip inside Full Map */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              marginBottom: 10,
+              gap: 10,
+              flexWrap: "wrap",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+              <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text-3)", textTransform: "uppercase" }}>
+                Select Active Trip Corridor:
+              </span>
+              <select
+                className="input select"
+                value={activeTripId || ""}
+                onChange={(e) => openTrip(e.target.value)}
+                style={{ fontSize: 12, padding: "5px 10px", minWidth: 260 }}
+              >
+                {filteredTrips.length === 0 && <option value="">No trips available</option>}
+                {filteredTrips.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    Trip #{t.trip_id || t.id} · {t.vehicle_reg || "Unassigned"} · {t.driver_name || "No Driver"} ({t.status})
+                  </option>
+                ))}
+              </select>
+
+              {detail && (
+                <div style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 11.5, color: "var(--text-2)" }}>
+                  <span style={{ fontWeight: 650, color: "#191922" }}>
+                    {detail.vehicle_reg || "No Vehicle"} ({detail.vehicle_model || "Cab"})
+                  </span>
+                  <span>·</span>
+                  <span>{detail.driver_name || "No Driver"} ({detail.driver_phone || "No phone"})</span>
+                  <span>·</span>
+                  <span style={{ textTransform: "uppercase", fontWeight: 700, color: "var(--text-3)" }}>
+                    {detail.status}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              {detail && (
+                <button
+                  type="button"
+                  className="btn small"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 6,
+                    fontSize: 11,
+                    fontWeight: 650,
+                    background: "#191922",
+                    color: "#FFFFFF",
+                    border: "1px solid #191922",
+                  }}
+                  onClick={handleSimulateGps}
+                  disabled={simulatingGps}
+                >
+                  <SvgBolt size={12} color="#FFFFFF" />
+                  <span>{simulatingGps ? "Moving GPS..." : "Simulate Live GPS Ping"}</span>
                 </button>
               )}
-              <span style={{ fontSize: 10.5, color: "var(--text-3)" }}>
-                Sorted by priority
-              </span>
+              <button
+                type="button"
+                className="btn small"
+                style={{ fontSize: 11, fontWeight: 600, background: "var(--surface-2)", border: "1px solid var(--line)" }}
+                onClick={() => setViewMode("split")}
+              >
+                Open Side Manifest ➔
+              </button>
             </div>
+          </div>
+
+          {/* Leaflet Map with GPS coordinates and stops */}
+          <div style={{ borderRadius: 6, overflow: "hidden", border: "1px solid var(--line)" }}>
+            <EtmsTripLeafletMap
+              detail={detail || (filteredTrips.length > 0 ? filteredTrips[0] : null)}
+              site={sites.find((s) => s.id === Number(siteId || detail?.site_id)) || null}
+              height={580}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* 7. VIEW 3: CORRIDOR TABLE (FULL-WIDTH EXPANDED LEDGER) */}
+      {viewMode === "table" && (
+        <div style={{ minWidth: 0 }}>
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              marginBottom: 8,
+              flexWrap: "wrap",
+              gap: 6,
+            }}
+          >
+            <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text-3)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+              All Corridors &amp; Dispatch Fleet ({filteredTrips.length} Trips)
+            </span>
+            <button
+              type="button"
+              onClick={() => setViewMode("split")}
+              className="btn small"
+              style={{ fontSize: 11, fontWeight: 600, background: "var(--surface-2)", border: "1px solid var(--line)" }}
+            >
+              Split View (Ledger + Cockpit) ➔
+            </button>
           </div>
 
           <DispatcherTripLedger
             trips={filteredTrips}
             activeTripId={activeTripId}
-            isSplitView={Boolean(activeTripId && detail)}
-            onSelectTrip={(id) => openTrip(id)}
+            isSplitView={false}
+            onSelectTrip={(id) => {
+              openTrip(id);
+              setViewMode("split");
+            }}
             onAction={(actionType, id) => runAction(actionType, id)}
             selectedTripIds={selectedTripIds}
             onToggleSelectTrip={handleToggleSelectTrip}
             onToggleSelectAll={handleToggleSelectAll}
           />
         </div>
+      )}
 
-        {/* Right: Active Trip Cockpit & Dual-OTP Verification */}
-        {activeTripId && detail && (
-          <div style={{ minWidth: 0 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
-              <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text-3)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
-                Active Cockpit &amp; Boarding Manifest
-              </span>
-              <button
-                type="button"
-                onClick={closeTrip}
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 4,
-                  fontSize: 10.5,
-                  fontWeight: 600,
-                  padding: "1px 7px",
-                  borderRadius: 3,
-                  background: "transparent",
-                  color: "var(--text-3)",
-                  border: "none",
-                  cursor: "pointer",
-                }}
-                title="Collapse Cockpit to expand table"
-              >
-                <span>✕ Close</span>
-              </button>
+      {/* 8. VIEW 4: UNASSIGNED DEMAND (ROSTER WITHOUT CABS) */}
+      {viewMode === "unassigned" && (
+        <div style={{ background: "#FFFFFF", border: "1px solid var(--line)", borderRadius: 8, padding: 14 }}>
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              marginBottom: 12,
+              paddingBottom: 10,
+              borderBottom: "1px solid var(--line)",
+              flexWrap: "wrap",
+              gap: 10,
+            }}
+          >
+            <div>
+              <div style={{ fontSize: 13, fontWeight: 700, color: "#191922" }}>
+                Unassigned Roster Demand ({unassignedDemand.length} Passengers)
+              </div>
+              <div style={{ fontSize: 11, color: "var(--text-3)", marginTop: 2 }}>
+                Employees scheduled on {date} who are not assigned to any active vehicle trip corridor.
+              </div>
             </div>
 
-            <DispatcherActiveCockpit
-              detail={detail}
-              site={sites.find((s) => s.id === Number(detail.site_id)) || null}
-              nowTs={nowTs}
-              onClose={closeTrip}
-              onAction={(actionType, id, body) => runAction(actionType, id, body)}
-              onBoardStop={(s) => {
-                setBoardModalStop(s);
-                setOtpInput(s.demo_otp || "");
+            <Link
+              to={`/w/corporate_live/route-planning?date=${date}${siteId ? `&site_id=${siteId}` : ""}`}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                padding: "7px 14px",
+                borderRadius: 6,
+                background: "#191922",
+                color: "#FFFFFF",
+                fontSize: 12,
+                fontWeight: 650,
+                textDecoration: "none",
               }}
-              onNoShowStop={(s) => handleNoShowClick(s)}
-              onMidDropStop={(s) => {
-                setMidDropModalStop(s);
-                setMidDropLoc("Metro Station Junction");
-              }}
-              simulatingGps={simulatingGps}
-              onSimulateGps={handleSimulateGps}
-            />
+            >
+              <SvgBolt size={12} color="#FFFFFF" />
+              <span>Generate Routes in Route Planning (AI) ➔</span>
+            </Link>
           </div>
-        )}
-      </div>
+
+          {unassignedDemand.length === 0 ? (
+            <div style={{ padding: "40px 16px", textAlign: "center", color: "var(--text-3)", fontSize: 12 }}>
+              ✓ All employees scheduled for {date} are assigned to active trips! No unassigned demand.
+            </div>
+          ) : (
+            <div style={{ overflowX: "auto" }}>
+              <table className="table" style={{ width: "100%", fontSize: 11.5 }}>
+                <thead>
+                  <tr style={{ background: "var(--surface-2)", color: "var(--text-3)", textAlign: "left" }}>
+                    <th style={{ padding: "6px 10px" }}>EMP CODE</th>
+                    <th style={{ padding: "6px 10px" }}>PASSENGER NAME</th>
+                    <th style={{ padding: "6px 10px" }}>DEPARTMENT</th>
+                    <th style={{ padding: "6px 10px" }}>SHIFT</th>
+                    <th style={{ padding: "6px 10px" }}>LEG</th>
+                    <th style={{ padding: "6px 10px" }}>PICKUP / DROP LOCATION</th>
+                    <th style={{ padding: "6px 10px" }}>STATUS</th>
+                    <th style={{ padding: "6px 10px", textAlign: "right" }}>ACTION</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {unassignedDemand.map((r, idx) => (
+                    <tr key={r.id || idx} style={{ borderBottom: "1px solid var(--line)" }}>
+                      <td style={{ padding: "6px 10px", fontWeight: 700, fontFamily: "monospace" }}>
+                        {r.emp_code || r.employee_code || `EMP-${r.employee_id || idx + 1}`}
+                      </td>
+                      <td style={{ padding: "6px 10px", fontWeight: 600, color: "#191922" }}>
+                        {r.employee_name || r.name || "Passenger"}
+                      </td>
+                      <td style={{ padding: "6px 10px", color: "var(--text-2)" }}>
+                        {r.department || "General"}
+                      </td>
+                      <td style={{ padding: "6px 10px", fontFamily: "monospace" }}>
+                        {r.shift_code || "Standard"}
+                      </td>
+                      <td style={{ padding: "6px 10px" }}>
+                        <span
+                          style={{
+                            display: "inline-block",
+                            padding: "1px 6px",
+                            borderRadius: 3,
+                            fontSize: 10,
+                            fontWeight: 700,
+                            background: r.leg === "drop" ? "rgba(180, 83, 9, 0.1)" : "rgba(2, 132, 199, 0.1)",
+                            color: r.leg === "drop" ? "#b45309" : "#0284c7",
+                          }}
+                        >
+                          {r.leg ? r.leg.toUpperCase() : "IN"}
+                        </span>
+                      </td>
+                      <td style={{ padding: "6px 10px", color: "var(--text-2)", maxWidth: 280 }}>
+                        {r.pickup_address || r.drop_address || r.landmark || "Corporate Campus Hub"}
+                      </td>
+                      <td style={{ padding: "6px 10px" }}>
+                        <span
+                          style={{
+                            display: "inline-block",
+                            padding: "1px 6px",
+                            borderRadius: 3,
+                            fontSize: 10,
+                            fontWeight: 650,
+                            background: "var(--surface-2)",
+                            color: "var(--text-2)",
+                            border: "1px solid var(--line)",
+                          }}
+                        >
+                          {r.status || "unrouted"}
+                        </span>
+                      </td>
+                      <td style={{ padding: "6px 10px", textAlign: "right" }}>
+                        <Link
+                          to={`/w/corporate_live/route-planning?date=${date}&shift=${r.shift_code || ""}`}
+                          style={{
+                            fontSize: 11,
+                            fontWeight: 650,
+                            color: "#191922",
+                            textDecoration: "underline",
+                          }}
+                        >
+                          Route ➔
+                        </Link>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* 5. FLOATING BOTTOM BULK DISPATCH ACTION STRIP */}
       {!activeTripId && selectedAllocatedCount > 0 && (
