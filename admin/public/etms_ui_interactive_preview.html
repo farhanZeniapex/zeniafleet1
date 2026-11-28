@@ -558,8 +558,32 @@
       </button>
     </div>
 
-    <!-- Dispatcher Ledger & Cockpit Preview -->
-    <div style="display: grid; grid-template-columns: 1fr 380px; gap: 14px;" id="disp-main-grid">
+    <!-- 4 High-Density View Mode Selector Tabs -->
+    <div style="display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border); padding-bottom: 10px; margin-bottom: 14px; flex-wrap: wrap; gap: 8px;">
+      <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+        <button class="filter-btn primary" id="disp-tab-split" onclick="switchDispTab('split')" style="font-size: 12px; height: 32px; padding: 0 14px; display: inline-flex; align-items: center; gap: 6px;">
+          <span>📡 Corridors &amp; Map</span>
+          <span style="background: rgba(0,0,0,0.15); padding: 1px 6px; border-radius: 10px; font-size: 10px; font-weight: 700;" id="badge-corridors-count">2</span>
+        </button>
+        <button class="filter-btn" id="disp-tab-map" onclick="switchDispTab('map')" style="font-size: 12px; height: 32px; padding: 0 14px; display: inline-flex; align-items: center; gap: 6px;">
+          <span>🗺️ Full Map Focus</span>
+        </button>
+        <button class="filter-btn" id="disp-tab-table" onclick="switchDispTab('table')" style="font-size: 12px; height: 32px; padding: 0 14px; display: inline-flex; align-items: center; gap: 6px;">
+          <span>📋 Corridor Table</span>
+        </button>
+        <button class="filter-btn" id="disp-tab-unassigned" onclick="switchDispTab('unassigned')" style="font-size: 12px; height: 32px; padding: 0 14px; display: inline-flex; align-items: center; gap: 6px;">
+          <span>👥 Unassigned Demand</span>
+          <span style="background: rgba(0,0,0,0.08); padding: 1px 6px; border-radius: 10px; font-size: 10px; font-weight: 700;">368</span>
+        </button>
+      </div>
+
+      <a href="http://localhost:3016/w/corporate_live/route-planning" target="_blank" style="display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 650; color: #191922; text-decoration: none; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--border); background: #ffffff;">
+        <span>Route Planning (AI) ➔</span>
+      </a>
+    </div>
+
+    <!-- VIEW 2.1: CORRIDORS & MAP (SPLIT CONSOLE) -->
+    <div style="display: grid; grid-template-columns: 1fr 380px; gap: 14px;" id="disp-sec-split">
       <!-- Left: Active Trips Table -->
       <div class="card" style="padding: 0; overflow: hidden;">
         <div style="padding: 10px 14px; background: var(--band); border-bottom: 1px solid var(--border); font-weight: 700; font-size: 12px; display: flex; justify-content: space-between;">
@@ -593,13 +617,15 @@
           <span>Trip Cockpit Radar</span>
           <span style="color: var(--success); font-size: 11px; font-weight: 700;">● Live GPS Telemetry</span>
         </div>
-        <div style="background: #e2e8f0; height: 180px; border-radius: 8px; display: flex; align-items: center; justify-content: center; color: #64748b; font-weight: 600; font-size: 12px; margin-bottom: 10px; border: 1px solid #cbd5e1;">
-          🗺️ Live Leaflet Map & GPS Radar View
+        <div style="background: #f1f5f9; height: 180px; border-radius: 8px; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #475569; font-weight: 600; font-size: 12px; margin-bottom: 10px; border: 1px solid var(--border);">
+          <div style="font-size: 24px; margin-bottom: 4px;">🛰️</div>
+          <div>Live GPS Radar &amp; Moving Vehicle Marker</div>
+          <div style="font-size: 10px; color: var(--text-muted); margin-top: 2px;">Leaflet / OpenStreetMap Road Geometry</div>
         </div>
         <div style="font-size: 11.5px; border-top: 1px solid var(--border); padding-top: 8px;">
           <div style="display: flex; justify-content: space-between; margin-bottom: 4px;">
             <span style="color: var(--text-muted);">Active Cab:</span>
-            <strong>GJ01AB1234 (Sedan)</strong>
+            <strong>GJ01CD1234 (Suzuki Dzire)</strong>
           </div>
           <div style="display: flex; justify-content: space-between; margin-bottom: 4px;">
             <span style="color: var(--text-muted);">Driver:</span>
@@ -607,8 +633,169 @@
           </div>
           <div style="display: flex; justify-content: space-between; margin-bottom: 4px;">
             <span style="color: var(--text-muted);">Boarding:</span>
-            <strong style="color: var(--success);">3 of 4 Pax Boarded (OTP Verified)</strong>
+            <strong style="color: var(--success);">3 of 4 Pax Boarded (Dual-OTP Verified)</strong>
           </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- VIEW 2.2: FULL MAP FOCUS -->
+    <div id="disp-sec-map" style="display: none;">
+      <div class="card" style="padding: 14px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
+          <div style="display: flex; align-items: center; gap: 10px;">
+            <strong style="font-size: 12px; text-transform: uppercase; color: var(--text-muted);">Active Corridor:</strong>
+            <select class="select" style="width: 260px; height: 32px; font-size: 12px;">
+              <option>Trip #2 · GJ01CD1234 (Ramesh Patel) · SFT-1430</option>
+              <option>Trip #1 · GJ18AB5678 (Gopal Bhai) · SFT-1430</option>
+            </select>
+            <span style="font-size: 11.5px; color: var(--text-muted);">4 Stops · 18.4 km Corridor · ETA 19:32</span>
+          </div>
+          <div style="display: flex; gap: 8px;">
+            <button class="filter-btn primary" onclick="showToast('Simulating real-time vehicle GPS movement along road network')" style="font-size: 11.5px; height: 30px;">
+              ⚡ Simulate Live GPS Ping
+            </button>
+            <button class="filter-btn" onclick="switchDispTab('split')" style="font-size: 11.5px; height: 30px;">
+              Open Side Manifest ➔
+            </button>
+          </div>
+        </div>
+
+        <!-- Simulated Full-Screen Leaflet Viewport -->
+        <div style="background: #f8fafc; height: 500px; border-radius: 8px; border: 1px solid var(--border); position: relative; overflow: hidden; display: flex; align-items: center; justify-content: center;">
+          <div style="position: absolute; top: 12px; left: 12px; background: rgba(255,255,255,0.92); border: 1px solid var(--border); border-radius: 6px; padding: 8px 12px; font-size: 11px; z-index: 10; box-shadow: 0 2px 6px rgba(0,0,0,0.06);">
+            <div><strong>Site Hub:</strong> Vishva Enterprise - Adalaj Campus</div>
+            <div style="color: var(--text-muted);">Corridor: S.G. Highway ➔ Science City ➔ Campus</div>
+          </div>
+          <div style="text-align: center; color: var(--text-muted);">
+            <div style="font-size: 48px; margin-bottom: 8px;">🗺️</div>
+            <div style="font-size: 14px; font-weight: 700; color: #191922;">Full Map Focus (Live Leaflet GPS Radar)</div>
+            <div style="font-size: 12px; max-width: 480px; margin: 6px auto 0;">
+              Interactive high-density vector map with live road snapping, pickup sequence pins, escort vehicle indicators, and real-time GPS telemetry.
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- VIEW 2.3: CORRIDOR TABLE -->
+    <div id="disp-sec-table" style="display: none;">
+      <div class="card" style="padding: 0; overflow: hidden;">
+        <div style="padding: 10px 14px; background: var(--band); border-bottom: 1px solid var(--border); font-weight: 700; font-size: 12px; display: flex; justify-content: space-between;">
+          <span>All Corridors &amp; Dispatch Fleet (Full Ledger View)</span>
+          <button class="filter-btn" onclick="switchDispTab('split')" style="height: 24px; font-size: 11px;">Split View ➔</button>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>TRIP ID</th>
+              <th>CORRIDOR NAME</th>
+              <th>SHIFT</th>
+              <th>VEHICLE REG</th>
+              <th>DRIVER</th>
+              <th>CAPACITY &amp; OCCUPANCY</th>
+              <th>STATUS</th>
+              <th style="text-align: right;">ACTION</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>TRIP-02</code></td>
+              <td><strong>Science City ➔ Adalaj Hub</strong></td>
+              <td>SFT-1430-2330</td>
+              <td><strong>GJ01CD1234</strong> (Dzire)</td>
+              <td>Ramesh Patel (+91 98765 11111)</td>
+              <td>4 / 4 Pax (100% full)</td>
+              <td><span class="tag-draft">planned</span></td>
+              <td style="text-align: right;"><button class="filter-btn primary" style="height: 24px; font-size: 11px;" onclick="showToast('Dispatch initiated')">Dispatch ⚡</button></td>
+            </tr>
+            <tr>
+              <td><code>TRIP-01</code></td>
+              <td><strong>Bopal Junction ➔ Adalaj Hub</strong></td>
+              <td>SFT-1430-2330</td>
+              <td><strong>GJ18AB5678</strong> (Ertiga)</td>
+              <td>Gopal Bhai (+91 98765 43210)</td>
+              <td>5 / 6 Pax (83% full)</td>
+              <td><span class="tag-draft">planned</span></td>
+              <td style="text-align: right;"><button class="filter-btn primary" style="height: 24px; font-size: 11px;" onclick="showToast('Dispatch initiated')">Dispatch ⚡</button></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- VIEW 2.4: UNASSIGNED DEMAND (ROSTER DEMAND WITHOUT CABS) -->
+    <div id="disp-sec-unassigned" style="display: none;">
+      <div class="card" style="padding: 14px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--border); flex-wrap: wrap; gap: 8px;">
+          <div>
+            <div style="font-size: 13px; font-weight: 800; color: #191922;">Unassigned Demand (368 Corporate Commuters)</div>
+            <div style="font-size: 11.5px; color: var(--text-muted); margin-top: 2px;">
+              Employees scheduled in roster who have not yet been assigned to a vehicle trip corridor.
+            </div>
+          </div>
+          <a href="http://localhost:3016/w/corporate_live/route-planning" target="_blank" class="filter-btn primary" style="height: 32px; font-size: 12px; text-decoration: none; display: inline-flex; align-items: center; gap: 6px;">
+            <span>⚡ Generate Routes in Route Planning (AI) ➔</span>
+          </a>
+        </div>
+
+        <div style="overflow-x: auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>EMP CODE</th>
+                <th>PASSENGER NAME</th>
+                <th>DEPARTMENT</th>
+                <th>SHIFT</th>
+                <th>LEG</th>
+                <th>PICKUP / DROP LOCATION</th>
+                <th>STATUS</th>
+                <th style="text-align: right;">ACTION</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>EMP-287</code></td>
+                <td><strong>Vish-287</strong></td>
+                <td>Operations</td>
+                <td>SFT-2330-0830</td>
+                <td><span style="font-size: 10px; font-weight: 700; color: #0284c7; background: rgba(2,132,199,0.1); padding: 1px 6px; border-radius: 3px;">IN</span></td>
+                <td>Pushpak City ➔ Corporate Campus</td>
+                <td><span class="tag-draft">unrouted</span></td>
+                <td style="text-align: right;"><a href="http://localhost:3016/w/corporate_live/route-planning" target="_blank" style="font-size: 11px; font-weight: 700; color: #191922;">Plan Route ➔</a></td>
+              </tr>
+              <tr>
+                <td><code>EMP-288</code></td>
+                <td><strong>Vish-288</strong></td>
+                <td>Operations</td>
+                <td>SFT-2330-0830</td>
+                <td><span style="font-size: 10px; font-weight: 700; color: #0284c7; background: rgba(2,132,199,0.1); padding: 1px 6px; border-radius: 3px;">IN</span></td>
+                <td>Pushpak City ➔ Corporate Campus</td>
+                <td><span class="tag-draft">unrouted</span></td>
+                <td style="text-align: right;"><a href="http://localhost:3016/w/corporate_live/route-planning" target="_blank" style="font-size: 11px; font-weight: 700; color: #191922;">Plan Route ➔</a></td>
+              </tr>
+              <tr>
+                <td><code>EMP-289</code></td>
+                <td><strong>Vish-289</strong></td>
+                <td>Engineering</td>
+                <td>SFT-2330-0830</td>
+                <td><span style="font-size: 10px; font-weight: 700; color: #b45309; background: rgba(180,83,9,0.1); padding: 1px 6px; border-radius: 3px;">OUT</span></td>
+                <td>Corporate Campus ➔ Sunshine Residency</td>
+                <td><span class="tag-draft">unrouted</span></td>
+                <td style="text-align: right;"><a href="http://localhost:3016/w/corporate_live/route-planning" target="_blank" style="font-size: 11px; font-weight: 700; color: #191922;">Plan Route ➔</a></td>
+              </tr>
+              <tr>
+                <td><code>EMP-290</code></td>
+                <td><strong>Vish-290</strong></td>
+                <td>Engineering</td>
+                <td>SFT-2330-0830</td>
+                <td><span style="font-size: 10px; font-weight: 700; color: #b45309; background: rgba(180,83,9,0.1); padding: 1px 6px; border-radius: 3px;">OUT</span></td>
+                <td>Corporate Campus ➔ Kailash Shivalay</td>
+                <td><span class="tag-draft">unrouted</span></td>
+                <td style="text-align: right;"><a href="http://localhost:3016/w/corporate_live/route-planning" target="_blank" style="font-size: 11px; font-weight: 700; color: #191922;">Plan Route ➔</a></td>
+              </tr>
+            </tbody>
+          </table>
         </div>
       </div>
     </div>
@@ -860,6 +1047,28 @@
     }
 
     // Dispatcher Active Date Switcher
+    // Dispatcher 4 View Modes Switcher
+    function switchDispTab(tab) {
+      const tabs = ['split', 'map', 'table', 'unassigned'];
+      tabs.forEach(t => {
+        const btn = document.getElementById('disp-tab-' + t);
+        const sec = document.getElementById('disp-sec-' + t);
+        if (btn) {
+          if (t === tab) {
+            btn.classList.add('primary');
+            btn.style.background = '#191922';
+            btn.style.color = '#ffffff';
+          } else {
+            btn.classList.remove('primary');
+            btn.style.background = '#ffffff';
+            btn.style.color = 'var(--text)';
+          }
+        }
+        if (sec) sec.style.display = (t === tab) ? (t === 'split' ? 'grid' : 'block') : 'none';
+      });
+      showToast(`Switched view to: ${tab.toUpperCase()}`);
+    }
+
     function switchToActiveDate() {
       document.getElementById('curr-date-disp').innerText = "2026-12-11";
       document.getElementById('date-notice-bar').style.background = "#dcfce7";
