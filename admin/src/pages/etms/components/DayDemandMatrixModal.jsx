@@ -35,7 +35,7 @@ export default function DayDemandMatrixModal({
       estCabs,
       cleanTime: (sh.logout_time || sh.login_time || "00:00").slice(0, 5),
     };
-  }).filter((sr) => sr.total > 0 || sr.shift.code.includes("0330") || sr.shift.code.includes("0430"));
+  });
 
   return (
     <div
@@ -170,7 +170,11 @@ export default function DayDemandMatrixModal({
                       </span>
                     </td>
                     <td style={{ textAlign: "center" }}>
-                      {isPending ? (
+                      {sr.total === 0 ? (
+                        <span style={{ background: "#f1f5f9", color: "#64748b", padding: "2px 8px", borderRadius: 4, fontWeight: 700, fontSize: 10.5 }}>
+                          ⚪ No Demand
+                        </span>
+                      ) : isPending ? (
                         <span style={{ background: "#fef3c7", color: "#b45309", padding: "2px 8px", borderRadius: 4, fontWeight: 700, fontSize: 10.5 }}>
                           🟡 {sr.unassigned} Waiting
                         </span>

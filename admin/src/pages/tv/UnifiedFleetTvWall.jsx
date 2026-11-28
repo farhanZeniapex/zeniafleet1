@@ -12,6 +12,44 @@ import { useEtmsWebSocket } from "../etms/useEtmsWebSocket.js";
 const OSM_TILES = "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
 const SATELLITE_TILES = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
 
+function formatShortLocation(address = "", city = "") {
+  const target = `${address || ""} ${city || ""}`.trim();
+  if (!target) return "Gandhinagar / Ahmedabad";
+
+  if (/adalaj/i.test(target)) return "Adalaj, Gandhinagar";
+  if (/sargasan/i.test(target)) return "Sargasan, Gandhinagar";
+  if (/kudasan|capitol/i.test(target)) return "Kudasan, Gandhinagar";
+  if (/infocity/i.test(target)) return "Infocity, Gandhinagar";
+  if (/bhaijipura/i.test(target)) return "Bhaijipura, Gandhinagar";
+  if (/prahlad\s*nagar/i.test(target)) return "Prahlad Nagar, Ahmedabad";
+  if (/bopal/i.test(target)) return "Bopal, Ahmedabad";
+  if (/sg\s*highway|s\.g\.\s*highway/i.test(target)) return "SG Highway, Ahmedabad";
+  if (/kalupur/i.test(target)) return "Kalupur, Ahmedabad";
+  if (/sector\s*\d+/i.test(target)) {
+    const match = target.match(/sector\s*\d+/i);
+    return `${match[0]}, Gandhinagar`;
+  }
+
+  const parts = target.split(",").map((p) => p.trim()).filter(Boolean);
+  if (parts.length <= 2) return target;
+  const clean = parts.filter(
+    (p) => !/^(plot|flat|survey|block|shop|room|no\.?|opp\.?|near)?\s*\d+/i.test(p) &&
+      !/\b\d{6}\b/.test(p) && !/^(gujarat|india)$/i.test(p)
+  );
+  if (clean.length >= 2) return clean.slice(-2).join(", ");
+  if (clean.length === 1) return clean[0];
+  return parts.slice(-2).join(", ");
+}
+
+function splitHubName(name = "") {
+  if (!name || typeof name !== "string") return { comp: "Corporate Hub", camp: "" };
+  if (name.includes(" - ")) {
+    const [comp, camp] = name.split(" - ");
+    return { comp: comp.trim(), camp: camp.trim() };
+  }
+  return { comp: name, camp: "" };
+}
+
 // Vibrant NOC Palette for Distinct ETMS Corridors
 export const TV_ROUTE_PALETTE = [
   { stroke: "#38bdf8", glow: "#0284c7", fill: "rgba(56, 189, 248, 0.12)", text: "#38bdf8", name: "Sky Cyan" },     // Corridor 1: Sky Cyan
@@ -734,6 +772,9 @@ export default function UnifiedFleetTvWall() {
       const isFocused = clientFilter !== "all" && String(siteObj.customer_id) === String(clientFilter);
       const hubRadius = Number(siteObj.geofence_radius_m) || 200;
       const hubName = siteObj.name || "Corporate Campus";
+      const shortHubLabel = hubName.includes(" - ")
+        ? `${hubName.split(" - ")[0].split(" ")[0]} · ${hubName.split(" - ")[1].replace(/corporate|campus/gi, "").trim().split(" ")[0] || "Campus"}`
+        : hubName.replace(/corporate|enterprise|campus/gi, "").trim();
       const hubAddr = siteObj.city || siteObj.address || "Corporate Campus";
       const campusColor = isFocused ? "#38bdf8" : "#22c55e";
 
@@ -742,29 +783,56 @@ export default function UnifiedFleetTvWall() {
         html: `
           <div style="display:flex; flex-direction:column; align-items:center; cursor:pointer;">
             <div style="
-              width: 36px; height: 36px; border-radius: 50%;
+              width: 34px; height: 34px; border-radius: 50%;
               background: #090d16; border: 2px solid ${campusColor};
               box-shadow: 0 0 16px ${campusColor}99;
               display: flex; align-items: center; justify-content: center;
               transition: all 0.2s ease;
             ">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="${campusColor}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2" ry="2"/><path d="M9 22v-4h6v4"/><path d="M8 6h.01M16 6h.01M8 10h.01M16 10h.01M8 14h.01M16 14h.01"/></svg>
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="${campusColor}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2" ry="2"/><path d="M9 22v-4h6v4"/><path d="M8 6h.01M16 6h.01M8 10h.01M16 10h.01M8 14h.01M16 14h.01"/></svg>
             </div>
             <div style="
-              background: rgba(9, 13, 22, 0.95); color: ${campusColor}; font-size: 9.5px; font-weight: 800;
-              padding: 2px 7px; border-radius: 4px; border: 1px solid ${campusColor}; margin-top: 3px;
-              white-space: nowrap; box-shadow: 0 4px 10px rgba(0,0,0,0.6); letter-spacing: 0.04em;
+              background: rgba(9, 13, 22, 0.95); color: #ffffff; font-size: 9.5px; font-weight: 700;
+              padding: 2px 8px; border-radius: 12px; border: 1.5px solid ${campusColor}; margin-top: 3px;
+              white-space: nowrap; box-shadow: 0 4px 10px rgba(0,0,0,0.6); letter-spacing: 0.02em;
+              display: inline-flex; align-items: center; gap: 4px;
             ">
-              ${hubName.toUpperCase()}
+              <span style="width: 5px; height: 5px; border-radius: 50%; background: ${campusColor}; flex-shrink: 0;"></span>
+              <span>${shortHubLabel}</span>
             </div>
           </div>
         `,
-        iconSize: [160, 54],
-        iconAnchor: [80, 18],
+        iconSize: [140, 54],
+        iconAnchor: [70, 18],
       });
 
+      const { comp, camp } = splitHubName(hubName);
+      const shortLoc = formatShortLocation(siteObj.address, siteObj.city);
       const hubMarker = L.marker([hubLat, hubLng], { icon: hubIcon, zIndexOffset: 700 })
-        .bindTooltip(`<strong>${hubName}</strong><br/>${hubAddr} (${hubRadius}m Geofence Gate)<br/><span style="color:${campusColor};font-weight:700;">Click to focus campus</span>`, { direction: "top" })
+        .bindTooltip(
+          `
+          <div style="font-family: system-ui, -apple-system, sans-serif; line-height: 1.35; min-width: 170px; max-width: 220px; padding: 2px;">
+            <div style="font-weight: 800; font-size: 12px; color: #ffffff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+              ${comp}
+            </div>
+            ${camp ? `
+            <div style="font-weight: 600; font-size: 11px; color: #94a3b8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 2px;">
+              ${camp}
+            </div>` : ''}
+            <div style="font-size: 11px; color: #38bdf8; display: flex; align-items: center; gap: 4px; margin: 4px 0 5px; font-weight: 650; white-space: nowrap;">
+              <span>📍</span> <span>${shortLoc}</span>
+            </div>
+            <div style="display: inline-flex; align-items: center; gap: 4px; font-size: 10px; font-weight: 700; color: ${campusColor}; background: ${campusColor}20; padding: 2px 7px; border-radius: 4px; border: 1px solid ${campusColor}40;">
+              <span>🛡️</span> Geofence: ${hubRadius}m Gate
+            </div>
+          </div>
+          `,
+          {
+            direction: "top",
+            offset: [0, -18],
+            className: "zf-tv-compact-hub-tooltip",
+          }
+        )
         .addTo(layerGroup);
 
       hubMarker.on("click", () => {

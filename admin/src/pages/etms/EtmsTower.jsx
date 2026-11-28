@@ -199,7 +199,8 @@ export default function EtmsTower() {
         lat: Number(s.lat),
         lng: Number(s.lng),
         geofence_radius_m: Number(s.geofence_radius_m) || 200,
-        city: s.address || "",
+        address: s.address || "",
+        city: s.city || s.address || "",
       }));
     }
     const liveHub = live.data?.default_hub;

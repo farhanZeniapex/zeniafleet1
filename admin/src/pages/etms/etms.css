@@ -216,6 +216,111 @@
 .etms-dot--bad { background: var(--bad); }
 .etms-dot--brand { background: var(--brand); }
 
+/* Unified Enterprise 5-Card Operational KPI Strip */
+.etms-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 12px;
+  margin-bottom: 12px;
+  position: relative;
+  z-index: 1;
+}
+
+@media (max-width: 1200px) {
+  .etms-kpi-strip {
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  }
+}
+
+.etms-kpi-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px 14px;
+  min-height: 96px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.18s ease, border-color 0.18s ease;
+  cursor: pointer;
+  position: relative;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.02);
+  user-select: none;
+}
+
+.etms-kpi-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 5px 12px -2px rgba(15, 23, 42, 0.07);
+  border-color: var(--line-strong, #cbd5e1);
+}
+
+.etms-kpi-card.is-active {
+  border-color: var(--brand, #0284c7);
+  box-shadow: 0 0 0 1px var(--brand, #0284c7), 0 4px 12px -2px rgba(2, 132, 199, 0.15);
+  background: var(--brand-50, rgba(2, 132, 199, 0.03));
+}
+
+.etms-kpi-card__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+.etms-kpi-card__label {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.etms-kpi-card__badge {
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 4px;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.etms-kpi-card__body {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 3px 0 1px 0;
+}
+
+.etms-kpi-card__val {
+  font-size: 20px;
+  font-weight: 850;
+  color: var(--text-1);
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+
+.etms-kpi-card__unit {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-3);
+  margin-left: 3px;
+}
+
+.etms-kpi-card__sub {
+  font-size: 10.5px;
+  color: var(--text-3);
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: block;
+  max-width: 100%;
+}
+
 /* Primary & Action Buttons (Aligned to Ledger Light 34px) */
 .etms-btn {
   display: inline-flex;
@@ -595,16 +700,19 @@
 }
 
 .etms-hub-label {
-  background: var(--ink);
+  background: rgba(15, 23, 42, 0.92);
   color: #ffffff;
-  padding: 2px 8px;
-  border-radius: 6px;
-  font-size: 10px;
-  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 12px;
+  font-size: 9.5px;
+  font-weight: 650;
   white-space: nowrap;
   margin-top: 3px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
 }
 
 /* Glassmorphism Map HUD Overlay (TV-Wall & Floating Controls) */
@@ -866,4 +974,33 @@
 
 .zf-spin {
   animation: zfSpin 1s linear infinite;
+}
+
+/* Compact Hub & Campus Map Tooltips */
+.leaflet-tooltip.etms-hub-compact-tooltip {
+  max-width: 240px !important;
+  white-space: normal !important;
+  border-radius: 8px !important;
+  border: 1px solid var(--line, #cbd5e1) !important;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.16) !important;
+  background: #ffffff !important;
+  color: #0f172a !important;
+  padding: 8px 10px !important;
+}
+.leaflet-tooltip.etms-hub-compact-tooltip::before {
+  border-top-color: #ffffff !important;
+}
+
+.leaflet-tooltip.zf-tv-compact-hub-tooltip {
+  max-width: 240px !important;
+  white-space: normal !important;
+  border-radius: 8px !important;
+  border: 1px solid rgba(56, 189, 248, 0.3) !important;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4) !important;
+  background: #090d16 !important;
+  color: #ffffff !important;
+  padding: 8px 10px !important;
+}
+.leaflet-tooltip.zf-tv-compact-hub-tooltip::before {
+  border-top-color: #090d16 !important;
 }

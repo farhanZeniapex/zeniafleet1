@@ -82,6 +82,8 @@ export default function DispatcherTripLedger({
           const isHalted = t.status === "breakdown_halted" || t.status === "rescue_dispatched";
           const vehReg = t.fleet_vehicle?.registration_number;
           const vehModel = t.fleet_vehicle?.brand_model || t.vehicle_label;
+          const vehSeats = Number(t.fleet_vehicle?.seats) || Number(t.seats_total) || 6;
+          const isOverload = totalPax > vehSeats;
 
           return (
             <div
@@ -160,7 +162,28 @@ export default function DispatcherTripLedger({
                 </div>
 
                 <div style={{ flexShrink: 0 }}>
-                  {statusPill(t.status)}
+                  {isOverload ? (
+                    <span
+                      style={{
+                        background: "#fee2e2",
+                        color: "#dc2626",
+                        border: "1px solid #fca5a5",
+                        fontSize: 9.5,
+                        fontWeight: 800,
+                        padding: "1px 6px",
+                        borderRadius: 4,
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 3,
+                      }}
+                      title={`Trip #${t.id} has ${totalPax} pax in a ${vehSeats}S cab. Overload lock active.`}
+                    >
+                      <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="#dc2626" strokeWidth="2.5"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                      OVERLOAD BLOCKED
+                    </span>
+                  ) : (
+                    statusPill(t.status)
+                  )}
                 </div>
               </div>
 
@@ -225,28 +248,76 @@ export default function DispatcherTripLedger({
                   )}
 
                   {t.status === "dispatched" && (
-                    <button
-                      type="button"
-                      style={{
-                        height: 22,
-                        padding: "0 7px",
-                        fontSize: 10,
-                        fontWeight: 700,
-                        background: "#10b981",
-                        color: "#ffffff",
-                        borderRadius: 3,
-                        border: "none",
-                        cursor: "pointer",
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: 3,
-                      }}
-                      onClick={() => onAction("start", t.id)}
-                      title="Start trip"
-                    >
-                      <SvgPlay size={8} color="#fff" />
-                      <span>Start</span>
-                    </button>
+                    <div style={{ display: "inline-flex", gap: 3, alignItems: "center" }}>
+                      {isOverload ? (
+                        <>
+                          <button
+                            type="button"
+                            disabled={true}
+                            style={{
+                              height: 22,
+                              padding: "0 6px",
+                              fontSize: 9.5,
+                              fontWeight: 700,
+                              background: "#fee2e2",
+                              color: "#dc2626",
+                              borderRadius: 3,
+                              border: "1px solid #fca5a5",
+                              cursor: "not-allowed",
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 3,
+                              opacity: 0.95,
+                            }}
+                            title={`Capacity Safety Lockout: ${totalPax} passengers exceeds ${vehSeats} seats capacity. Cannot start trip until resolved at Cab Allocation Desk!`}
+                          >
+                            <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="#dc2626" strokeWidth="2.5"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                            <span>Locked</span>
+                          </button>
+                          <a
+                            href="/w/corporate_live/cab-allocation"
+                            style={{
+                              fontSize: 9.5,
+                              fontWeight: 700,
+                              color: "#ea580c",
+                              textDecoration: "none",
+                              padding: "2px 5px",
+                              border: "1px solid #fed7aa",
+                              background: "#fff7ed",
+                              borderRadius: 3,
+                              display: "inline-flex",
+                              alignItems: "center",
+                            }}
+                            title="Split corridor or reassign vehicle at Cab Allocation Desk"
+                          >
+                            Split ↗
+                          </a>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          style={{
+                            height: 22,
+                            padding: "0 7px",
+                            fontSize: 10,
+                            fontWeight: 700,
+                            background: "#10b981",
+                            color: "#ffffff",
+                            borderRadius: 3,
+                            border: "none",
+                            cursor: "pointer",
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 3,
+                          }}
+                          onClick={() => onAction("start", t.id)}
+                          title="Start trip"
+                        >
+                          <SvgPlay size={8} color="#fff" />
+                          <span>Start</span>
+                        </button>
+                      )}
+                    </div>
                   )}
 
                   {t.status === "on_trip" && (
@@ -398,6 +469,9 @@ export default function DispatcherTripLedger({
           const totalPax = t.seats_filled || stops.length || 0;
           const isHalted = t.status === "breakdown_halted" || t.status === "rescue_dispatched";
           const isAllocated = t.status === "allocated";
+          const vehReg = t.fleet_vehicle?.registration_number;
+          const vehSeats = Number(t.fleet_vehicle?.seats) || Number(t.seats_total) || 6;
+          const isOverload = totalPax > vehSeats;
 
           return (
             <div
@@ -558,29 +632,79 @@ export default function DispatcherTripLedger({
                 )}
 
                 {t.status === "dispatched" && (
-                  <button
-                    type="button"
-                    className="btn small"
-                    style={{
-                      height: 24,
-                      padding: "0 8px",
-                      fontSize: 10.5,
-                      fontWeight: 700,
-                      background: "#10b981",
-                      color: "#ffffff",
-                      borderRadius: 4,
-                      border: "none",
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: 4,
-                      cursor: "pointer",
-                    }}
-                    onClick={() => onAction("start", t.id)}
-                    title="Start cab trip"
-                  >
-                    <SvgPlay size={9} color="#ffffff" />
-                    <span>Start</span>
-                  </button>
+                  <div style={{ display: "inline-flex", gap: 4, alignItems: "center" }}>
+                    {isOverload ? (
+                      <>
+                        <button
+                          type="button"
+                          disabled={true}
+                          style={{
+                            height: 24,
+                            padding: "0 8px",
+                            fontSize: 10,
+                            fontWeight: 700,
+                            background: "#fee2e2",
+                            color: "#dc2626",
+                            borderRadius: 4,
+                            border: "1px solid #fca5a5",
+                            cursor: "not-allowed",
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 4,
+                            opacity: 0.95,
+                          }}
+                          title={`Capacity Hard Lockout: ${totalPax} passengers exceeds ${vehSeats} seats. Cannot start trip!`}
+                        >
+                          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#dc2626" strokeWidth="2.5"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                          <span>Start Blocked</span>
+                        </button>
+                        <a
+                          href="/w/corporate_live/cab-allocation"
+                          className="btn small"
+                          style={{
+                            height: 24,
+                            padding: "0 8px",
+                            fontSize: 10,
+                            background: "var(--brand, #f94f10)",
+                            color: "#ffffff",
+                            textDecoration: "none",
+                            fontWeight: 700,
+                            display: "inline-flex",
+                            alignItems: "center",
+                            border: "none",
+                            borderRadius: 4,
+                          }}
+                          title="Auto-Split corridor at Cab Allocation Desk"
+                        >
+                          Auto-Split ↗
+                        </a>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn small"
+                        style={{
+                          height: 24,
+                          padding: "0 8px",
+                          fontSize: 10.5,
+                          fontWeight: 700,
+                          background: "#10b981",
+                          color: "#ffffff",
+                          borderRadius: 4,
+                          border: "none",
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 4,
+                          cursor: "pointer",
+                        }}
+                        onClick={() => onAction("start", t.id)}
+                        title="Start cab trip"
+                      >
+                        <SvgPlay size={9} color="#ffffff" />
+                        <span>Start</span>
+                      </button>
+                    )}
+                  </div>
                 )}
 
                 {t.status === "breakdown_halted" && (

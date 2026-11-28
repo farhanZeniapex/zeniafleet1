@@ -144,6 +144,8 @@ async function optimizeRoutes({
   allowSmallCabs = false,
   usedVehicleIds = new Set(),
   usedDriverIds = new Set(),
+  employeeIds,
+  rosterIds,
 }) {
   const tid = Number(tenantId);
   const cid = Number(customerId);
@@ -187,17 +189,24 @@ async function optimizeRoutes({
   }
 
   // 2. Fetch Unassigned Roster entries for this shift and date
+  const rosterWhere = {
+    tenant_id: tid,
+    customer_id: cid,
+    site_id: sid,
+    shift_id: shid,
+    ride_date: rideDate,
+    direction,
+    trip_id: null,
+    status: { [Op.ne]: "cancelled" },
+  };
+  if (rosterIds && Array.isArray(rosterIds) && rosterIds.length > 0) {
+    rosterWhere.id = rosterIds;
+  } else if (employeeIds && Array.isArray(employeeIds) && employeeIds.length > 0) {
+    rosterWhere.employee_id = employeeIds;
+  }
+
   const rosterEntries = await models.etms_rosters.findAll({
-    where: {
-      tenant_id: tid,
-      customer_id: cid,
-      site_id: sid,
-      shift_id: shid,
-      ride_date: rideDate,
-      direction,
-      trip_id: null,
-      status: { [Op.ne]: "cancelled" },
-    },
+    where: rosterWhere,
     include: [{ model: models.etms_employees }],
   });
 
@@ -729,9 +738,12 @@ async function optimizeRoutes({
       if (assignedDrv) drv = assignedDrv;
     }
 
-    // Driver suggestion: pick an unused active driver
-    if (!drv) {
+    // Driver suggestion: only assign a free driver if vehicle is available
+    if (matchedVeh && !drv) {
       drv = availableDrivers.find((d) => !usedDriverIds.has(d.id));
+    }
+    if (!matchedVeh) {
+      drv = null;
     }
     if (drv) usedDriverIds.add(drv.id);
 
@@ -752,15 +764,8 @@ async function optimizeRoutes({
       est_duration_mins: estTransitMins,
       needs_escort: !!femaleAtRisk,
       safety_alert: femaleAtRisk ? "Night shift: Female passenger at first/last stop. Escort guard required." : null,
-      suggested_vehicle: matchedVeh ? {
-        id: matchedVeh.id,
-        registration_number: matchedVeh.registration_number,
-        brand_model: matchedVeh.brand_model,
-        seats: matchedVeh.seats,
-        turnaround_reused: reusableVehicleIds.has(matchedVeh.id),
-        label: `${matchedVeh.registration_number} · ${matchedVeh.brand_model || vehicleClass}`,
-      } : { id: null, label: vehicleClass },
-      suggested_driver: drv ? { id: drv.id, name: drv.name, phone: drv.phone_number } : null,
+      suggested_vehicle: { id: null, label: vehicleClass, seats: seatsCapacity },
+      suggested_driver: null,
       roster_ids: orderedEmployees.map((e) => e.roster_id),
       stops,
     });
@@ -835,7 +840,8 @@ async function commitRoutes({
   const tid = Number(tenantId);
   const cid = Number(customerId);
   const sid = Number(siteId);
-  const shid = Number(shiftId);
+  const isAllShifts = String(shiftId).toLowerCase() === "all" || !Number(shiftId);
+  const shid = isAllShifts ? null : Number(shiftId);
 
   if (!Array.isArray(routes) || !routes.length) {
     throw new Error("No routes provided to commit");
@@ -845,7 +851,10 @@ async function commitRoutes({
   const committedVehicleIds = new Set();
   const committedDriverIds = new Set();
 
-  const targetShift = await models.etms_shifts.findOne({ where: { tenant_id: tid, id: shid }, attributes: ["login_time", "logout_time"] });
+  let targetShift = null;
+  if (shid) {
+    targetShift = await models.etms_shifts.findOne({ where: { tenant_id: tid, id: shid }, attributes: ["login_time", "logout_time"] });
+  }
   const targetShiftMin = direction === "login"
     ? parseTimeToMinutes(targetShift?.login_time || "09:00:00")
     : parseTimeToMinutes(targetShift?.logout_time || "18:00:00");
@@ -881,11 +890,16 @@ async function commitRoutes({
   // Pre-snap corridor road geometries outside DB transaction to avoid holding locks during OSRM calls
   const snappedGeometries = await Promise.all(
     routes.map(async (r) => {
+      if (Array.isArray(r.snapped_polyline) && r.snapped_polyline.length >= 2) {
+        return r.snapped_polyline;
+      }
+      if (routes.length > 10) return null; // Avoid massive external OSRM timeouts during large batch commits
       const stopPts = (r.stops || [])
         .filter((s) => s.lat && s.lng)
         .map((s) => [Number(s.lat), Number(s.lng)]);
       if (hubPt && !r.stops?.some((s) => s.kind === "site_drop" || s.kind === "site_pickup")) {
-        if (direction === "logout") stopPts.unshift(hubPt);
+        const rDir = r.direction || direction;
+        if (rDir === "logout") stopPts.unshift(hubPt);
         else stopPts.push(hubPt);
       }
       return snapCorridorGeometry(stopPts);
@@ -929,17 +943,39 @@ async function commitRoutes({
 
       const isFullyAllocated = !!(vehId && drvId);
 
+      // Resolve valid integer shift_id safely even in full-day multi-shift mode
+      let tripShiftId = Number(r.shift_id) || (shid ? Number(shid) : null);
+      if (!tripShiftId && rosterIds.length > 0) {
+        const firstRoster = await models.etms_rosters.findOne({
+          where: { tenant_id: tid, id: rosterIds[0] },
+          attributes: ["shift_id"],
+          transaction: tx,
+        });
+        if (firstRoster?.shift_id) tripShiftId = Number(firstRoster.shift_id);
+      }
+      if (!tripShiftId) {
+        const defaultShift = await models.etms_shifts.findOne({
+          where: { tenant_id: tid, site_id: sid },
+          order: [["id", "ASC"]],
+          attributes: ["id"],
+          transaction: tx,
+        });
+        tripShiftId = defaultShift?.id || 1;
+      }
+
+      const tripDir = r.direction || direction || "login";
+
       // 1. Create Trip
       const trip = await models.etms_trips.create({
         tenant_id: tid,
         customer_id: cid,
         site_id: sid,
-        shift_id: r.shift_id || shid,
+        shift_id: tripShiftId,
         ride_date: rideDate,
-        direction,
+        direction: tripDir,
         cab_source: "owned",
         vehicle_id: vehId,
-        vehicle_label: vehId ? (r.suggested_vehicle?.label || r.suggested_vehicle?.registration_number || "Fleet Cab") : "Unassigned Cab",
+        vehicle_label: vehId ? (r.suggested_vehicle?.label || r.suggested_vehicle?.registration_number || "Fleet Cab") : (r.vehicle_class || "Fleet Cab"),
         driver_id: drvId,
         escort_id: r.escort_id || null,
         seats_total: r.seats_capacity || 4,
@@ -963,7 +999,7 @@ async function commitRoutes({
           trip_id: trip.id,
           employee_id: s.employee_id,
           seq,
-          kind: direction === "login" ? "pickup" : "drop",
+          kind: tripDir === "login" ? "pickup" : "drop",
           point_addr: s.address,
           lat: s.lat,
           lng: s.lng,

@@ -146,6 +146,17 @@ async function dispatchTrip({ tenantId, tripId, actor }) {
   if (!DISPATCHABLE.includes(trip.status)) throw new OpError(409, "BAD_TRIP_STATUS", `This trip is ${trip.status} and cannot be dispatched`);
   if (!trip.driver_id) throw new OpError(422, "NO_DRIVER", "Assign a driver before dispatch");
   if (await escortViolation(tenantId, trip)) throw new OpError(422, "ESCORT_REQUIRED", "Night-safety rule: a woman employee is first pickup or last drop. Assign an escort before dispatch.");
+
+  // Hard Overcapacity Safety Gate: vehicle seats must accommodate all passengers
+  if (trip.vehicle_id) {
+    const vehicle = await models.fleet_vehicles.findOne({ where: { tenant_id: tenantId, id: trip.vehicle_id } });
+    const paxCount = trip.seats_filled || (await models.etms_trip_stops.count({ where: { tenant_id: tenantId, trip_id: trip.id } }));
+    const vSeats = Number(vehicle?.seats) || Number(trip.seats_total) || 4;
+    if (paxCount > vSeats) {
+      throw new OpError(422, "OVERCAPACITY_VIOLATION", `Cannot dispatch Trip #${trip.id}: Overcapacity overload! ${paxCount} passengers assigned exceeds vehicle capacity of ${vSeats} seats (${vehicle?.registration_number || "assigned cab"}). Please allocate an MPV or split route.`);
+    }
+  }
+
   const stops = await models.etms_trip_stops.findAll({ where: { tenant_id: tenantId, trip_id: trip.id } });
   for (const s of stops) { if (s.boarding_status === "pending") { s.otp_code = genCode(4); s.updated_at = new Date(); await s.save(); } }
   await moveTrip(tenantId, trip, DISPATCHABLE, "dispatched");
@@ -162,6 +173,17 @@ async function startTrip({ tenantId, tripId, actor, lat, lng }) {
   if (!trip.driver_id) throw new OpError(422, "NO_DRIVER", "Assign a driver and dispatch the trip before starting it");
   if (!STARTABLE.includes(trip.status)) throw new OpError(409, "BAD_TRIP_STATUS", `This trip is ${trip.status}; only a dispatched trip can be started`);
   if (await escortViolation(tenantId, trip)) throw new OpError(422, "ESCORT_REQUIRED", "Night-safety rule: a woman employee is first pickup or last drop. Assign an escort before the trip starts.");
+
+  // Hard Overcapacity Safety Gate: vehicle seats must accommodate all passengers
+  if (trip.vehicle_id) {
+    const vehicle = await models.fleet_vehicles.findOne({ where: { tenant_id: tenantId, id: trip.vehicle_id } });
+    const paxCount = trip.seats_filled || (await models.etms_trip_stops.count({ where: { tenant_id: tenantId, trip_id: trip.id } }));
+    const vSeats = Number(vehicle?.seats) || Number(trip.seats_total) || 4;
+    if (paxCount > vSeats) {
+      throw new OpError(422, "OVERCAPACITY_VIOLATION", `Cannot start Trip #${trip.id}: Overload violation! ${paxCount} passengers exceeds vehicle capacity of ${vSeats} seats (${vehicle?.registration_number || "cab"}). Reassign vehicle at Cab Allocation Desk before starting trip.`);
+    }
+  }
+
   const extra = { actual_start: new Date() };
   if (!trip.slip_code) extra.slip_code = newSlipCode();
   const out = await moveTrip(tenantId, trip, STARTABLE, "on_trip", extra);

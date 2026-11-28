@@ -6,6 +6,71 @@ import "leaflet.markercluster/dist/MarkerCluster.css";
 import "leaflet.markercluster/dist/MarkerCluster.Default.css";
 import { getSnappedRoadRoute, estimateDeadReckoningPosition } from "./etmsRouting.js";
 
+function formatShortLocation(address = "", city = "") {
+  const target = `${address || ""} ${city || ""}`.trim();
+  if (!target) return "Gandhinagar / Ahmedabad";
+
+  // Specific locality detection (instant clean recognition)
+  if (/adalaj/i.test(target)) return "Adalaj, Gandhinagar";
+  if (/sargasan/i.test(target)) return "Sargasan, Gandhinagar";
+  if (/kudasan|capitol/i.test(target)) return "Kudasan, Gandhinagar";
+  if (/infocity/i.test(target)) return "Infocity, Gandhinagar";
+  if (/bhaijipura/i.test(target)) return "Bhaijipura, Gandhinagar";
+  if (/prahlad\s*nagar/i.test(target)) return "Prahlad Nagar, Ahmedabad";
+  if (/bopal/i.test(target)) return "Bopal, Ahmedabad";
+  if (/sg\s*highway|s\.g\.\s*highway/i.test(target)) return "SG Highway, Ahmedabad";
+  if (/kalupur/i.test(target)) return "Kalupur, Ahmedabad";
+  if (/sector\s*\d+/i.test(target)) {
+    const match = target.match(/sector\s*\d+/i);
+    return `${match[0]}, Gandhinagar`;
+  }
+
+  const parts = target
+    .split(",")
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  if (parts.length <= 2) return target;
+
+  const clean = parts.filter(
+    (p) =>
+      !/^(plot|flat|survey|block|shop|room|no\.?|opp\.?|near)?\s*\d+/i.test(p) &&
+      !/\b\d{6}\b/.test(p) &&
+      !/^(gujarat|india)$/i.test(p)
+  );
+
+  if (clean.length >= 2) {
+    return clean.slice(-2).join(", ");
+  }
+  if (clean.length === 1) return clean[0];
+  return parts.slice(-2).join(", ");
+}
+
+function formatShortHubLabel(name = "") {
+  if (!name || typeof name !== "string") return "Campus";
+  if (name.includes(" - ")) {
+    const [company, campus] = name.split(" - ");
+    const shortComp = company.split(" ")[0];
+    const campParts = campus.replace(/corporate|campus/gi, "").trim().split(" ").filter(Boolean);
+    const shortCamp = campParts[0] || campus.trim();
+    return `${shortComp} · ${shortCamp}`;
+  }
+  const cleaned = name.replace(/corporate|enterprise|campus/gi, "").trim();
+  const words = cleaned.split(" ").filter(Boolean);
+  return words.slice(0, 2).join(" ") || name;
+}
+
+function splitHubName(name = "") {
+  if (!name || typeof name !== "string") {
+    return { comp: "Corporate Hub", camp: "" };
+  }
+  if (name.includes(" - ")) {
+    const [comp, camp] = name.split(" - ");
+    return { comp: comp.trim(), camp: camp.trim() };
+  }
+  return { comp: name, camp: "" };
+}
+
 export default function EtmsStreetRadarMap({
   corridors = [],
   selectedCorridorId = null,
@@ -182,6 +247,7 @@ export default function EtmsStreetRadarMap({
       const baseColor = isZenia ? "#0284c7" : "#ea580c";
       const highlightColor = isSingleSelected ? "#2563eb" : baseColor;
 
+      const shortHubName = formatShortHubLabel(h.name);
       const hubIcon = L.divIcon({
         className: "etms-leaflet-hub-marker",
         html: `
@@ -189,17 +255,43 @@ export default function EtmsStreetRadarMap({
             <div class="etms-hub-circle" style="background: ${highlightColor}; border: 2.5px solid #ffffff; box-shadow: 0 0 14px ${highlightColor}99, 0 3px 8px rgba(0,0,0,0.35); transform: ${isSingleSelected ? 'scale(1.15)' : 'scale(1)'}; transition: all 0.2s ease; display:flex; align-items:center; justify-content:center;">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2" ry="2"/><path d="M9 22v-4h6v4"/><path d="M8 6h.01M16 6h.01M8 10h.01M16 10h.01M8 14h.01M16 14h.01"/></svg>
             </div>
-            <div class="etms-hub-label" style="background: #0f172a; border-color: ${highlightColor}; color: #ffffff; font-weight: 800; font-size: 10.5px; padding: 2px 8px; border-radius: 5px; box-shadow: 0 2px 8px rgba(0,0,0,0.5); white-space: nowrap; margin-top: 3px; letter-spacing: 0.03em; text-transform: uppercase;">
-              ${h.name || "Corporate Hub"}
+            <div class="etms-hub-label" style="background: rgba(15, 23, 42, 0.94); border: 1.5px solid ${highlightColor}; color: #ffffff; font-weight: 700; font-size: 10px; padding: 2px 8px; border-radius: 12px; box-shadow: 0 2px 6px rgba(0,0,0,0.35); white-space: nowrap; margin-top: 3px; letter-spacing: 0.02em; display: inline-flex; align-items: center; gap: 4px;">
+              <span style="width: 5px; height: 5px; border-radius: 50%; background: ${highlightColor}; flex-shrink: 0;"></span>
+              <span>${shortHubName}</span>
             </div>
           </div>
         `,
-        iconSize: [200, 75],
-        iconAnchor: [100, 21],
+        iconSize: [140, 70],
+        iconAnchor: [70, 21],
       });
 
+      const { comp, camp } = splitHubName(h.name);
+      const shortLoc = formatShortLocation(h.address, h.city);
       const m = L.marker([hLat, hLng], { icon: hubIcon, zIndexOffset: isSingleSelected ? 1200 : 400 })
-        .bindTooltip(`<strong>${h.name || "Corporate Hub"}</strong><br/>${h.city || h.address || ""}<br/><span style="color:${highlightColor};font-weight:700;">Corporate Campus (Geofence: ${h.geofence_radius_m || 200}m)</span>`, { direction: "top" })
+        .bindTooltip(
+          `
+          <div style="font-family: system-ui, -apple-system, sans-serif; line-height: 1.35; min-width: 170px; max-width: 220px; padding: 2px;">
+            <div style="font-weight: 800; font-size: 12px; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+              ${comp}
+            </div>
+            ${camp ? `
+            <div style="font-weight: 600; font-size: 11px; color: #475569; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 2px;">
+              ${camp}
+            </div>` : ''}
+            <div style="font-size: 11px; color: #0284c7; display: flex; align-items: center; gap: 4px; margin: 4px 0 5px; font-weight: 650; white-space: nowrap;">
+              <span>📍</span> <span>${shortLoc}</span>
+            </div>
+            <div style="display: inline-flex; align-items: center; gap: 4px; font-size: 10px; font-weight: 700; color: ${highlightColor}; background: ${highlightColor}14; padding: 2px 7px; border-radius: 4px; border: 1px solid ${highlightColor}33;">
+              <span>🛡️</span> Geofence: ${h.geofence_radius_m || 200}m
+            </div>
+          </div>
+          `,
+          {
+            direction: "top",
+            offset: [0, -18],
+            className: "etms-hub-compact-tooltip",
+          }
+        )
         .addTo(layerGroup);
 
       m.on("click", () => {

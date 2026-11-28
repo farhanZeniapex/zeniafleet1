@@ -1,4 +1,5 @@
 import React from "react";
+import { formatShiftLabel, EtmsShiftDropdown } from "./shiftUtils.jsx";
 import {
   SvgSearch,
   SvgRefresh,
@@ -449,28 +450,15 @@ export default function DispatcherCommandBar({
           >
             Shift
           </label>
-          <select
-            value={shiftFilter}
-            onChange={(e) => setShiftFilter(e.target.value)}
-            className="etms-input"
-            style={{
-              height: 32,
-              fontSize: 12,
-              fontWeight: 600,
-              padding: "0 10px",
-              borderRadius: 6,
-              minWidth: 150,
-              background: "var(--surface)",
-              cursor: "pointer",
-            }}
-          >
-            <option value="all">All Shifts ({shifts.length})</option>
-            {shifts.map((s) => (
-              <option key={s.id} value={String(s.id)}>
-                {s.code || `Shift #${s.id}`} {s.name ? `· ${s.name}` : ""}
-              </option>
-            ))}
-          </select>
+          <EtmsShiftDropdown
+            shifts={shifts}
+            selectedShiftId={shiftFilter}
+            onSelectShift={(val) => setShiftFilter(val)}
+            totalCount={shifts.length}
+            buttonTitle="Filter by Shift"
+            fullViewLabel="All Shifts"
+            height={32}
+          />
         </div>
 
         {/* E. Operational Status Filter Dropdown */}

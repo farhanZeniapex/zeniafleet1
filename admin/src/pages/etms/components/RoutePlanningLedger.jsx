@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useMemo } from "react";
 import { VehicleBadge, EscortPill, fmtPhone, cleanCorridorName } from "../_shared.jsx";
 import {
   SvgCar,
@@ -68,6 +68,7 @@ export default function RoutePlanningLedger({
   onToggleSelect = () => {},
   onSelectAll = () => {},
   onApproveRoute = () => {},
+  onSplitRoute = () => {},
   committing = false,
 }) {
   if (!routes.length) {
@@ -87,6 +88,8 @@ export default function RoutePlanningLedger({
       </div>
     );
   }
+
+
 
   // =========================================================================
   // VIEW MODE 1: SPLIT VIEW (HIGH-DENSITY COMPACT CORRIDOR CARDS)
@@ -108,7 +111,7 @@ export default function RoutePlanningLedger({
           const palette = ROUTE_PALETTE[r.originalIndex % ROUTE_PALETTE.length];
           const hasEscort = (r.stops || []).some((s) => s.gender === "F" || s.is_female) || r.safety_alert;
           const assignedCount = r.seats_assigned || (r.stops || []).length;
-          const cap = r.seats_capacity || r.suggested_vehicle?.seats || 4;
+          const cap = r.seats_capacity || 4;
           const isOvercapacity = assignedCount > cap;
           const isLowOccupancy = !isOvercapacity && (assignedCount / cap) < 0.5;
 
@@ -117,20 +120,39 @@ export default function RoutePlanningLedger({
               key={r.route_index || idx}
               onClick={() => onSelectRoute(r.originalIndex)}
               style={{
-                background: isSelected ? "var(--brand-50, rgba(2, 132, 199, 0.08))" : "var(--surface)",
-                border: isSelected ? "1.5px solid var(--brand)" : (isOvercapacity ? "1px solid #f87171" : "1px solid var(--line)"),
-                borderLeft: `4px solid ${isOvercapacity ? "#dc2626" : palette.stroke}`,
+                background: isSelected
+                  ? "linear-gradient(90deg, rgba(234, 88, 12, 0.08) 0%, #ffffff 100%)"
+                  : isOvercapacity
+                  ? "#fef2f2"
+                  : "var(--surface)",
+                border: isSelected
+                  ? "2px solid #ea580c"
+                  : isOvercapacity
+                  ? "1px solid #fca5a5"
+                  : "1px solid var(--line)",
+                borderLeft: isSelected
+                  ? "6px solid #ea580c"
+                  : `4px solid ${isOvercapacity ? "#dc2626" : palette.stroke}`,
                 borderRadius: 8,
                 padding: "8px 12px",
                 cursor: "pointer",
-                transition: "all 0.15s ease",
-                boxShadow: isSelected ? "0 2px 8px rgba(2, 132, 199, 0.12)" : "none",
+                transition: "all 0.2s cubic-bezier(0.16, 1, 0.3, 1)",
+                transform: isSelected ? "translateX(4px)" : "none",
+                boxShadow: isSelected
+                  ? "0 4px 14px rgba(234, 88, 12, 0.22), 0 1px 3px rgba(0,0,0,0.06)"
+                  : "0 1px 2px rgba(0,0,0,0.03)",
               }}
               onMouseEnter={(e) => {
-                if (!isSelected) e.currentTarget.style.background = "var(--surface-2)";
+                if (!isSelected) {
+                  e.currentTarget.style.background = "var(--surface-2)";
+                  e.currentTarget.style.transform = "translateX(2px)";
+                }
               }}
               onMouseLeave={(e) => {
-                if (!isSelected) e.currentTarget.style.background = "var(--surface)";
+                if (!isSelected) {
+                  e.currentTarget.style.background = isOvercapacity ? "#fef2f2" : "var(--surface)";
+                  e.currentTarget.style.transform = "none";
+                }
               }}
             >
               {/* Row 1: Checkbox · Corridor ID · Clean Corridor Name <---> Capacity & Distance */}
@@ -152,9 +174,28 @@ export default function RoutePlanningLedger({
                     }}
                     title={`Select Corridor #${r.route_index} for batch approval`}
                   />
-                  <strong style={{ color: "var(--ink)", fontSize: 12.5, whiteSpace: "nowrap" }}>
+                  <strong style={{ color: isSelected ? "#ea580c" : "var(--ink)", fontSize: 12.5, whiteSpace: "nowrap" }}>
                     Corridor {r.route_index}
                   </strong>
+                  {isSelected && (
+                    <span
+                      style={{
+                        background: "#ea580c",
+                        color: "#ffffff",
+                        fontSize: 9.5,
+                        fontWeight: 750,
+                        padding: "1px 6px",
+                        borderRadius: 999,
+                        letterSpacing: "0.02em",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 3,
+                        boxShadow: "0 1px 4px rgba(234, 88, 12, 0.35)",
+                      }}
+                    >
+                      ● Active
+                    </span>
+                  )}
                   {r.direction && (
                     <span
                       style={{
@@ -196,25 +237,41 @@ export default function RoutePlanningLedger({
                 </div>
               </div>
 
-              {/* Row 2: Vehicle · Chauffeur <---> Escort / Health Tags */}
+              {/* Row 2: Required Vehicle Sizing Category & Stops Flow <---> Escort / Health / Quick Action */}
               <div
                 style={{
                   display: "flex",
                   justifyContent: "space-between",
                   alignItems: "center",
                   gap: 8,
-                  marginTop: 5,
+                  marginTop: 6,
                   fontSize: 11,
                 }}
               >
-                <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flex: 1 }}>
-                  <VehicleBadge
-                    reg={r.suggested_vehicle?.registration_number}
-                    model={r.suggested_vehicle?.brand_model || r.vehicle_class}
-                  />
+                <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, flex: 1, flexWrap: "wrap" }}>
+                  <span
+                    style={{
+                      fontFamily: "'IBM Plex Mono', monospace",
+                      fontWeight: 700,
+                      fontSize: 10.5,
+                      padding: "2px 7px",
+                      borderRadius: 4,
+                      background: "rgba(2, 132, 199, 0.08)",
+                      color: "#0369a1",
+                      border: "1px solid rgba(2, 132, 199, 0.22)",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 4,
+                      whiteSpace: "nowrap",
+                    }}
+                    title={`Required Vehicle Fleet Category: ${r.vehicle_class || "8-Seater MPV"}`}
+                  >
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M5 17h14v-5l-2-6H7L5 12v5z"/><circle cx="7.5" cy="17.5" r="1.5"/><circle cx="16.5" cy="17.5" r="1.5"/></svg>
+                    <span>{r.vehicle_class || `${cap}-Seater Fleet Cab`}</span>
+                  </span>
                   <span style={{ color: "var(--text-3)" }}>·</span>
-                  <span style={{ color: "var(--text-2)", fontWeight: 550, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                    {r.suggested_driver?.name || "Chauffeur Pending"}
+                  <span style={{ color: "var(--text-2)", fontWeight: 600, fontSize: 11, whiteSpace: "nowrap" }}>
+                    {(r.stops || []).length} Stops Flow
                   </span>
                 </div>
 
@@ -241,11 +298,15 @@ export default function RoutePlanningLedger({
                         fontWeight: 700,
                         padding: "1px 6px",
                         borderRadius: 4,
-                        background: "var(--surface-2)",
-                        color: "var(--text-2)",
-                        border: "1px solid var(--line)",
+                        background: "rgba(147, 51, 234, 0.1)",
+                        color: "#9333ea",
+                        border: "1px solid #d8b4fe",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 3,
                       }}
                     >
+                      <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
                       Escort
                     </span>
                   )}
@@ -263,7 +324,34 @@ export default function RoutePlanningLedger({
                       Low Pax
                     </span>
                   )}
-                  {r.is_allocated ? (
+                  {isOvercapacity ? (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onSplitRoute(r);
+                      }}
+                      style={{
+                        height: 22,
+                        padding: "0 8px",
+                        fontSize: 10,
+                        fontWeight: 700,
+                        background: "var(--brand, #f94f10)",
+                        color: "#ffffff",
+                        border: "none",
+                        borderRadius: 4,
+                        cursor: "pointer",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 4,
+                        boxShadow: "0 1px 2px rgba(0,0,0,0.12)",
+                      }}
+                      title={`Split overloaded corridor (${assignedCount} pax) into 2 balanced cabs`}
+                    >
+                      <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg>
+                      <span>Split Corridor</span>
+                    </button>
+                  ) : r.is_allocated ? (
                     <span
                       style={{
                         height: 22,
@@ -281,7 +369,14 @@ export default function RoutePlanningLedger({
                       }}
                       title={`Trip #${r.trip_id || ""} is already allocated/dispatched`}
                     >
-                      <span style={{ width: 6, height: 6, borderRadius: "50%", background: r.trip_status === "on_trip" ? "#16a34a" : "#ea580c" }} />
+                      <span
+                        style={{
+                          width: 6,
+                          height: 6,
+                          borderRadius: "50%",
+                          background: r.trip_status === "on_trip" ? "#16a34a" : "#ea580c",
+                        }}
+                      />
                       <span>{r.trip_status || "Allocated"}</span>
                     </span>
                   ) : (
@@ -289,28 +384,27 @@ export default function RoutePlanningLedger({
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        if (isOvercapacity) return;
                         onApproveRoute(r);
                       }}
-                      disabled={committing || isOvercapacity}
+                      disabled={committing}
                       style={{
                         height: 22,
                         padding: "0 8px",
                         fontSize: 10.5,
                         fontWeight: 700,
-                        background: isOvercapacity ? "var(--surface-2)" : "var(--surface)",
-                        color: isOvercapacity ? "#9ca3af" : "var(--brand)",
-                        border: isOvercapacity ? "1px solid #d1d5db" : "1px solid var(--line)",
+                        background: "rgba(22, 163, 74, 0.1)",
+                        color: "#16a34a",
+                        border: "1px solid rgba(22, 163, 74, 0.3)",
                         borderRadius: 4,
-                        cursor: isOvercapacity ? "not-allowed" : "pointer",
+                        cursor: "pointer",
                         display: "inline-flex",
                         alignItems: "center",
                         gap: 3,
                       }}
-                      title={isOvercapacity ? `Cannot approve: ${assignedCount} pax exceeds ${cap} seats capacity!` : "Approve and dispatch this single corridor"}
+                      title="Approve this corridor and send to Cab Allocation Desk"
                     >
-                      <SvgCheck size={10} color={isOvercapacity ? "#9ca3af" : "var(--brand)"} />
-                      <span>{isOvercapacity ? "Overcap" : "Approve"}</span>
+                      <SvgCheck size={10} color="#16a34a" />
+                      <span>Approve →</span>
                     </button>
                   )}
                 </div>
@@ -341,8 +435,8 @@ export default function RoutePlanningLedger({
               />
             </th>
             <th>Corridor / Route Name</th>
-            <th>Assigned Vehicle</th>
-            <th>Chauffeur</th>
+            <th>Required Fleet Category</th>
+            <th>Stops Sequence</th>
             <th>Capacity &amp; Occupancy</th>
             <th>Distance</th>
             <th>Est. Transit</th>
@@ -366,8 +460,12 @@ export default function RoutePlanningLedger({
                 key={r.route_index || idx}
                 onClick={() => onSelectRoute(r.originalIndex)}
                 style={{
-                  background: isSelected ? "var(--brand-50, rgba(2, 132, 199, 0.08))" : (isOvercapacity ? "#fef2f2" : undefined),
+                  background: isSelected
+                    ? "rgba(234, 88, 12, 0.08)"
+                    : (isOvercapacity ? "#fef2f2" : undefined),
+                  boxShadow: isSelected ? "inset 4px 0 0 #ea580c" : "none",
                   cursor: "pointer",
+                  transition: "background 0.15s ease",
                 }}
               >
                 <td style={{ textAlign: "center" }} onClick={(e) => e.stopPropagation()}>
@@ -389,7 +487,22 @@ export default function RoutePlanningLedger({
                         flexShrink: 0,
                       }}
                     />
-                    <strong>Corridor {r.route_index}</strong>
+                    <strong style={{ color: isSelected ? "#ea580c" : "inherit" }}>Corridor {r.route_index}</strong>
+                    {isSelected && (
+                      <span
+                        style={{
+                          background: "#ea580c",
+                          color: "#ffffff",
+                          fontSize: 9.5,
+                          fontWeight: 750,
+                          padding: "1px 6px",
+                          borderRadius: 999,
+                          letterSpacing: "0.02em",
+                        }}
+                      >
+                        ● Active
+                      </span>
+                    )}
                     {r.direction && (
                       <span
                         style={{
@@ -413,21 +526,31 @@ export default function RoutePlanningLedger({
                 </td>
 
                 <td>
-                  <VehicleBadge
-                    reg={r.suggested_vehicle?.registration_number}
-                    model={r.suggested_vehicle?.brand_model || r.vehicle_class}
-                  />
+                  <span
+                    style={{
+                      fontFamily: "'IBM Plex Mono', monospace",
+                      fontWeight: 700,
+                      fontSize: 11,
+                      padding: "2px 7px",
+                      borderRadius: 4,
+                      background: "rgba(2, 132, 199, 0.08)",
+                      color: "#0369a1",
+                      border: "1px solid rgba(2, 132, 199, 0.22)",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 4,
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M5 17h14v-5l-2-6H7L5 12v5z"/><circle cx="7.5" cy="17.5" r="1.5"/><circle cx="16.5" cy="17.5" r="1.5"/></svg>
+                    <span>{r.vehicle_class || `${cap}-Seater Fleet Cab`}</span>
+                  </span>
                 </td>
 
                 <td>
-                  <span style={{ fontWeight: 600, color: "var(--text-1)" }}>
-                    {r.suggested_driver?.name || "Pending Chauffeur"}
+                  <span style={{ fontWeight: 600, color: "var(--text-1)", fontSize: 11.5 }}>
+                    {(r.stops || []).length} Passengers Flow
                   </span>
-                  {r.suggested_driver?.phone && (
-                    <span style={{ color: "var(--text-3)", fontSize: 10.5, marginLeft: 4 }}>
-                      · {fmtPhone(r.suggested_driver.phone)}
-                    </span>
-                  )}
                 </td>
 
                 <td>
@@ -463,7 +586,34 @@ export default function RoutePlanningLedger({
                 </td>
 
                 <td style={{ textAlign: "right" }} onClick={(e) => e.stopPropagation()}>
-                  {r.is_allocated ? (
+                  {isOvercapacity ? (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onSplitRoute(r);
+                      }}
+                      style={{
+                        height: 24,
+                        padding: "0 10px",
+                        fontSize: 11,
+                        fontWeight: 700,
+                        background: "var(--brand, #f94f10)",
+                        color: "#ffffff",
+                        border: "none",
+                        borderRadius: 4,
+                        cursor: "pointer",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 4,
+                        boxShadow: "0 1px 2px rgba(0,0,0,0.12)",
+                      }}
+                      title={`Split overloaded corridor (${assignedCount} pax) into 2 balanced cabs`}
+                    >
+                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg>
+                      <span>Split Corridor</span>
+                    </button>
+                  ) : r.is_allocated ? (
                     <span
                       style={{
                         height: 24,
@@ -487,29 +637,26 @@ export default function RoutePlanningLedger({
                   ) : (
                     <button
                       type="button"
-                      onClick={() => {
-                        if (isOvercapacity) return;
-                        onApproveRoute(r);
-                      }}
-                      disabled={committing || isOvercapacity}
+                      onClick={() => onApproveRoute(r)}
+                      disabled={committing}
                       style={{
                         height: 24,
                         padding: "0 10px",
                         fontSize: 11,
                         fontWeight: 700,
-                        background: isOvercapacity ? "#9ca3af" : "var(--brand)",
+                        background: "#16a34a",
                         color: "#fff",
                         border: "none",
                         borderRadius: 4,
-                        cursor: isOvercapacity ? "not-allowed" : "pointer",
+                        cursor: "pointer",
                         display: "inline-flex",
                         alignItems: "center",
                         gap: 4,
                       }}
-                      title={isOvercapacity ? `Cannot approve: ${assignedCount} pax exceeds ${cap} seats capacity!` : "Approve"}
+                      title="Approve corridor and send to Cab Allocation Desk"
                     >
                       <SvgCheck size={11} color="#fff" />
-                      <span>{isOvercapacity ? "Overcap" : "Approve"}</span>
+                      <span>Approve →</span>
                     </button>
                   )}
                 </td>

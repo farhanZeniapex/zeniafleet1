@@ -228,6 +228,28 @@ router.patch("/shifts/:id", async (req, res) => {
   } catch (e) { failE(res, e); }
 });
 
+router.delete("/shifts/:id", async (req, res) => {
+  try {
+    const shiftId = Number(req.params.id);
+    const row = await models.etms_shifts.findOne({ where: sc(req, { id: shiftId }) });
+    if (!row) return fail(res, 404, "Shift not found");
+
+    // Check if any active rosters or trips are linked to this shift
+    const activeRosters = await models.etms_roster.count({
+      where: sc(req, { shift_id: shiftId, status: ["planned", "booked"] })
+    });
+    if (activeRosters > 0) {
+      return fail(res, 400, `Cannot delete shift: ${activeRosters} active passenger roster(s) are assigned to it. Reassign or cancel passengers first.`);
+    }
+
+    const before = row.toJSON();
+    // Soft delete if column exists or hard delete
+    await row.destroy();
+    await audit(req, "shift", shiftId, "delete", before, null);
+    ok(res, { success: true, deleted_id: shiftId });
+  } catch (e) { failE(res, e); }
+});
+
 // ======================================================================
 // EMPLOYEES  (etms.employees module gate) + SMART GEOCODING
 // ======================================================================
@@ -767,16 +789,13 @@ router.post("/employees/import", async (req, res) => {
     const b = req.body || {};
     const rows = Array.isArray(b.rows) ? b.rows : null;
     if (!b.customer_id || !rows) return fail(res, 400, "customer_id and rows[] are required");
-    await assertCustomer(req, b.customer_id);
+    const custRec = await assertCustomer(req, b.customer_id);
     if (b.site_id) await assertSite(req, b.site_id, b.customer_id);
     let created = 0, updated = 0; const errors = [];
     const seen = new Map(); // QA-2026-11 E09: emp_code -> first row number in this batch
     let custPrefix = "Corp";
-    if (b.customer_id) {
-      const custRec = await models.etms_customers.findByPk(b.customer_id).catch(() => null);
-      if (custRec?.name) {
-        custPrefix = custRec.name.split(/\s+/)[0].slice(0, 4); // "Vish" from "Vishva"
-      }
+    if (custRec && custRec.name) {
+      custPrefix = custRec.name.split(/\s+/)[0].slice(0, 4); // "Vish" from "Vishva"
     }
 
     for (let i = 0; i < rows.length; i++) {
@@ -1220,8 +1239,14 @@ router.post("/roster/publish", async (req, res) => {
     const b = req.body || {};
     if (!b.site_id) return fail(res, 400, "site_id is required");
     const where = sc(req, { site_id: b.site_id, status: "planned" });
-    if (b.ride_date && b.ride_date !== "all") where.ride_date = b.ride_date;
-    if (b.shift_id && b.shift_id !== "all") where.shift_id = Number(b.shift_id);
+    if (b.roster_ids && Array.isArray(b.roster_ids) && b.roster_ids.length > 0) {
+      where.id = b.roster_ids;
+    } else if (b.employee_ids && Array.isArray(b.employee_ids) && b.employee_ids.length > 0) {
+      where.employee_id = b.employee_ids;
+    } else {
+      if (b.ride_date && b.ride_date !== "all") where.ride_date = b.ride_date;
+      if (b.shift_id && b.shift_id !== "all") where.shift_id = Number(b.shift_id);
+    }
 
     // Fetch shifts to calculate cutoff_at (2 hours before shift start)
     const shifts = await models.etms_shifts.findAll({ where: sc(req, { site_id: b.site_id }) });
@@ -1325,6 +1350,58 @@ router.patch("/roster/:id", async (req, res) => {
   } catch (e) { failE(res, e); }
 });
 
+/** Bulk transfer selected employees/roster lines to a new shift */
+router.post("/roster/transfer-shift", async (req, res) => {
+  try {
+    const b = req.body || {};
+    const rosterIds = Array.isArray(b.roster_ids) ? b.roster_ids.map(Number).filter(Boolean) : [];
+    const targetShiftId = Number(b.target_shift_id);
+    if (!rosterIds.length || !targetShiftId) {
+      return fail(res, 400, "roster_ids array and target_shift_id are required");
+    }
+
+    const targetShift = await assertShift(req, targetShiftId);
+    const rosters = await models.etms_rosters.findAll({
+      where: sc(req, { id: { [Op.in]: rosterIds } }),
+    });
+
+    if (!rosters.length) return fail(res, 404, "No matching roster entries found");
+
+    const now = new Date();
+    let transferred = 0;
+    for (const r of rosters) {
+      r.shift_id = targetShift.id;
+      // Recalculate cutoff_at
+      const shiftTime = r.direction === "login" ? (targetShift.login_time || "09:00:00") : (targetShift.logout_time || "18:00:00");
+      const [h, m] = shiftTime.split(":").map(Number);
+      const shiftDateTime = new Date(`${r.ride_date}T${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:00`);
+      r.cutoff_at = new Date(shiftDateTime.getTime() - 120 * 60 * 1000);
+      r.updated_at = now;
+      await r.save();
+      transferred++;
+    }
+
+    await audit(req, "roster", null, "transfer_shift", null, {
+      count: transferred,
+      target_shift_id: targetShift.id,
+      target_shift_code: targetShift.code,
+      roster_ids: rosterIds,
+    });
+
+    ok(res, {
+      success: true,
+      transferred,
+      target_shift: {
+        id: targetShift.id,
+        name: targetShift.name,
+        code: targetShift.code,
+      },
+    });
+  } catch (e) {
+    failE(res, e);
+  }
+});
+
 /** Bulk cancel / clear roster lines for a date window (site / customer / shift) */
 router.post("/roster/clear-day", async (req, res) => {
   try {
@@ -1374,6 +1451,10 @@ router.get("/routes/calendar-summary", async (req, res) => {
       tripWhere.customer_id = Number(req.query.customer_id);
       rosterWhere.customer_id = Number(req.query.customer_id);
     }
+    if (req.query.site_id && req.query.site_id !== "all") {
+      tripWhere.site_id = Number(req.query.site_id);
+      rosterWhere.site_id = Number(req.query.site_id);
+    }
 
     const [trips, pendingRosters] = await Promise.all([
       models.etms_trips.findAll({ where: tripWhere, attributes: ["ride_date", "status"] }),
@@ -1421,8 +1502,8 @@ router.post("/routes/optimize", async (req, res) => {
       let totalDuration = 0;
       const combinedOverflow = [];
       const combinedCrossBranch = [];
-      const sharedUsedVehicleIds = new Set();
-      const sharedUsedDriverIds = new Set();
+      const dirUsedVehicles = { login: new Set(), logout: new Set() };
+      const dirUsedDrivers = { login: new Set(), logout: new Set() };
 
       const directionsToRun = b.direction === "all" ? ["login", "logout"] : [b.direction || "login"];
       const now = new Date();
@@ -1441,9 +1522,10 @@ router.post("/routes/optimize", async (req, res) => {
             }
           }
 
-          // Independent vehicle pool per commute direction (morning pickup and evening drop are 9 hrs apart)
-          const legUsedVehicleIds = new Set();
-          const legUsedDriverIds = new Set();
+          // Persistent vehicle & driver pool per direction (prevents concurrent double-booking across shifts)
+          const currentDir = dir === "login" ? "login" : "logout";
+          const legUsedVehicleIds = dirUsedVehicles[currentDir];
+          const legUsedDriverIds = dirUsedDrivers[currentDir];
 
           try {
             const subPlan = await etmsRouter.optimizeRoutes({
@@ -1518,6 +1600,8 @@ router.post("/routes/optimize", async (req, res) => {
       direction: b.direction || "login",
       maxSeatsPerCab: b.max_seats === "auto" ? "auto" : (Number(b.max_seats) || 4),
       allowSmallCabs: !!b.allow_small_cabs,
+      employeeIds: b.employee_ids,
+      rosterIds: b.roster_ids,
     });
     ok(res, plan);
   } catch (e) { failE(res, e); }
@@ -2589,14 +2673,20 @@ router.post("/trips/:id/split", async (req, res) => {
     const numParts = Math.max(2, Math.min(10, Number(b.num_parts) || (totalPax > 10 ? Math.ceil(totalPax / 6) : 2)));
     const batchSize = Math.ceil(totalPax / numParts);
 
-    // Find available standby vehicles
+    // Find available standby vehicles and drivers
     const assignedVehicles = await models.etms_trips.findAll({
       where: sc(req, { ride_date: trip.ride_date, status: { [Op.ne]: "cancelled" } }),
-      attributes: ["vehicle_id"],
+      attributes: ["vehicle_id", "driver_id"],
     });
     const busyVehicleIds = new Set(assignedVehicles.map((t) => t.vehicle_id).filter(Boolean));
+    const busyDriverIds = new Set(assignedVehicles.map((t) => t.driver_id).filter(Boolean));
+
     const availableStandby = await models.fleet_vehicles.findAll({
       where: sc(req, { id: { [Op.notIn]: Array.from(busyVehicleIds) } }),
+      limit: numParts - 1,
+    });
+    const availableDrivers = await models.drivers.findAll({
+      where: sc(req, { id: { [Op.notIn]: Array.from(busyDriverIds) }, status: "Active" }),
       limit: numParts - 1,
     });
 
@@ -2611,6 +2701,11 @@ router.post("/trips/:id/split", async (req, res) => {
     const part1Stops = stops.slice(0, batchSize);
     trip.notes = `${cleanNotes} (Part 1)`;
     trip.seats_filled = part1Stops.length;
+
+    // Reset status to allocated if now compliant, otherwise planned
+    const tripVeh = trip.vehicle_id ? await models.fleet_vehicles.findByPk(trip.vehicle_id) : null;
+    const vSeats1 = Number(tripVeh?.seats) || Number(trip.seats_total) || 6;
+    trip.status = trip.vehicle_id && trip.driver_id && part1Stops.length <= vSeats1 ? "allocated" : "planned";
     await trip.save();
 
     // Re-snap Trip 1
@@ -2633,6 +2728,9 @@ router.post("/trips/:id/split", async (req, res) => {
       if (partStops.length === 0) continue;
 
       const v = availableStandby[partIdx - 1] || null;
+      const dr = availableDrivers[partIdx - 1] || null;
+      const isNewCompliant = !!v && !!dr && partStops.length <= (v.seats || 4);
+
       const newTrip = await models.etms_trips.create({
         tenant_id: trip.tenant_id,
         customer_id: trip.customer_id,
@@ -2640,9 +2738,11 @@ router.post("/trips/:id/split", async (req, res) => {
         shift_id: trip.shift_id,
         ride_date: trip.ride_date,
         direction: trip.direction,
-        status: "planned",
+        status: isNewCompliant ? "allocated" : "planned",
         vehicle_id: v?.id || null,
-        seats_total: v?.seats || 6,
+        vehicle_label: v?.registration_number || null,
+        driver_id: dr?.id || null,
+        seats_total: v?.seats || 4,
         seats_filled: partStops.length,
         notes: `${cleanNotes} (Part ${partIdx + 1})`,
       });

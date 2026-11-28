@@ -170,6 +170,9 @@ export default function EtmsDriverMobile({ standalone: propStandalone = false })
   const shift = trip?.etms_shift || {};
   const isNight = !!trip?.is_night;
   const hasAssignedChauffeur = !!(trip?.driver_id && (trip?.fleet_vehicle_id || trip?.vehicle_id));
+  const totalPax = stops.length;
+  const vehSeats = Number(vehicle?.seats) || Number(trip?.seats_total) || 4;
+  const isDriverOverload = totalPax > vehSeats;
 
   // Next pending stop
   const currentStop = useMemo(() => {
@@ -312,6 +315,10 @@ export default function EtmsDriverMobile({ standalone: propStandalone = false })
   // Start Trip
   const handleStartTrip = async () => {
     if (!trip) return;
+    if (isDriverOverload) {
+      alert(`Hard Capacity Gate: Cannot start Trip #${trip.id}! ${totalPax} passengers assigned exceeds vehicle capacity of ${vehSeats} seats (${vehicle?.registration_number || "cab"}). Please contact the Transport Desk to reassign.`);
+      return;
+    }
     setBusy(true);
     try {
       await api(`/etms/trips/${trip.id}/start`, { method: "POST", body: { lat: 23.0338, lng: 72.5126 } });
@@ -1432,35 +1439,67 @@ export default function EtmsDriverMobile({ standalone: propStandalone = false })
               )}
 
               {/* PRIMARY START TRIP CTA */}
-              <button
-                type="button"
-                onClick={handleStartTrip}
-                disabled={busy}
-                style={{
-                  width: "100%",
-                  background: "#10b981",
-                  color: "#ffffff",
-                  border: "none",
-                  borderRadius: 10,
-                  padding: "12px 14px",
-                  fontSize: 13.5,
-                  fontWeight: 800,
-                  cursor: "pointer",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: 8,
-                  marginTop: 12,
-                  boxShadow: "0 3px 10px rgba(16, 185, 129, 0.35)",
-                }}
-              >
-                <SvgPlay size={13} color="#ffffff" />
-                <span>Start Trip (Open Duty &amp; Begin Route)</span>
-              </button>
+              {isDriverOverload ? (
+                <div style={{ marginTop: 12 }}>
+                  <button
+                    type="button"
+                    disabled={true}
+                    style={{
+                      width: "100%",
+                      background: "#fee2e2",
+                      color: "#dc2626",
+                      border: "1px solid #fca5a5",
+                      borderRadius: 10,
+                      padding: "12px 14px",
+                      fontSize: 13,
+                      fontWeight: 800,
+                      cursor: "not-allowed",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: 8,
+                    }}
+                  >
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#dc2626" strokeWidth="2.5"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                    <span>Trip Start Locked (Overload Detected)</span>
+                  </button>
+                  <div style={{ textAlign: "center", fontSize: 11, color: "#b91c1c", marginTop: 7, fontWeight: 600 }}>
+                    {totalPax} passengers assigned to a {vehSeats}-seater vehicle (+{totalPax - vehSeats} Overload). Contact Transport Desk to reassign or split.
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleStartTrip}
+                    disabled={busy}
+                    style={{
+                      width: "100%",
+                      background: "#10b981",
+                      color: "#ffffff",
+                      border: "none",
+                      borderRadius: 10,
+                      padding: "12px 14px",
+                      fontSize: 13.5,
+                      fontWeight: 800,
+                      cursor: "pointer",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: 8,
+                      marginTop: 12,
+                      boxShadow: "0 3px 10px rgba(16, 185, 129, 0.35)",
+                    }}
+                  >
+                    <SvgPlay size={13} color="#ffffff" />
+                    <span>Start Trip (Open Duty &amp; Begin Route)</span>
+                  </button>
 
-              <div style={{ textAlign: "center", fontSize: 10.5, color: theme.textSub, marginTop: 7, fontWeight: 500 }}>
-                Passenger boarding OTP &amp; 120s grace timer unlock once trip starts.
-              </div>
+                  <div style={{ textAlign: "center", fontSize: 10.5, color: theme.textSub, marginTop: 7, fontWeight: 500 }}>
+                    Passenger boarding OTP &amp; 120s grace timer unlock once trip starts.
+                  </div>
+                </>
+              )}
             </div>
           ) : currentStop ? (
             /* ========================================================= */

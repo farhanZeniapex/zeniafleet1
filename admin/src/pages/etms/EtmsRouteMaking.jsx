@@ -1069,24 +1069,25 @@ export default function EtmsRouteMaking() {
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: 3 }}>
-            <span style={{ fontSize: 10.5, fontWeight: 700, color: "#475569" }}>Shift:</span>
+            <span style={{ fontSize: 10.5, fontWeight: 700, color: "var(--text-3, #475569)", textTransform: "uppercase" }}>Commute:</span>
             <select
               value={shiftDirection}
               onChange={(e) => setShiftDirection(e.target.value)}
               style={{
                 height: 28,
-                fontSize: 10.5,
-                padding: "2px 6px",
+                fontSize: 11,
+                padding: "2px 8px",
                 borderRadius: 5,
-                border: "1px solid #cbd5e1",
-                background: "#ffffff",
-                fontWeight: 600,
-                color: "#0f172a",
+                border: "1px solid var(--line, #cbd5e1)",
+                background: "var(--surface, #ffffff)",
+                fontWeight: 650,
+                color: "var(--text-1, #0f172a)",
+                cursor: "pointer",
               }}
             >
-              <option value="all">All Commutes</option>
-              <option value="login">Morning Pickup (IN)</option>
-              <option value="logout">Evening Drop (OUT)</option>
+              <option value="all">All Commutes (IN &amp; OUT)</option>
+              <option value="login">Pickup (IN)</option>
+              <option value="logout">Drop (OUT)</option>
             </select>
           </div>
 

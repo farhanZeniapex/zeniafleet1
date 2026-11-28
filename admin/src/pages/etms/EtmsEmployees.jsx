@@ -5,6 +5,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { api } from "../../api.js";
 import { Modal, useAsync } from "../../components/bits.jsx";
 import { useCustomer, CustomerBar, g } from "./_shared.jsx";
+import { classifyShift, ShiftIcon, EtmsShiftDropdown } from "./components/shiftUtils.jsx";
 import "./etms.css";
 
 const mapsHref = (lat, lng) => `https://www.google.com/maps?q=${lat},${lng}`;
@@ -207,17 +208,57 @@ export default function EtmsEmployees() {
 
   // Available shifts list for filter
   const availableShifts = useMemo(() => {
-    const map = new Map();
+    const countMap = new Map();
+    (allEmployees || []).forEach((e) => {
+      const timePart = (e.shift_time || "").trim();
+      if (timePart) {
+        const nums = timePart.replace(/[^0-9]/g, "");
+        const sftCode = `SFT-${nums.slice(0, 4)}-${nums.slice(4, 8)}`;
+        countMap.set(sftCode, (countMap.get(sftCode) || 0) + 1);
+        countMap.set(timePart, (countMap.get(timePart) || 0) + 1);
+        if (e.shift_id) countMap.set(e.shift_id, (countMap.get(e.shift_id) || 0) + 1);
+      }
+    });
+
+    if (registeredShifts && registeredShifts.length > 0) {
+      return registeredShifts.map((s) => {
+        let timeStr = "";
+        if (s.login_time && s.logout_time) {
+          timeStr = `${s.login_time.slice(0, 5)} to ${s.logout_time.slice(0, 5)}`;
+        } else if (s.name) {
+          const m = s.name.match(/(\d{1,2}:\d{2}\s*(?:to|-|–)\s*\d{1,2}:\d{2})/i);
+          timeStr = m ? m[1].replace(/[-–]/, "to") : s.name.replace(/shift/i, "").trim();
+        }
+        const cnt = countMap.get(s.code) || countMap.get(timeStr) || countMap.get(s.id) || 0;
+        return {
+          id: s.code || s.id,
+          code: s.code || `SFT #${s.id}`,
+          shift_time: timeStr,
+          count: cnt,
+          login_time: s.login_time,
+          logout_time: s.logout_time,
+        };
+      }).sort((a, b) => b.count - a.count);
+    }
+
+    const unique = new Map();
     (allEmployees || []).forEach((e) => {
       if (e.shift_time) {
         const timePart = e.shift_time.trim();
-        const dirPart = (e.shift_direction || "logout").toUpperCase();
-        const label = `${timePart} ${dirPart}`;
-        map.set(label, (map.get(label) || 0) + 1);
+        const nums = timePart.replace(/[^0-9]/g, "");
+        const code = `SFT-${nums.slice(0, 4)}-${nums.slice(4, 8)}`;
+        if (!unique.has(code)) {
+          unique.set(code, {
+            id: code,
+            code,
+            shift_time: timePart,
+            count: countMap.get(code) || 0,
+          });
+        }
       }
     });
-    return Array.from(map.entries()).sort((a, b) => b[1] - a[1]);
-  }, [allEmployees]);
+    return Array.from(unique.values()).sort((a, b) => b.count - a.count);
+  }, [allEmployees, registeredShifts]);
 
   // Natural comparison for employee codes (e.g. 1, 2, 10, EMP-1, EMP-2, EMP-101, EMP-107)
   const naturalCompareEmp = (a, b) => {
@@ -250,7 +291,17 @@ export default function EtmsEmployees() {
       // Shift
       if (shiftFilter !== "all") {
         const fullKey = `${e.shift_time || ""} ${(e.shift_direction || "logout").toUpperCase()}`.trim();
-        if (fullKey !== shiftFilter && e.shift_code !== shiftFilter && e.shift_time !== shiftFilter) return false;
+        const nums = (e.shift_time || "").replace(/[^0-9]/g, "");
+        const sftCode = `SFT-${nums.slice(0, 4)}-${nums.slice(4, 8)}`;
+        if (
+          fullKey !== shiftFilter &&
+          e.shift_code !== shiftFilter &&
+          e.shift_time !== shiftFilter &&
+          sftCode !== shiftFilter &&
+          String(e.shift_id) !== String(shiftFilter)
+        ) {
+          return false;
+        }
       }
 
       return true;
@@ -590,9 +641,9 @@ export default function EtmsEmployees() {
   // Full-Screen Dedicated Passenger Import & Data Cleansing Studio
   if (importOpen) {
     return (
-      <div className="etms-page" style={{ padding: "16px 24px", maxWidth: 1720, margin: "0 auto", minHeight: "100vh" }}>
-        <CustomerBar cust={cust} />
+      <div className="etms-page" style={{ padding: "12px 20px", maxWidth: "100%", margin: "0 auto", height: "calc(100vh - 65px)", display: "flex", flexDirection: "column", overflow: "hidden" }}>
         <EmployeeImportStudio
+          cust={cust}
           customerId={cust.customerId}
           customerName={cust.currentCustomer?.name}
           existingEmployees={allEmployees}
@@ -723,34 +774,100 @@ export default function EtmsEmployees() {
         </div>
       </div>
 
-      {/* 4. Customer Bar & Filter Controls */}
-      <CustomerBar {...cust}>
-        {/* Search */}
-        <div className="field-block" style={{ marginBottom: 0, flex: 1, minWidth: 200, maxWidth: 300 }}>
-          <label>Search Directory</label>
+      {/* 4. Smart Single-Row Filter Toolbar (Linear Enterprise Bar) */}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 10,
+          marginBottom: 16,
+          background: "var(--surface, #ffffff)",
+          border: "1px solid var(--line, #e2e8f0)",
+          padding: "7px 14px",
+          borderRadius: 8,
+          flexWrap: "wrap",
+          boxShadow: "0 1px 3px rgba(0,0,0,0.02)",
+        }}
+      >
+        {/* 1. Corporate Client */}
+        <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+          <span style={{ fontSize: 11, fontWeight: 750, color: "var(--text-3, #64748b)", textTransform: "uppercase", whiteSpace: "nowrap" }}>
+            Client:
+          </span>
+          {cust?.customers && cust.customers.length > 0 ? (
+            <select
+              className="etms-select"
+              value={cust.customerId || ""}
+              onChange={(e) => cust.setCustomerId && cust.setCustomerId(Number(e.target.value))}
+              style={{ height: 30, fontSize: 11.5, fontWeight: 650, borderRadius: 6, padding: "0 8px", minWidth: 130, maxWidth: 170 }}
+            >
+              {cust.customers.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <strong style={{ fontSize: 11.5, color: "var(--text-1, #1e293b)", whiteSpace: "nowrap" }}>
+              {cust?.currentCustomer?.name || "Corporate Account"}
+            </strong>
+          )}
+        </div>
+
+        <div style={{ width: 1, height: 18, background: "var(--line, #e2e8f0)" }} />
+
+        {/* 2. Search Directory */}
+        <div style={{ position: "relative", flex: "1 1 180px", minWidth: 160, maxWidth: 280 }}>
+          <span style={{ position: "absolute", left: 8, top: "50%", transform: "translateY(-50%)", fontSize: 11, color: "var(--text-3, #94a3b8)", pointerEvents: "none" }}>
+            🔍
+          </span>
           <input
             className="etms-input"
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Name, Emp code, phone, address…"
+            placeholder="Search name, code, phone…"
+            style={{ height: 30, fontSize: 11.5, paddingLeft: 26, borderRadius: 6, width: "100%" }}
           />
+          {q && (
+            <button
+              type="button"
+              onClick={() => setQ("")}
+              style={{ position: "absolute", right: 6, top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: "#94a3b8", cursor: "pointer", fontSize: 11, padding: 0 }}
+            >
+              ✕
+            </button>
+          )}
         </div>
 
-        {/* Department Filter */}
-        <div className="field-block" style={{ marginBottom: 0, minWidth: 160 }}>
-          <label>Department</label>
-          <select className="etms-select" value={deptFilter} onChange={(e) => setDeptFilter(e.target.value)}>
-            <option value="all">All Departments</option>
+        {/* 3. Department Filter */}
+        <div style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+          <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text-3, #64748b)", textTransform: "uppercase", whiteSpace: "nowrap" }}>
+            Dept:
+          </span>
+          <select
+            className="etms-select"
+            value={deptFilter}
+            onChange={(e) => setDeptFilter(e.target.value)}
+            style={{ height: 30, fontSize: 11.5, borderRadius: 6, padding: "0 6px", minWidth: 105, maxWidth: 135 }}
+          >
+            <option value="all">All Depts</option>
             {departments.map((d) => (
               <option key={d} value={d}>{d}</option>
             ))}
           </select>
         </div>
 
-        {/* Gender Filter */}
-        <div className="field-block" style={{ marginBottom: 0, minWidth: 120 }}>
-          <label>Gender</label>
-          <select className="etms-select" value={genderFilter} onChange={(e) => setGenderFilter(e.target.value)}>
+        {/* 4. Gender Filter */}
+        <div style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+          <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text-3, #64748b)", textTransform: "uppercase", whiteSpace: "nowrap" }}>
+            Gender:
+          </span>
+          <select
+            className="etms-select"
+            value={genderFilter}
+            onChange={(e) => setGenderFilter(e.target.value)}
+            style={{ height: 30, fontSize: 11.5, borderRadius: 6, padding: "0 6px", minWidth: 72 }}
+          >
             <option value="all">All</option>
             <option value="F">Female (F)</option>
             <option value="M">Male (M)</option>
@@ -758,139 +875,54 @@ export default function EtmsEmployees() {
           </select>
         </div>
 
-        {/* Geocode Filter */}
-        <div className="field-block" style={{ marginBottom: 0, minWidth: 140 }}>
-          <label>Geocode Status</label>
-          <select className="etms-select" value={geoFilter} onChange={(e) => setGeoFilter(e.target.value)}>
-            <option value="all">All Locations</option>
-            <option value="geocoded">Geocoded Safe-Spots</option>
-            <option value="missing">Missing Coordinates</option>
+        {/* 5. Geocode Filter */}
+        <div style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+          <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text-3, #64748b)", textTransform: "uppercase", whiteSpace: "nowrap" }}>
+            Geo:
+          </span>
+          <select
+            className="etms-select"
+            value={geoFilter}
+            onChange={(e) => setGeoFilter(e.target.value)}
+            style={{ height: 30, fontSize: 11.5, borderRadius: 6, padding: "0 6px", minWidth: 95, maxWidth: 120 }}
+          >
+            <option value="all">All</option>
+            <option value="geocoded">Safe-Spots</option>
+            <option value="missing">Missing GPS</option>
           </select>
         </div>
 
-        {/* Shift Filter - Fixed Downward Opening */}
-        <div className="field-block" ref={shiftDropdownRef} style={{ marginBottom: 0, minWidth: 180, position: "relative" }}>
-          <label>Shift Schedule</label>
+        {/* 6. Shift Filter - Standard Unified Component (Right-aligned to never bleed off screen) */}
+        <EtmsShiftDropdown
+          shifts={availableShifts}
+          selectedShiftId={shiftFilter}
+          onSelectShift={(val) => setShiftFilter(val)}
+          totalCount={allEmployees.length}
+          buttonTitle="Filter by Shift Schedule"
+          fullViewLabel="All Shifts"
+          rightAlign={true}
+          height={30}
+        />
+
+        {/* 7. Reset Filters Button (When any filter is active) */}
+        {(q || deptFilter !== "all" || genderFilter !== "all" || geoFilter !== "all" || shiftFilter !== "all") && (
           <button
             type="button"
-            onClick={() => setShiftDropdownOpen(!shiftDropdownOpen)}
-            className="etms-select"
-            style={{
-              width: "100%",
-              height: 36,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 8,
-              textAlign: "left",
-              padding: "0 10px",
-              fontSize: 12,
-              fontWeight: 600,
-              background: "var(--surface)",
-              border: shiftDropdownOpen ? "1.5px solid var(--brand, #0284c7)" : "1px solid var(--line)",
-              borderRadius: 8,
-              boxShadow: shiftDropdownOpen ? "0 0 0 3px var(--brand-50, rgba(2, 132, 199, 0.15))" : "none",
-              cursor: "pointer",
+            className="etms-btn etms-btn--ghost"
+            onClick={() => {
+              setQ("");
+              setDeptFilter("all");
+              setGenderFilter("all");
+              setGeoFilter("all");
+              setShiftFilter("all");
             }}
+            style={{ height: 30, fontSize: 11, padding: "0 8px", color: "#dc2626", fontWeight: 650, borderRadius: 5 }}
+            title="Clear all filters"
           >
-            <div style={{ display: "flex", alignItems: "center", gap: 6, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-              <span style={{ fontSize: 12 }}>⏱️</span>
-              <span style={{ color: shiftFilter === "all" ? "var(--text-2)" : "var(--text-1)", fontWeight: shiftFilter === "all" ? 600 : 700 }}>
-                {shiftFilter === "all" ? `All Shifts (${allEmployees.length})` : shiftFilter}
-              </span>
-            </div>
-            <span style={{ fontSize: 9, color: "var(--text-3)", transform: shiftDropdownOpen ? "rotate(180deg)" : "none", transition: "transform 0.15s ease" }}>
-              ▼
-            </span>
+            ✕ Reset
           </button>
-
-          {/* Guaranteed Downward-Opening Popover */}
-          {shiftDropdownOpen && (
-            <div
-              style={{
-                position: "absolute",
-                top: "calc(100% + 4px)",
-                left: 0,
-                width: "100%",
-                minWidth: 240,
-                maxHeight: 280,
-                overflowY: "auto",
-                background: "var(--surface, #ffffff)",
-                border: "1px solid var(--line, #e2e8f0)",
-                borderRadius: 8,
-                boxShadow: "0 10px 25px -5px rgba(0,0,0,0.18), 0 8px 10px -6px rgba(0,0,0,0.1)",
-                zIndex: 9999,
-                padding: 4,
-              }}
-            >
-              <div
-                onClick={() => {
-                  setShiftFilter("all");
-                  setShiftDropdownOpen(false);
-                }}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  padding: "8px 10px",
-                  borderRadius: 6,
-                  cursor: "pointer",
-                  fontSize: 12,
-                  fontWeight: shiftFilter === "all" ? 700 : 500,
-                  background: shiftFilter === "all" ? "var(--surface-2, #f1f5f9)" : "transparent",
-                  color: shiftFilter === "all" ? "var(--brand, #0284c7)" : "var(--text-1)",
-                }}
-                onMouseEnter={(e) => (e.currentTarget.style.background = "var(--surface-2, #f1f5f9)")}
-                onMouseLeave={(e) => (e.currentTarget.style.background = shiftFilter === "all" ? "var(--surface-2, #f1f5f9)" : "transparent")}
-              >
-                <span>All Shifts</span>
-                <span style={{ fontSize: 11, color: "var(--text-3)", background: "var(--surface)", border: "1px solid var(--line)", padding: "1px 6px", borderRadius: 10 }}>
-                  {allEmployees.length}
-                </span>
-              </div>
-
-              <div style={{ height: 1, background: "var(--line, #e2e8f0)", margin: "4px 0" }} />
-
-              {availableShifts.map(([sLabel, count]) => {
-                const isSelected = shiftFilter === sLabel;
-                const isNight = sLabel.includes("OUT") || sLabel.includes("NGT") || sLabel.includes("02:") || sLabel.includes("03:") || sLabel.includes("04:") || sLabel.includes("05:");
-                return (
-                  <div
-                    key={sLabel}
-                    onClick={() => {
-                      setShiftFilter(sLabel);
-                      setShiftDropdownOpen(false);
-                    }}
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      padding: "7px 10px",
-                      borderRadius: 6,
-                      cursor: "pointer",
-                      fontSize: 12,
-                      fontWeight: isSelected ? 700 : 500,
-                      background: isSelected ? "var(--surface-2, #f1f5f9)" : "transparent",
-                      color: isSelected ? "var(--brand, #0284c7)" : "var(--text-1)",
-                      transition: "background 0.1s ease",
-                    }}
-                    onMouseEnter={(e) => (e.currentTarget.style.background = "var(--surface-2, #f1f5f9)")}
-                    onMouseLeave={(e) => (e.currentTarget.style.background = isSelected ? "var(--surface-2, #f1f5f9)" : "transparent")}
-                  >
-                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                      <span>{isNight ? "🌙" : "☀️"}</span>
-                      <span style={{ fontFamily: "var(--mono, monospace)", fontWeight: 700 }}>{sLabel}</span>
-                    </div>
-                    <span style={{ fontSize: 10.5, fontWeight: 700, color: "#0284c7", background: "rgba(2, 132, 199, 0.1)", padding: "1px 6px", borderRadius: 10 }}>
-                      {count} pax
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      </CustomerBar>
+        )}
+      </div>
 
       {/* 5. Employee Master Table */}
       {loading ? (
@@ -2806,7 +2838,10 @@ function GeocodeModal({ emp, onClose, onDone, setErr }) {
 
 // (Icons hoisted to file header)
 
-export function EmployeeImportStudio({ customerId, customerName, existingEmployees = [], onClose, onDone, setErr, onDownloadTemplate }) {
+export function EmployeeImportStudio({ cust, customerId, customerName, existingEmployees = [], onClose, onDone, setErr, onDownloadTemplate }) {
+  const activeCustId = customerId !== undefined ? customerId : cust?.customerId;
+  const activeCustName = customerName || cust?.currentCustomer?.name;
+
   const [sites, setSites] = useState([]);
   const [selectedSiteId, setSelectedSiteId] = useState("");
   const [overrideAllBranch, setOverrideAllBranch] = useState(false);
@@ -2820,20 +2855,34 @@ export function EmployeeImportStudio({ customerId, customerName, existingEmploye
   const [importProgress, setImportProgress] = useState(null);
 
   useEffect(() => {
-    if (customerId) {
-      api(`/etms/sites?customer_id=${customerId}`)
+    if (activeCustId) {
+      api(`/etms/sites?customer_id=${activeCustId}`)
         .then((res) => {
           const list = res.sites || [];
           setSites(list);
-          if (list.length > 0 && !selectedSiteId) {
+          if (list.length > 0) {
             setSelectedSiteId(String(list[0].id));
           }
         })
         .catch(() => {});
     }
-  }, [customerId]);
+  }, [activeCustId]);
 
   const selectedSite = sites.find((s) => String(s.id) === String(selectedSiteId)) || sites[0];
+
+  const [smartRules, setSmartRules] = useState({
+    autoNames: true,
+    autoCodes: true,
+    autoShifts: true,
+    autoDates: true,
+  });
+  const [showRulesModal, setShowRulesModal] = useState(false);
+
+  const companyPrefix = useMemo(() => {
+    const raw = String(activeCustName || "Corp").trim();
+    const firstWord = raw.split(/\s+/)[0];
+    return firstWord.length <= 4 ? firstWord : firstWord.slice(0, 4);
+  }, [activeCustName]);
 
   const [text, setText] = useState("");
 
@@ -2884,30 +2933,65 @@ export function EmployeeImportStudio({ customerId, customerName, existingEmploye
       };
 
       // 🟥 RED MANDATORY FIELDS
-      obj.name = getVal(["name", "passenger name", "employee name"]) || "";
+      let pName = getVal(["name", "passenger name", "employee name"]) || "";
+      if (!pName && smartRules.autoNames) {
+        pName = `${companyPrefix}-${String(idx + 1).padStart(2, "0")}`;
+      }
+      obj.name = pName;
+
       const lm1 = getVal(["landmark_1", "landmark 1", "safe-spot", "pickup_point", "pickup point", "home_address", "home address"]) || obj.pickup_point || obj.home_address || "";
       const lm2 = getVal(["landmark_2", "landmark 2", "area"]) || "";
+      obj.landmark_1 = lm1;
+      obj.landmark_2 = lm2;
       const fullLoc = [lm1, lm2].filter(Boolean).join(", ");
       obj.home_address = lm1 || fullLoc || obj.home_address || "";
       obj.pickup_point = lm1 || fullLoc || obj.pickup_point || "";
       obj.branch_site = getVal(["branch", "campus", "site"]) || "";
 
       // 🟧 ORANGE RECOMMENDED & SAFETY FIELDS
-      obj.emp_code = getVal(["emp_code", "emp code", "code"]) || "";
+      let eCode = getVal(["emp_code", "emp code", "code"]) || "";
+      if ((!eCode || eCode.toLowerCase() === "auto") && smartRules.autoCodes) {
+        eCode = `EMP-${String(idx + 1).padStart(2, "0")}`;
+      }
+      obj.emp_code = eCode;
+
       obj.gender = (getVal(["gender", "sex"]) || "").toUpperCase().slice(0, 1);
       obj.emergency_phone = getVal(["emergency", "emg"]) || "";
 
       // 🟩 GREEN OPTIONAL FIELDS
-      // Match phone if column is not emergency phone
       const phoneVal = getVal(["phone", "mobile", "contact"]);
       obj.phone = phoneVal !== obj.emergency_phone ? phoneVal : (obj["phone"] || "");
       obj.department = getVal(["dept", "department"]) || "";
       obj.ride_date = getVal(["ride_date", "date"]) || "";
-      obj.shift_time = getVal(["shift"]) || "10:00 to 19:00";
+
+      // Auto Shift 9-Hour Commute Window
+      let rawShift = getVal(["shift"]) || "";
+      if (smartRules.autoShifts && /^\d{1,2}:\d{2}$/.test(rawShift)) {
+        const [h, m] = rawShift.split(":");
+        const hNum = parseInt(h, 10);
+        const startH = (hNum - 9 + 24) % 24;
+        obj.shift_time = `${String(startH).padStart(2, "0")}:${m} to ${String(hNum).padStart(2, "0")}:${m}`;
+      } else {
+        obj.shift_time = rawShift || "10:00 to 19:00";
+      }
+
       obj.vehicle_type = getVal(["vehicle"]) || "6_SEATER";
       obj.shift_direction = (getVal(["direction"]) || "LOGOUT").toUpperCase();
-      obj.planned_pickup = getVal(["planned pickup", "pickup_time"]) || "";
-      obj.planned_drop = getVal(["planned drop", "drop_time"]) || "";
+
+      let pPick = getVal(["planned pickup", "pickup_time", "pickup time", "pickup timestamp", "pickup"]) || "";
+      let pDrop = getVal(["planned drop", "drop_time", "drop time", "drop timestamp", "drop"]) || "";
+
+      if (smartRules.autoDates && obj.ride_date) {
+        if (pPick && pPick.includes(" ")) {
+          pPick = `${obj.ride_date} ${pPick.split(" ").slice(1).join(" ")}`;
+        }
+        if (pDrop && pDrop.includes(" ")) {
+          pDrop = `${obj.ride_date} ${pDrop.split(" ").slice(1).join(" ")}`;
+        }
+      }
+
+      obj.planned_pickup = pPick;
+      obj.planned_drop = pDrop;
       obj.special_care = getVal(["special_care", "care", "shield"]) || "";
 
       return obj;
@@ -2943,12 +3027,6 @@ export function EmployeeImportStudio({ customerId, customerName, existingEmploye
     reader.readAsArrayBuffer(file);
   };
 
-  const companyPrefix = useMemo(() => {
-    const raw = String(customerName || "Corp").trim();
-    const firstWord = raw.split(/\s+/)[0];
-    return firstWord.length <= 4 ? firstWord : firstWord.slice(0, 4);
-  }, [customerName]);
-
   const existingCodesSet = useMemo(() => {
     const s = new Set();
     (existingEmployees || []).forEach((e) => {
@@ -2981,30 +3059,30 @@ export function EmployeeImportStudio({ customerId, customerName, existingEmploye
       isBlocking = true;
     }
 
-    // 🟧 3. Passenger Name Check (Auto-generates dummy name like Vish-01 if blank)
+    // 🟧 3. Passenger Name Check (Mandatory with Company Auto-Generation)
     const hasName = Boolean(r.name && String(r.name).trim());
     if (!hasName) {
       const dummySuggestion = `${companyPrefix}-${String(r._row || 1).padStart(2, "0")}`;
-      issues.push({ id: "name_missing", severity: "warn", label: `Auto-Dummy Name: ${dummySuggestion}` });
+      issues.push({ id: "name_missing", severity: "warn", label: `Missing Name (Auto: ${dummySuggestion})` });
     }
 
     // 🟧 4. Recommended Emp Code (Auto-generates EMP-01 if blank)
     const hasCode = Boolean(r.emp_code && String(r.emp_code).trim() && r.emp_code.toLowerCase() !== "auto");
     if (!hasCode) {
       const codeSuggestion = `EMP-${String(r._row || 1).padStart(2, "0")}`;
-      issues.push({ id: "code_missing", severity: "warn", label: `Auto-Code: ${codeSuggestion}` });
+      issues.push({ id: "code_missing", severity: "warn", label: `Missing Code (Auto: ${codeSuggestion})` });
     }
 
-    // 🟧 5. Recommended & Safety Gender (ORANGE)
+    // 🟧 5. Recommended & Safety Gender (ORANGE - Info for audit, non-blocking for routing)
     const gen = String(r.gender || r.sex || "").trim().toUpperCase();
     if (!gen || (gen !== "M" && gen !== "F")) {
-      issues.push({ id: "gender_missing", severity: "warn", label: "Safety Alert: Missing Gender (Night Escort Audit)" });
+      issues.push({ id: "gender_missing", severity: "info", label: "Optional Safety: Missing Gender (Night Escort Audit)" });
     }
 
-    // 🟧 6. Recommended & Safety Emergency Phone (ORANGE)
+    // 🟧 6. Recommended & Safety Emergency Phone (ORANGE - Info for audit, non-blocking for routing)
     const emg = String(r.emergency_phone || "").replace(/\D/g, "");
     if (!emg || emg.length < 10) {
-      issues.push({ id: "emg_missing", severity: "warn", label: "Safety Alert: Missing/Invalid Emergency Contact" });
+      issues.push({ id: "emg_missing", severity: "info", label: "Optional Safety: Missing/Invalid Emergency Contact" });
     }
 
     // 🟩 7. Optional Phone Check (GREEN)
@@ -3013,10 +3091,26 @@ export function EmployeeImportStudio({ customerId, customerName, existingEmploye
       issues.push({ id: "phone_invalid", severity: "info", label: "Optional: Phone < 10 digits" });
     }
 
-    // 🟩 8. Shift Window Check (GREEN)
-    const hasShift = Boolean(r.shift_time || r.shift || r["shift type/time"]);
-    if (!hasShift) {
-      issues.push({ id: "shift_missing", severity: "info", label: "Optional: No Shift Window Specified" });
+    // 🟩 8. Shift Window Format Validation (Must be 'HH:MM to HH:MM' for accurate pickup/drop)
+    const rawShift = String(r.shift_time || r.shift || r["shift type/time"] || "").trim();
+    const isWindow = /^\d{1,2}:\d{2}\s*(to|-|–)\s*\d{1,2}:\d{2}$/i.test(rawShift);
+    const isSingleTime = /^\d{1,2}:\d{2}$/.test(rawShift);
+    if (!rawShift) {
+      issues.push({ id: "shift_missing", severity: "warn", label: "Warning: Missing Shift (Format: 10:00 to 19:00 or 17:30 to 02:30)" });
+    } else if (!isWindow) {
+      if (isSingleTime) {
+        issues.push({
+          id: "shift_single_time",
+          severity: "warn",
+          label: `Single Time '${rawShift}': Must be Shift Window (e.g. '17:30 to ${rawShift}' or '${rawShift} to 11:30')`,
+        });
+      } else {
+        issues.push({
+          id: "shift_format_invalid",
+          severity: "warn",
+          label: `Invalid Shift '${rawShift}': Format must be 'HH:MM to HH:MM' (e.g. 10:00 to 19:00)`,
+        });
+      }
     }
 
     // 9. Date Cutover Check
@@ -3050,12 +3144,14 @@ export function EmployeeImportStudio({ customerId, customerName, existingEmploye
       issues.push({ id: "exists", severity: "info", label: "Matches DB Profile" });
     }
 
+    const hasActionableIssue = issues.some((it) => it.severity === "error" || it.severity === "warn");
+
     return {
       issues,
       hasDateMismatch,
       isExisting,
       isBlocking,
-      isClean: issues.filter((it) => it.severity === "error").length === 0,
+      isClean: !hasActionableIssue,
     };
   };
 
@@ -3068,7 +3164,7 @@ export function EmployeeImportStudio({ customerId, customerName, existingEmploye
 
   const totalCount = stagedRows.length;
   const blockingCount = useMemo(() => rowsWithMeta.filter((r) => r._meta.isBlocking).length, [rowsWithMeta]);
-  const warningsCount = useMemo(() => rowsWithMeta.filter((r) => r._meta.issues.some((it) => it.severity === "warn" || it.severity === "error")).length, [rowsWithMeta]);
+  const warningsCount = useMemo(() => rowsWithMeta.filter((r) => !r._meta.isClean).length, [rowsWithMeta]);
   const dateMismatchCount = useMemo(() => rowsWithMeta.filter((r) => r._meta.hasDateMismatch).length, [rowsWithMeta]);
   const cleanCount = useMemo(() => rowsWithMeta.filter((r) => r._meta.isClean).length, [rowsWithMeta]);
   const existingCount = useMemo(() => rowsWithMeta.filter((r) => r._meta.isExisting).length, [rowsWithMeta]);
@@ -3130,6 +3226,32 @@ export function EmployeeImportStudio({ customerId, customerName, existingEmploye
         }
         if (!next.emp_code || next.emp_code.toLowerCase() === "auto" || !String(next.emp_code).trim()) {
           next.emp_code = `EMP-${rowNum}`;
+        }
+        return next;
+      });
+    });
+  };
+
+  const bulkStandardizeShiftWindows = () => {
+    setStagedRows((prev) => {
+      return prev.map((r) => {
+        const next = { ...r };
+        const raw = String(next.shift_time || next.shift || next["shift type/time"] || "").trim();
+        const isWindow = /^\d{1,2}:\d{2}\s*(to|-|–)\s*\d{1,2}:\d{2}$/i.test(raw);
+        if (!isWindow && /^\d{1,2}:\d{2}$/.test(raw)) {
+          const [h, m] = raw.split(":");
+          const hNum = parseInt(h, 10);
+          // Standard 9-hour corporate commute window:
+          // If night/morning logout (00:00 to 08:30): shift started 9 hours prior
+          // e.g. 02:30 logout -> 17:30 to 02:30
+          // e.g. 03:30 logout -> 18:30 to 03:30
+          // e.g. 10:30 logout -> 01:30 to 10:30 (or 10:30 to 19:30 if day login)
+          let startH = (hNum - 9 + 24) % 24;
+          const startStr = `${String(startH).padStart(2, "0")}:${m}`;
+          const endStr = `${String(hNum).padStart(2, "0")}:${m}`;
+          next.shift_time = `${startStr} to ${endStr}`;
+        } else if (!raw) {
+          next.shift_time = "10:00 to 19:00";
         }
         return next;
       });
@@ -3201,6 +3323,31 @@ export function EmployeeImportStudio({ customerId, customerName, existingEmploye
       return;
     }
 
+    // Explicit warning check if passenger names or codes are missing, or shifts are single times
+    const missingNameCount = rowsToProcess.filter((r) => !r.name || !String(r.name).trim()).length;
+    const missingCodeCount = rowsToProcess.filter((r) => !r.emp_code || !String(r.emp_code).trim() || r.emp_code.toLowerCase() === "auto").length;
+    const singleShiftCount = rowsToProcess.filter((r) => {
+      const s = String(r.shift_time || r.shift || r["shift type/time"] || "").trim();
+      return /^\d{1,2}:\d{2}$/.test(s);
+    }).length;
+
+    if (!forceCleanOnly && (missingNameCount > 0 || missingCodeCount > 0 || singleShiftCount > 0)) {
+      const msgLines = [
+        "⚠️ MANIFEST VALIDATION WARNING:",
+        "",
+        missingNameCount > 0 ? `• ${missingNameCount} rows are missing Passenger Names ➔ Auto-generating as '${companyPrefix}-01', '${companyPrefix}-02'... based on ${customerName || "Company"}` : null,
+        missingCodeCount > 0 ? `• ${missingCodeCount} rows are missing Employee Codes ➔ Auto-generating as 'EMP-01', 'EMP-02'...` : null,
+        singleShiftCount > 0 ? `• ${singleShiftCount} rows have single time shifts (e.g. 02:30) ➔ Recommended format is Shift Window 'HH:MM to HH:MM' (e.g. 17:30 to 02:30)` : null,
+        "",
+        "Click 'OK' to proceed with auto-generation and onboarding.",
+        "Click 'Cancel' to go back and use '⚡ Quick Actions' in Studio first."
+      ].filter(Boolean).join("\n");
+
+      if (!window.confirm(msgLines)) {
+        return;
+      }
+    }
+
     // Auto-fill dummy names (e.g. Vish-01) and EMP codes (e.g. EMP-01) if left blank
     const sanitizedRowsToProcess = rowsToProcess.map((r, i) => {
       let name = (r.name || "").trim();
@@ -3242,7 +3389,7 @@ export function EmployeeImportStudio({ customerId, customerName, existingEmploye
         const res = await api("/etms/employees/import", {
           method: "POST",
           body: {
-            customer_id: customerId,
+            customer_id: activeCustId,
             site_id: selectedSiteId ? Number(selectedSiteId) : null,
             override_branch: overrideAllBranch,
             rows: batchSlice,
@@ -3305,108 +3452,339 @@ export function EmployeeImportStudio({ customerId, customerName, existingEmploye
   };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-      {/* 1. Sleek Enterprise Header */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12, borderBottom: "1px solid var(--line, #e2e8f0)", paddingBottom: 14 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 10, height: "100%", minHeight: 0, overflow: "hidden" }}>
+      {/* 1. Ultra-Compact Linear Ribbon (Back, Client, Campus, Override, Actions) */}
+      <div
+        style={{
+          flexShrink: 0,
+          background: "var(--surface, #ffffff)",
+          border: "1px solid var(--line, #e2e8f0)",
+          borderRadius: 8,
+          padding: "6px 14px",
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          gap: 12,
+        }}
+      >
+        {/* Left: Back | Client | Campus | Override */}
+        <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "nowrap" }}>
           <button
             type="button"
             className="etms-btn etms-btn--ghost"
             onClick={onClose}
-            style={{ fontWeight: 600, padding: "6px 12px", display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12 }}
+            style={{ fontWeight: 600, padding: "3px 10px", height: 30, display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12 }}
           >
             <IconArrowLeft /> Back
           </button>
-          <div>
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <h1 style={{ fontSize: 18, margin: 0, fontWeight: 700, color: "var(--ink, #0f172a)", letterSpacing: "-0.01em" }}>
-                Import &amp; Data Cleansing Studio
-              </h1>
-              <span style={{ fontSize: 10, fontWeight: 700, padding: "2px 6px", borderRadius: 4, background: "#f1f5f9", color: "#475569", border: "1px solid #e2e8f0", textTransform: "uppercase" }}>
-                Staging
-              </span>
+
+          <div style={{ width: 1, height: 18, background: "var(--line, #e2e8f0)" }} />
+
+          {/* Corporate Client */}
+          <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+            <span style={{ fontSize: 11, fontWeight: 750, color: "var(--text-3, #64748b)", textTransform: "uppercase" }}>
+              Client:
+            </span>
+            {cust?.customers && cust.customers.length > 0 ? (
+              <select
+                className="etms-select"
+                value={activeCustId || ""}
+                onChange={(e) => {
+                  const val = e.target.value ? Number(e.target.value) : "";
+                  if (cust?.setCustomerId) cust.setCustomerId(val);
+                }}
+                style={{ height: 28, padding: "0 8px", fontSize: 11.5, fontWeight: 600, borderRadius: 5, minWidth: 130, maxWidth: 170 }}
+              >
+                {cust.customers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <strong style={{ fontSize: 11.5, color: "var(--text-1, #1e293b)" }}>
+                {activeCustName || "Corporate Account"}
+              </strong>
+            )}
+          </div>
+
+          <div style={{ width: 1, height: 18, background: "var(--line, #e2e8f0)" }} />
+
+          {/* Target Campus */}
+          <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+            <span style={{ fontSize: 11, fontWeight: 750, color: "var(--text-3, #64748b)", textTransform: "uppercase" }}>
+              Campus:
+            </span>
+            <select
+              className="etms-select"
+              value={selectedSiteId}
+              onChange={(e) => setSelectedSiteId(e.target.value)}
+              style={{ height: 28, padding: "0 8px", fontSize: 11.5, fontWeight: 600, borderRadius: 5, minWidth: 140, maxWidth: 200 }}
+            >
+              {sites.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name.replace(/^.*?-\s*/, "")}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div style={{ width: 1, height: 18, background: "var(--line, #e2e8f0)" }} />
+
+          {/* Force Override Checkbox (Compact) */}
+          <label style={{ display: "inline-flex", alignItems: "center", gap: 5, cursor: "pointer", fontSize: 11.5, fontWeight: 600, color: "var(--text-2, #334155)" }} title="Assign all passengers to this campus (Force Override)">
+            <input
+              type="checkbox"
+              checked={overrideAllBranch}
+              onChange={(e) => setOverrideAllBranch(e.target.checked)}
+            />
+            <span>Override Campus</span>
+          </label>
+        </div>
+
+        {/* Right: Upload File & Primary Commit Button (Only when rows exist) */}
+        {stagedRows.length > 0 && (
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "nowrap" }}>
+            <label
+              className="etms-btn etms-btn--ghost"
+              style={{
+                height: 30,
+                fontSize: 11.5,
+                fontWeight: 600,
+                cursor: "pointer",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 5,
+                padding: "0 10px",
+              }}
+            >
+              <IconUpload /> Upload File
+              <input type="file" accept=".csv, .xlsx, .xls" onChange={handleFileUpload} style={{ display: "none" }} />
+            </label>
+
+            <button
+              type="button"
+              className="etms-btn etms-btn--primary"
+              style={{
+                height: 30,
+                fontSize: 12,
+                fontWeight: 700,
+                cursor: busy ? "wait" : "pointer",
+                padding: "0 14px",
+              }}
+              onClick={() => handleImport(false)}
+              disabled={busy || !stagedRows.length}
+            >
+              {busy
+                ? "Committing…"
+                : blockingCount > 0
+                ? `Commit Valid (${cleanCount}) · ${blockingCount} Blocked`
+                : `Commit ${stagedRows.length} Passengers`}
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Smart Auto-Cleansing Rules Modal */}
+      {showRulesModal && (
+        <div
+          style={{
+            position: "fixed",
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            background: "rgba(15, 23, 42, 0.45)",
+            backdropFilter: "blur(2px)",
+            zIndex: 9999,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 16,
+          }}
+          onClick={() => setShowRulesModal(false)}
+        >
+          <div
+            style={{
+              background: "var(--surface, #ffffff)",
+              border: "1px solid var(--line, #e2e8f0)",
+              borderRadius: 12,
+              padding: "20px 24px",
+              maxWidth: 500,
+              width: "100%",
+              boxShadow: "0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04)",
+              display: "flex",
+              flexDirection: "column",
+              gap: 16,
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <span style={{ fontSize: 16 }}>⚙️</span>
+                <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: "var(--ink, #0f172a)" }}>
+                  Smart Auto-Cleansing Rules
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowRulesModal(false)}
+                style={{ background: "none", border: "none", fontSize: 16, cursor: "pointer", color: "var(--text-3, #64748b)" }}
+              >
+                ✕
+              </button>
             </div>
-            <div style={{ fontSize: 11.5, color: "var(--text-3, #64748b)", marginTop: 2 }}>
-              Client: <strong style={{ color: "var(--text-1, #1e293b)" }}>{customerName || "Corporate Account"}</strong> · Review and validate passenger rows before committing to master
+
+            <p style={{ margin: 0, fontSize: 12, color: "var(--text-3, #64748b)", lineHeight: 1.5 }}>
+              These rules automatically clean, standardize, and fill in missing fields during manifest ingestion to prevent broken routes.
+            </p>
+
+            {/* Rule 1: Auto Passenger Names */}
+            <div style={{ display: "flex", alignItems: "flex-start", gap: 12, padding: "10px 12px", background: "var(--surface-2, #f8fafc)", borderRadius: 8, border: "1px solid var(--line, #e2e8f0)" }}>
+              <input
+                type="checkbox"
+                id="rule-auto-names"
+                checked={smartRules.autoNames}
+                onChange={(e) => setSmartRules((prev) => ({ ...prev, autoNames: e.target.checked }))}
+                style={{ marginTop: 2, cursor: "pointer" }}
+              />
+              <label htmlFor="rule-auto-names" style={{ cursor: "pointer", flex: 1 }}>
+                <div style={{ fontSize: 12.5, fontWeight: 750, color: "var(--ink, #0f172a)" }}>
+                  Auto-Generate Missing Passenger Names
+                </div>
+                <div style={{ fontSize: 11.5, color: "var(--text-3, #64748b)", marginTop: 2 }}>
+                  Fills empty names as <strong>{companyPrefix}-01</strong>, <strong>{companyPrefix}-02</strong> based on company name.
+                </div>
+              </label>
+            </div>
+
+            {/* Rule 2: Auto Emp Codes */}
+            <div style={{ display: "flex", alignItems: "flex-start", gap: 12, padding: "10px 12px", background: "var(--surface-2, #f8fafc)", borderRadius: 8, border: "1px solid var(--line, #e2e8f0)" }}>
+              <input
+                type="checkbox"
+                id="rule-auto-codes"
+                checked={smartRules.autoCodes}
+                onChange={(e) => setSmartRules((prev) => ({ ...prev, autoCodes: e.target.checked }))}
+                style={{ marginTop: 2, cursor: "pointer" }}
+              />
+              <label htmlFor="rule-auto-codes" style={{ cursor: "pointer", flex: 1 }}>
+                <div style={{ fontSize: 12.5, fontWeight: 750, color: "var(--ink, #0f172a)" }}>
+                  Auto-Generate Missing Employee Codes
+                </div>
+                <div style={{ fontSize: 11.5, color: "var(--text-3, #64748b)", marginTop: 2 }}>
+                  Fills empty or "Auto" codes sequentially as <strong>EMP-01</strong>, <strong>EMP-02</strong>.
+                </div>
+              </label>
+            </div>
+
+            {/* Rule 3: Auto Shift 9-Hour Commute Windows */}
+            <div style={{ display: "flex", alignItems: "flex-start", gap: 12, padding: "10px 12px", background: "var(--surface-2, #f8fafc)", borderRadius: 8, border: "1px solid var(--line, #e2e8f0)" }}>
+              <input
+                type="checkbox"
+                id="rule-auto-shifts"
+                checked={smartRules.autoShifts}
+                onChange={(e) => setSmartRules((prev) => ({ ...prev, autoShifts: e.target.checked }))}
+                style={{ marginTop: 2, cursor: "pointer" }}
+              />
+              <label htmlFor="rule-auto-shifts" style={{ cursor: "pointer", flex: 1 }}>
+                <div style={{ fontSize: 12.5, fontWeight: 750, color: "var(--ink, #0f172a)" }}>
+                  Standardize 9-Hour Commute Shift Windows
+                </div>
+                <div style={{ fontSize: 11.5, color: "var(--text-3, #64748b)", marginTop: 2 }}>
+                  Converts single logout times (e.g. <code>2:30</code>) to standard 9-hr window <strong>17:30 to 02:30</strong>.
+                </div>
+              </label>
+            </div>
+
+            {/* Rule 4: Auto Sync Ride Dates */}
+            <div style={{ display: "flex", alignItems: "flex-start", gap: 12, padding: "10px 12px", background: "var(--surface-2, #f8fafc)", borderRadius: 8, border: "1px solid var(--line, #e2e8f0)" }}>
+              <input
+                type="checkbox"
+                id="rule-auto-dates"
+                checked={smartRules.autoDates}
+                onChange={(e) => setSmartRules((prev) => ({ ...prev, autoDates: e.target.checked }))}
+                style={{ marginTop: 2, cursor: "pointer" }}
+              />
+              <label htmlFor="rule-auto-dates" style={{ cursor: "pointer", flex: 1 }}>
+                <div style={{ fontSize: 12.5, fontWeight: 750, color: "var(--ink, #0f172a)" }}>
+                  Auto-Sync Ride Dates with Timestamps
+                </div>
+                <div style={{ fontSize: 11.5, color: "var(--text-3, #64748b)", marginTop: 2 }}>
+                  Aligns planned pickup/drop timestamps to match the employee's designated Ride Date.
+                </div>
+              </label>
+            </div>
+
+            {/* Modal Actions */}
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 4 }}>
+              <button
+                type="button"
+                className="etms-btn etms-btn--ghost"
+                onClick={() => setShowRulesModal(false)}
+                style={{ height: 32, fontSize: 12, padding: "0 14px" }}
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                className="etms-btn etms-btn--primary"
+                onClick={() => {
+                  setShowRulesModal(false);
+                  if (stagedRows.length > 0) {
+                    if (smartRules.autoNames || smartRules.autoCodes) bulkGenerateMissingNamesAndCodes();
+                    if (smartRules.autoShifts) bulkStandardizeShiftWindows();
+                    if (smartRules.autoDates) bulkFixAllDates();
+                  }
+                }}
+                style={{ height: 32, fontSize: 12, padding: "0 16px" }}
+              >
+                Apply Rules
+              </button>
             </div>
           </div>
         </div>
+      )}
 
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <button
-            type="button"
-            className="etms-btn etms-btn--ghost"
-            onClick={onClose}
-            disabled={busy}
-            style={{ fontSize: 12, padding: "7px 14px" }}
-          >
-            Discard
-          </button>
-          <button
-            type="button"
-            className="btn"
-            style={{
-              background: blockingCount > 0 ? "#b45309" : "#0f172a",
-              color: "#ffffff",
-              fontWeight: 600,
-              padding: "7px 18px",
-              fontSize: 12.5,
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 6,
-              borderRadius: 6,
-              border: "1px solid #0f172a",
-              cursor: busy ? "wait" : "pointer",
-            }}
-            onClick={() => handleImport(false)}
-            disabled={busy || !stagedRows.length}
-          >
-            {busy
-              ? "Publishing…"
-              : blockingCount > 0
-              ? `Commit Valid (${cleanCount}) · ${blockingCount} Blocked`
-              : `Commit ${stagedRows.length} Passengers`}
-          </button>
-        </div>
-      </div>
-
-      {/* 2. Real-Time Smart Progress Loading Animation */}
+      {/* 2. Real-Time Smart Progress Loading Animation (Compact Enterprise Theme) */}
       {importProgress && (
         <div
           style={{
-            background: "#0f172a",
-            color: "#ffffff",
-            borderRadius: 12,
-            padding: "16px 20px",
-            boxShadow: "0 10px 25px -5px rgba(15, 23, 42, 0.4), 0 8px 10px -6px rgba(15, 23, 42, 0.2)",
-            border: "1px solid #1e293b",
+            flexShrink: 0,
+            background: "var(--surface, #ffffff)",
+            color: "var(--text-1, #1e293b)",
+            borderRadius: 8,
+            padding: "10px 16px",
+            border: "1px solid rgba(234, 88, 12, 0.35)",
+            boxShadow: "0 4px 12px rgba(234, 88, 12, 0.08)",
             display: "flex",
             flexDirection: "column",
-            gap: 12,
+            gap: 8,
           }}
         >
-          {/* Header row: Status title & Live stats */}
+          {/* Header row: Spinner, Status & Progress */}
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
               <div
                 style={{
-                  width: 34,
-                  height: 34,
+                  width: 26,
+                  height: 26,
                   borderRadius: "50%",
-                  background: "rgba(56, 189, 248, 0.15)",
-                  border: "1px solid rgba(56, 189, 248, 0.3)",
+                  background: "rgba(234, 88, 12, 0.1)",
+                  border: "1px solid rgba(234, 88, 12, 0.2)",
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
+                  flexShrink: 0,
                 }}
               >
                 <svg
                   className="zf-spin"
-                  width="18"
-                  height="18"
+                  width="14"
+                  height="14"
                   viewBox="0 0 24 24"
                   fill="none"
-                  stroke="#38bdf8"
+                  stroke="var(--brand, #ea580c)"
                   strokeWidth="2.5"
                   strokeLinecap="round"
                   strokeLinejoin="round"
@@ -3414,55 +3792,44 @@ export function EmployeeImportStudio({ customerId, customerName, existingEmploye
                   <path d="M21 12a9 9 0 1 1-6.219-8.56" />
                 </svg>
               </div>
-              <div>
-                <div style={{ fontSize: 13.5, fontWeight: 700, letterSpacing: "-0.01em", color: "#f8fafc" }}>
-                  Committing Passenger Manifest &amp; Resolving Safe-Spots…
-                </div>
-                <div style={{ fontSize: 11.5, color: "#94a3b8", marginTop: 2 }}>
-                  Batch <strong>{importProgress.currentBatch}</strong> of <strong>{importProgress.totalBatches}</strong> · {importProgress.speedText}
-                </div>
-              </div>
-            </div>
-
-            {/* Right: ETA Badge & Counts */}
-            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-              <div
-                style={{
-                  background: "rgba(56, 189, 248, 0.12)",
-                  border: "1px solid rgba(56, 189, 248, 0.25)",
-                  color: "#38bdf8",
-                  padding: "5px 12px",
-                  borderRadius: 6,
-                  fontSize: 12,
-                  fontWeight: 700,
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 6,
-                }}
-              >
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                  <circle cx="12" cy="12" r="10" />
-                  <polyline points="12 6 12 12 16 14" />
-                </svg>
-                {importProgress.etaText}
-              </div>
-
-              <div style={{ fontSize: 12, color: "#cbd5e1", textAlign: "right" }}>
-                <strong>{importProgress.processed}</strong> / {importProgress.total} processed
-                <span style={{ fontSize: 11, color: "#94a3b8", marginLeft: 6 }}>
-                  ({importProgress.percent}%)
+              <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
+                <span style={{ fontSize: 12.5, fontWeight: 700, color: "var(--ink, #0f172a)" }}>
+                  Importing &amp; Auto-Geocoding Passengers…
+                </span>
+                <span style={{ fontSize: 11, color: "var(--text-3, #64748b)" }}>
+                  (Batch {importProgress.currentBatch} of {importProgress.totalBatches})
                 </span>
               </div>
             </div>
+
+            {/* Right: Percent, count & ETA badge */}
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <span style={{ fontSize: 11.5, color: "var(--text-2, #475569)" }}>
+                <strong>{importProgress.processed}</strong> / {importProgress.total} ({importProgress.percent}%)
+              </span>
+              <span
+                style={{
+                  background: "rgba(234, 88, 12, 0.08)",
+                  border: "1px solid rgba(234, 88, 12, 0.2)",
+                  color: "var(--brand, #ea580c)",
+                  padding: "2px 8px",
+                  borderRadius: 4,
+                  fontSize: 11,
+                  fontWeight: 650,
+                }}
+              >
+                {importProgress.etaText}
+              </span>
+            </div>
           </div>
 
-          {/* Animated Progress Bar */}
+          {/* Slim Modern Progress Bar */}
           <div
             style={{
               width: "100%",
-              height: 10,
-              background: "#1e293b",
-              borderRadius: 5,
+              height: 5,
+              background: "var(--surface-2, #f1f5f9)",
+              borderRadius: 3,
               overflow: "hidden",
             }}
           >
@@ -3470,23 +3837,11 @@ export function EmployeeImportStudio({ customerId, customerName, existingEmploye
               style={{
                 width: `${importProgress.percent}%`,
                 height: "100%",
-                background: "linear-gradient(90deg, #38bdf8, #818cf8, #34d399)",
-                borderRadius: 5,
-                transition: "width 0.35s ease-in-out",
-                boxShadow: "0 0 12px rgba(56, 189, 248, 0.5)",
+                background: "linear-gradient(90deg, #ea580c, #f97316, #fb923c)",
+                borderRadius: 3,
+                transition: "width 0.3s ease-out",
               }}
             />
-          </div>
-
-          {/* Sub-status breakdown */}
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 11.5, color: "#94a3b8" }}>
-            <div>
-              New Enrolled: <strong style={{ color: "#4ade80" }}>{importProgress.created}</strong> · 
-              Updated Profiles: <strong style={{ color: "#38bdf8" }}>{importProgress.updated}</strong>
-            </div>
-            <div style={{ fontSize: 11, color: "#64748b" }}>
-              Background geocoding active · please keep this screen open
-            </div>
           </div>
         </div>
       )}
@@ -3504,8 +3859,8 @@ export function EmployeeImportStudio({ customerId, customerName, existingEmploye
           </div>
           <button
             type="button"
-            className="btn"
-            style={{ background: "#166534", color: "#fff", fontWeight: 600, fontSize: 12, padding: "6px 14px", borderRadius: 6 }}
+            className="etms-btn etms-btn--primary"
+            style={{ fontSize: 12, padding: "6px 14px" }}
             onClick={onDone}
           >
             Return to Master
@@ -3513,169 +3868,7 @@ export function EmployeeImportStudio({ customerId, customerName, existingEmploye
         </div>
       )}
 
-      {/* 3. Refined KPI Summary Cards */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12 }}>
-        <div style={{ background: "var(--surface, #ffffff)", border: "1px solid var(--line, #e2e8f0)", borderRadius: 8, padding: "10px 14px" }}>
-          <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text-3, #64748b)", textTransform: "uppercase", letterSpacing: "0.03em" }}>
-            Total Ingested
-          </div>
-          <div style={{ fontSize: 20, fontWeight: 700, color: "var(--ink, #0f172a)", marginTop: 2 }}>
-            {totalCount}
-          </div>
-          <div style={{ fontSize: 11, color: "var(--text-3, #64748b)" }}>
-            Schedule passengers
-          </div>
-        </div>
-
-        {blockingCount > 0 && (
-          <div style={{ background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 8, padding: "10px 14px" }}>
-            <div style={{ fontSize: 11, fontWeight: 600, color: "#991b1b", textTransform: "uppercase", letterSpacing: "0.03em" }}>
-              Blocking Issues
-            </div>
-            <div style={{ fontSize: 20, fontWeight: 700, color: "#dc2626", marginTop: 2 }}>
-              {blockingCount}
-            </div>
-            <div style={{ fontSize: 11, color: "#991b1b" }}>
-              Missing mandatory (Name, Landmark 1, Branch)
-            </div>
-          </div>
-        )}
-
-        <div style={{ background: warningsCount > 0 ? "#fffbeb" : "var(--surface, #ffffff)", border: warningsCount > 0 ? "1px solid #fde68a" : "1px solid var(--line, #e2e8f0)", borderRadius: 8, padding: "10px 14px" }}>
-          <div style={{ fontSize: 11, fontWeight: 600, color: warningsCount > 0 ? "#92400e" : "var(--text-3, #64748b)", textTransform: "uppercase", letterSpacing: "0.03em" }}>
-            Discrepancies &amp; Warnings
-          </div>
-          <div style={{ fontSize: 20, fontWeight: 700, color: warningsCount > 0 ? "#b45309" : "var(--ink, #0f172a)", marginTop: 2 }}>
-            {warningsCount}
-          </div>
-          <div style={{ fontSize: 11, color: warningsCount > 0 ? "#92400e" : "var(--text-3, #64748b)" }}>
-            {dateMismatchCount} date cutover mismatches
-          </div>
-        </div>
-
-        <div style={{ background: "var(--surface, #ffffff)", border: "1px solid var(--line, #e2e8f0)", borderRadius: 8, padding: "10px 14px" }}>
-          <div style={{ fontSize: 11, fontWeight: 600, color: "#166534", textTransform: "uppercase", letterSpacing: "0.03em" }}>
-            Valid &amp; Ready
-          </div>
-          <div style={{ fontSize: 20, fontWeight: 700, color: "#166534", marginTop: 2 }}>
-            {cleanCount}
-          </div>
-          <div style={{ fontSize: 11, color: "var(--text-3, #64748b)" }}>
-            Ready for VRP routing
-          </div>
-        </div>
-
-        <div style={{ background: "var(--surface, #ffffff)", border: "1px solid var(--line, #e2e8f0)", borderRadius: 8, padding: "10px 14px" }}>
-          <div style={{ fontSize: 11, fontWeight: 600, color: "#334155", textTransform: "uppercase", letterSpacing: "0.03em" }}>
-            Database Updates
-          </div>
-          <div style={{ fontSize: 20, fontWeight: 700, color: "#334155", marginTop: 2 }}>
-            {existingCount}
-          </div>
-          <div style={{ fontSize: 11, color: "var(--text-3, #64748b)" }}>
-            Matches existing profile
-          </div>
-        </div>
-      </div>
-
-      {/* 4. Controls & Campus Setup Bar */}
-      <div style={{ background: "var(--surface, #ffffff)", border: "1px solid var(--line, #e2e8f0)", borderRadius: 8, padding: "12px 16px", display: "flex", flexDirection: "column", gap: 10 }}>
-        <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1.6fr auto", gap: 16, alignItems: "center" }}>
-          <div>
-            <label style={{ fontSize: 11, fontWeight: 700, color: "var(--text-2, #475569)", textTransform: "uppercase", letterSpacing: "0.04em", display: "block", marginBottom: 4 }}>
-              Target Branch Campus:
-            </label>
-            <select
-              className="etms-select"
-              value={selectedSiteId}
-              onChange={(e) => setSelectedSiteId(e.target.value)}
-              style={{ width: "100%", fontSize: 12, fontWeight: 600 }}
-            >
-              {sites.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name} ({s.address || "Main Campus"})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div style={{ display: "flex", flexDirection: "column", justifyContent: "center" }}>
-            <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", fontSize: 12, fontWeight: 600, color: "var(--text-1, #1e293b)" }}>
-              <input
-                type="checkbox"
-                checked={overrideAllBranch}
-                onChange={(e) => setOverrideAllBranch(e.target.checked)}
-              />
-              <span>Assign all passengers to this campus (Force Override)</span>
-            </label>
-            <div style={{ fontSize: 11, color: "var(--text-3, #64748b)", marginTop: 2 }}>
-              {overrideAllBranch
-                ? `All ${stagedRows.length} rows will be assigned to '${selectedSite?.name || "Selected Campus"}'.`
-                : `Preserves row branch if specified; empty rows default to '${selectedSite?.name || "Selected Campus"}'.`}
-            </div>
-          </div>
-
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <label style={{ cursor: "pointer", background: "var(--surface-2, #f8fafc)", border: "1px solid var(--line, #e2e8f0)", padding: "6px 12px", borderRadius: 6, fontSize: 12, fontWeight: 600, color: "var(--text-1, #1e293b)", display: "inline-flex", alignItems: "center", gap: 6 }}>
-              <IconUpload /> Upload File
-              <input type="file" accept=".csv, .xlsx, .xls" onChange={handleFileUpload} style={{ display: "none" }} />
-            </label>
-            <button
-              type="button"
-              className="etms-btn etms-btn--ghost"
-              style={{ fontSize: 12, padding: "6px 12px" }}
-              onClick={() => setShowRawEditor((prev) => !prev)}
-            >
-              {showRawEditor ? "Hide Raw CSV" : "Edit Raw CSV"}
-            </button>
-          </div>
-        </div>
-
-        {/* 1-Click Operational Fixes */}
-        {stagedRows.length > 0 && (
-          <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8, paddingTop: 10, borderTop: "1px solid var(--line, #e2e8f0)" }}>
-            <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text-3, #64748b)", textTransform: "uppercase", letterSpacing: "0.04em", marginRight: 4 }}>
-              Quick Actions:
-            </span>
-
-            {dateMismatchCount > 0 && (
-              <button
-                type="button"
-                className="etms-btn"
-                style={{ fontSize: 11.5, padding: "4px 10px", borderColor: "#fde68a", color: "#92400e", background: "#fffbeb", fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 5 }}
-                onClick={bulkFixAllDates}
-                title="Synchronize planned pickup/drop timestamps with the Ride Date"
-              >
-                <IconRefresh /> Align All Dates ({dateMismatchCount})
-              </button>
-            )}
-
-            <button
-              type="button"
-              className="etms-btn"
-              style={{
-                fontSize: 11.5,
-                padding: "4px 12px",
-                fontWeight: 700,
-                background: "#0284c7",
-                color: "#ffffff",
-                borderColor: "#0284c7",
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 5,
-                cursor: "pointer",
-                boxShadow: "0 1px 3px rgba(2, 132, 199, 0.25)",
-              }}
-              onClick={bulkGenerateMissingNamesAndCodes}
-              title={`Auto-generate dummy names (${companyPrefix}-01) and employee codes (EMP-01) for all empty rows`}
-            >
-              <span>⚡ Auto-Generate Names ({companyPrefix}-01) &amp; Codes</span>
-            </button>
-          </div>
-        )}
-      </div>
-
-      {/* 5. Direct Raw CSV Editor (Collapsible) */}
+      {/* 4. Direct Raw CSV Editor (Collapsible) */}
       {showRawEditor && (
         <div style={{ background: "var(--surface-sunken, #f8fafc)", padding: "10px 14px", borderRadius: 8, border: "1px solid var(--line, #e2e8f0)" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
@@ -3695,13 +3888,13 @@ export function EmployeeImportStudio({ customerId, customerName, existingEmploye
         </div>
       )}
 
-      {/* 6. Staging Manifest Area */}
+      {/* 5. Staging Manifest Area */}
       {stagedRows.length === 0 ? (
         <div
           style={{
             border: "2px dashed var(--line, #cbd5e1)",
             borderRadius: 12,
-            padding: "54px 24px",
+            padding: "48px 24px",
             textAlign: "center",
             background: "var(--surface, #ffffff)",
             display: "flex",
@@ -3713,10 +3906,10 @@ export function EmployeeImportStudio({ customerId, customerName, existingEmploye
         >
           <div
             style={{
-              width: 52,
-              height: 52,
+              width: 48,
+              height: 48,
               borderRadius: "50%",
-              background: "var(--surface-sunken, #f1f5f9)",
+              background: "var(--surface-2, #f1f5f9)",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
@@ -3726,23 +3919,34 @@ export function EmployeeImportStudio({ customerId, customerName, existingEmploye
             <IconUpload />
           </div>
           <div>
-            <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: "var(--ink, #0f172a)" }}>
+            <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: "var(--ink, #0f172a)" }}>
               No passenger manifest staged
             </h3>
-            <p style={{ margin: "6px 0 0", fontSize: 12.5, color: "var(--text-3, #64748b)", maxWidth: 520, lineHeight: 1.5 }}>
-              Upload an Excel (.xlsx / .xls) schedule sheet or CSV file to review passenger landmarks, shift timings, and validate data before committing to employee master.
+            <p style={{ margin: "4px 0 0", fontSize: 12, color: "var(--text-3, #64748b)", maxWidth: 460, lineHeight: 1.5 }}>
+              Upload an Excel (.xlsx / .xls) schedule sheet or CSV file to review passenger landmarks and timings before committing.
             </p>
           </div>
-          <div style={{ display: "flex", gap: 10, marginTop: 8, flexWrap: "wrap", justifyContent: "center" }}>
+
+          {/* Smart Auto-Cleansing Active Pill */}
+          <div style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "4px 12px", background: "var(--surface-2, #f8fafc)", border: "1px solid var(--line, #e2e8f0)", borderRadius: 6, fontSize: 11.5, color: "var(--text-2, #475569)" }}>
+            <span>⚡ Smart Auto-Cleansing active: Blank names ({companyPrefix}-01), Codes (EMP-01), 9-Hr Shifts, and Dates auto-applied.</span>
+            <button
+              type="button"
+              onClick={() => setShowRulesModal(true)}
+              style={{ background: "none", border: "none", color: "var(--brand, #ea580c)", fontWeight: 700, cursor: "pointer", fontSize: 11.5, textDecoration: "underline", padding: 0 }}
+            >
+              Configure
+            </button>
+          </div>
+          <div style={{ display: "flex", gap: 10, marginTop: 6, flexWrap: "wrap", justifyContent: "center", alignItems: "center" }}>
             <label
+              className="etms-btn etms-btn--primary"
               style={{
                 cursor: "pointer",
-                background: "#0f172a",
-                color: "#ffffff",
-                padding: "8px 18px",
-                borderRadius: 6,
-                fontSize: 12,
-                fontWeight: 600,
+                height: 36,
+                padding: "0 18px",
+                fontSize: 12.5,
+                fontWeight: 650,
                 display: "inline-flex",
                 alignItems: "center",
                 gap: 6,
@@ -3752,46 +3956,28 @@ export function EmployeeImportStudio({ customerId, customerName, existingEmploye
               <input type="file" accept=".csv, .xlsx, .xls" onChange={handleFileUpload} style={{ display: "none" }} />
             </label>
 
-            <button
-              type="button"
-              className="etms-btn etms-btn--ghost"
-              style={{ fontSize: 12, padding: "8px 16px" }}
-              onClick={() => setShowRawEditor((prev) => !prev)}
-            >
-              Paste Raw Manifest
-            </button>
-
             {onDownloadTemplate && (
-              <div style={{ display: "inline-flex", gap: 6 }}>
-                <button
-                  type="button"
-                  className="etms-btn etms-btn--ghost"
-                  style={{ fontSize: 12, padding: "8px 14px", display: "inline-flex", alignItems: "center", gap: 6 }}
-                  onClick={() => onDownloadTemplate("xlsx")}
-                >
-                  <IconDownload /> Excel Template (.xlsx)
-                </button>
-                <button
-                  type="button"
-                  className="etms-btn etms-btn--ghost"
-                  style={{ fontSize: 12, padding: "8px 10px", display: "inline-flex", alignItems: "center", gap: 4 }}
-                  onClick={() => onDownloadTemplate("csv")}
-                >
-                  .CSV
-                </button>
-              </div>
+              <button
+                type="button"
+                className="etms-btn etms-btn--ghost"
+                style={{ height: 36, fontSize: 12, padding: "0 14px", fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 6 }}
+                onClick={() => onDownloadTemplate("xlsx")}
+              >
+                <IconDownload /> Excel Template (.xlsx)
+              </button>
             )}
           </div>
         </div>
       ) : (
         <>
-      {/* Filter Tabs & Search Bar */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+      {/* Sub-toolbar: Quick Stats, Clean Auto-Actions & Search */}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, flexShrink: 0 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          {/* Filter Tabs */}
           <button
             type="button"
             className={`etms-btn ${filterTab === "all" ? "etms-btn--primary" : "etms-btn--ghost"}`}
-            style={{ fontSize: 11.5, padding: "4px 12px", borderRadius: 5 }}
+            style={{ fontSize: 11.5, padding: "3px 10px", height: 28, borderRadius: 5 }}
             onClick={() => setFilterTab("all")}
           >
             All ({totalCount})
@@ -3799,7 +3985,7 @@ export function EmployeeImportStudio({ customerId, customerName, existingEmploye
           <button
             type="button"
             className={`etms-btn ${filterTab === "warnings" ? "etms-btn--primary" : "etms-btn--ghost"}`}
-            style={{ fontSize: 11.5, padding: "4px 12px", borderRadius: 5, color: filterTab === "warnings" ? undefined : (warningsCount > 0 ? "#b45309" : undefined) }}
+            style={{ fontSize: 11.5, padding: "3px 10px", height: 28, borderRadius: 5 }}
             onClick={() => setFilterTab("warnings")}
           >
             Attention ({warningsCount})
@@ -3807,7 +3993,7 @@ export function EmployeeImportStudio({ customerId, customerName, existingEmploye
           <button
             type="button"
             className={`etms-btn ${filterTab === "ready" ? "etms-btn--primary" : "etms-btn--ghost"}`}
-            style={{ fontSize: 11.5, padding: "4px 12px", borderRadius: 5 }}
+            style={{ fontSize: 11.5, padding: "3px 10px", height: 28, borderRadius: 5 }}
             onClick={() => setFilterTab("ready")}
           >
             Valid ({cleanCount})
@@ -3815,49 +4001,109 @@ export function EmployeeImportStudio({ customerId, customerName, existingEmploye
           <button
             type="button"
             className={`etms-btn ${filterTab === "existing" ? "etms-btn--primary" : "etms-btn--ghost"}`}
-            style={{ fontSize: 11.5, padding: "4px 12px", borderRadius: 5 }}
+            style={{ fontSize: 11.5, padding: "3px 10px", height: 28, borderRadius: 5 }}
             onClick={() => setFilterTab("existing")}
           >
             Updates ({existingCount})
           </button>
+
+          <div style={{ width: 1, height: 18, background: "var(--line, #cbd5e1)" }} />
+
+          {/* Clean Auto-Fill Button */}
+          <button
+            type="button"
+            className="etms-btn etms-btn--ghost"
+            style={{ height: 28, fontSize: 11, padding: "0 10px", fontWeight: 600 }}
+            onClick={bulkGenerateMissingNamesAndCodes}
+            title={`Auto-generate names (${companyPrefix}-01) and employee codes (EMP-01)`}
+          >
+            Auto-Generate Names &amp; Codes
+          </button>
+
+          {dateMismatchCount > 0 && (
+            <button
+              type="button"
+              className="etms-btn etms-btn--ghost"
+              style={{ height: 28, fontSize: 11, padding: "0 10px", fontWeight: 600 }}
+              onClick={bulkFixAllDates}
+              title="Sync planned pickup/drop timestamps with Ride Date"
+            >
+              Align Dates ({dateMismatchCount})
+            </button>
+          )}
+
+          <button
+            type="button"
+            className="etms-btn etms-btn--ghost"
+            style={{ height: 28, fontSize: 11, padding: "0 8px" }}
+            onClick={() => setShowRawEditor((prev) => !prev)}
+          >
+            {showRawEditor ? "Hide CSV" : "Edit CSV"}
+          </button>
+
+          {/* Smart Auto-Rules Configuration Trigger */}
+          <button
+            type="button"
+            className="etms-btn etms-btn--ghost"
+            onClick={() => setShowRulesModal(true)}
+            style={{
+              height: 28,
+              fontSize: 11,
+              fontWeight: 650,
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 5,
+              padding: "0 8px",
+              borderRadius: 5,
+              color: "var(--text-1, #1e293b)",
+            }}
+            title="Configure auto-generation of names, employee codes, 9-hr shift windows, and dates"
+          >
+            <span>⚙️ Smart Rules</span>
+            <span style={{ fontSize: 10, background: "#f1f5f9", padding: "0 5px", borderRadius: 8, border: "1px solid #e2e8f0", fontWeight: 700, color: "var(--brand, #ea580c)" }}>
+              {Object.values(smartRules).filter(Boolean).length}
+            </span>
+          </button>
         </div>
 
-        <div style={{ width: 240 }}>
+        {/* Search */}
+        <div style={{ position: "relative", minWidth: 220 }}>
           <input
             type="text"
-            className="input"
+            className="etms-input"
             placeholder="Search name, code, landmark…"
             value={searchQ}
             onChange={(e) => setSearchQ(e.target.value)}
-            style={{ fontSize: 11.5, padding: "4px 10px", width: "100%" }}
+            style={{ height: 28, fontSize: 11.5, width: "100%", paddingLeft: 10, borderRadius: 5 }}
           />
         </div>
       </div>
 
       {/* 7. High-Density Enterprise Staging Table */}
-      <div className="table-wrap" style={{ border: "1px solid var(--line, #e2e8f0)", borderRadius: 8, background: "var(--surface, #ffffff)", maxHeight: "65vh", overflowY: "auto" }}>
+      <div className="table-wrap" style={{ border: "1px solid var(--line, #e2e8f0)", borderRadius: 8, background: "var(--surface, #ffffff)", flex: 1, minHeight: 0, overflowY: "auto", overflowX: "auto" }}>
         <table className="table" style={{ fontSize: 11.5, width: "100%", borderCollapse: "collapse" }}>
-          <thead style={{ position: "sticky", top: 0, zIndex: 3, background: "var(--surface-sunken, #f8fafc)" }}>
+          <thead style={{ position: "sticky", top: 0, zIndex: 10, background: "var(--surface-sunken, #f8fafc)", boxShadow: "0 1px 3px rgba(0,0,0,0.06)" }}>
             <tr>
               <th style={{ width: 35, textAlign: "center" }}>#</th>
-              <th style={{ width: 70 }}>Status</th>
-              <th style={{ width: 95 }}>Emp Code</th>
-              <th style={{ minWidth: 140 }}>Passenger Name</th>
-              <th style={{ width: 70, textAlign: "center" }}>Gender</th>
-              <th style={{ width: 115 }}>Phone</th>
-              <th style={{ minWidth: 150 }}>Branch Campus</th>
-              <th style={{ minWidth: 190 }}>Pickup Landmark</th>
-              <th style={{ width: 90, textAlign: "center" }}>Ride Date</th>
-              <th style={{ width: 105 }}>Shift</th>
-              <th style={{ minWidth: 160 }}>Timings (Pickup ➔ Drop)</th>
-              <th style={{ minWidth: 200 }}>Validation &amp; Status</th>
-              <th style={{ width: 50, textAlign: "center" }}></th>
+              <th style={{ width: 65, textAlign: "center" }}>Status</th>
+              <th style={{ width: 85 }}>Emp Code</th>
+              <th style={{ minWidth: 120 }}>Passenger Name</th>
+              <th style={{ width: 100 }}>Phone</th>
+              <th style={{ width: 105 }}>Emergency No</th>
+              <th style={{ width: 55, textAlign: "center" }}>Gender</th>
+              <th style={{ minWidth: 125 }}>Branch Campus</th>
+              <th style={{ minWidth: 150 }}>Landmark 1 (Society)</th>
+              <th style={{ minWidth: 120 }}>Landmark 2 (Area)</th>
+              <th style={{ width: 85, textAlign: "center" }}>Ride Date</th>
+              <th style={{ width: 110, textAlign: "center" }}>Shift Window</th>
+              <th style={{ minWidth: 125, textAlign: "center" }}>Validation &amp; Status</th>
+              <th style={{ width: 35, textAlign: "center" }}></th>
             </tr>
           </thead>
           <tbody>
             {displayedRows.length === 0 ? (
               <tr>
-                <td colSpan={13} style={{ textAlign: "center", padding: 32, color: "var(--text-3, #64748b)" }}>
+                <td colSpan={14} style={{ textAlign: "center", padding: 32, color: "var(--text-3, #64748b)" }}>
                   No passenger rows match the selected filter.
                 </td>
               </tr>
@@ -3882,7 +4128,7 @@ export function EmployeeImportStudio({ customerId, customerName, existingEmploye
                     </td>
 
                     {/* Status Pill */}
-                    <td>
+                    <td style={{ textAlign: "center" }}>
                       {meta.isExisting ? (
                         <span style={{ fontSize: 9.5, padding: "1px 5px", borderRadius: 3, background: "#fffbeb", color: "#92400e", border: "1px solid #fde68a", fontWeight: 700 }}>
                           UPDATE
@@ -3933,6 +4179,42 @@ export function EmployeeImportStudio({ customerId, customerName, existingEmploye
                       />
                     </td>
 
+                    {/* Phone (Editable) */}
+                    <td>
+                      <input
+                        type="text"
+                        value={r.phone || ""}
+                        onChange={(e) => updateRowField(idx, "phone", e.target.value)}
+                        placeholder="Mobile No"
+                        style={{
+                          width: "100%",
+                          fontSize: 11,
+                          padding: "2px 5px",
+                          border: "1px solid var(--line, #e2e8f0)",
+                          borderRadius: 4,
+                          background: "var(--surface, #ffffff)",
+                        }}
+                      />
+                    </td>
+
+                    {/* Emergency Phone (Editable) */}
+                    <td>
+                      <input
+                        type="text"
+                        value={r.emergency_phone || ""}
+                        onChange={(e) => updateRowField(idx, "emergency_phone", e.target.value)}
+                        placeholder="Emergency No"
+                        style={{
+                          width: "100%",
+                          fontSize: 11,
+                          padding: "2px 5px",
+                          border: "1px solid var(--line, #e2e8f0)",
+                          borderRadius: 4,
+                          background: "var(--surface, #ffffff)",
+                        }}
+                      />
+                    </td>
+
                     {/* Gender Pill (Typographic M / F / —) */}
                     <td style={{ textAlign: "center" }}>
                       <button
@@ -3957,27 +4239,8 @@ export function EmployeeImportStudio({ customerId, customerName, existingEmploye
                       </button>
                     </td>
 
-                    {/* Phone (Optional, validated if provided) */}
-                    <td>
-                      <input
-                        type="text"
-                        value={r.phone}
-                        onChange={(e) => updateRowField(idx, "phone", e.target.value)}
-                        placeholder="Optional"
-                        style={{
-                          width: "100%",
-                          fontSize: 11,
-                          fontFamily: "monospace",
-                          padding: "2px 5px",
-                          borderRadius: 4,
-                          background: "var(--surface, #ffffff)",
-                          border: "1px solid var(--line, #e2e8f0)",
-                        }}
-                      />
-                    </td>
-
                     {/* Branch Campus */}
-                    <td style={{ width: 130, maxWidth: 150 }}>
+                    <td style={{ width: 125, maxWidth: 140 }}>
                       {overrideAllBranch ? (
                         <span style={{ fontSize: 11, fontWeight: 600, color: "var(--text-1, #1e293b)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", display: "block" }} title={selectedSite?.address || selectedSite?.name}>
                           {(selectedSite?.name || "Selected Campus").replace(/^.*?-\s*/, "")}
@@ -4007,16 +4270,35 @@ export function EmployeeImportStudio({ customerId, customerName, existingEmploye
                       )}
                     </td>
 
-                    {/* Pickup Landmark */}
+                    {/* Landmark 1 (Society) */}
                     <td>
                       <input
                         type="text"
-                        value={r.pickup_point || r.home_address || ""}
+                        value={r.landmark_1 || r.pickup_point || r.home_address || ""}
                         onChange={(e) => {
+                          updateRowField(idx, "landmark_1", e.target.value);
                           updateRowField(idx, "pickup_point", e.target.value);
                           updateRowField(idx, "home_address", e.target.value);
                         }}
-                        placeholder="Landmark or Area"
+                        placeholder="Society / Landmark 1"
+                        style={{
+                          width: "100%",
+                          fontSize: 11,
+                          padding: "2px 5px",
+                          border: "1px solid var(--line, #e2e8f0)",
+                          borderRadius: 4,
+                          background: "var(--surface, #ffffff)",
+                        }}
+                      />
+                    </td>
+
+                    {/* Landmark 2 (Area) */}
+                    <td>
+                      <input
+                        type="text"
+                        value={r.landmark_2 || ""}
+                        onChange={(e) => updateRowField(idx, "landmark_2", e.target.value)}
+                        placeholder="Area / Locality"
                         style={{
                           width: "100%",
                           fontSize: 11,
@@ -4034,7 +4316,7 @@ export function EmployeeImportStudio({ customerId, customerName, existingEmploye
                         type="text"
                         value={r.ride_date}
                         onChange={(e) => updateRowField(idx, "ride_date", e.target.value)}
-                        placeholder="DD-MM-YY"
+                        placeholder="DD-MM-YYYY"
                         style={{
                           width: "100%",
                           fontSize: 11,
@@ -4048,17 +4330,17 @@ export function EmployeeImportStudio({ customerId, customerName, existingEmploye
                       />
                     </td>
 
-                    {/* Shift & Direction */}
+                    {/* Shift Window & Direction */}
                     <td>
                       <div style={{ display: "flex", alignItems: "center", gap: 3 }}>
                         <input
                           type="text"
                           value={r.shift_time}
                           onChange={(e) => updateRowField(idx, "shift_time", e.target.value)}
-                          placeholder="02:30"
+                          placeholder="17:30 to 02:30"
                           style={{
-                            width: 48,
-                            fontSize: 11,
+                            width: 82,
+                            fontSize: 10.5,
                             fontWeight: 600,
                             padding: "2px 3px",
                             border: "1px solid var(--line, #e2e8f0)",
@@ -4089,84 +4371,71 @@ export function EmployeeImportStudio({ customerId, customerName, existingEmploye
                       </div>
                     </td>
 
-                    {/* Timings */}
-                    <td>
-                      <div style={{ display: "flex", flexDirection: "column", gap: 1 }}>
-                        <input
-                          type="text"
-                          value={r.planned_pickup}
-                          onChange={(e) => updateRowField(idx, "planned_pickup", e.target.value)}
-                          placeholder="Pickup timestamp"
+                    {/* Validation & Status */}
+                    <td style={{ textAlign: "center" }}>
+                      {meta.isBlocking ? (
+                        <span
                           style={{
-                            width: "100%",
-                            fontSize: 10,
-                            fontFamily: "monospace",
-                            padding: "1px 3px",
-                            border: meta.hasDateMismatch ? "1px solid #fde68a" : "1px solid var(--line, #e2e8f0)",
-                            borderRadius: 3,
+                            fontSize: 11,
+                            fontWeight: 600,
+                            color: "#dc2626",
                           }}
-                        />
-                        <input
-                          type="text"
-                          value={r.planned_drop}
-                          onChange={(e) => updateRowField(idx, "planned_drop", e.target.value)}
-                          placeholder="Drop timestamp"
+                          title={meta.issues.map((it) => it.label).join("\n")}
+                        >
+                          Missing Landmark
+                        </span>
+                      ) : meta.hasDateMismatch ? (
+                        <div style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                          <span
+                            style={{
+                              fontSize: 11,
+                              fontWeight: 600,
+                              color: "#b45309",
+                            }}
+                            title="Planned timestamp date doesn't match Ride Date"
+                          >
+                            Date Mismatch
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => syncRowDate(idx)}
+                            style={{
+                              fontSize: 10,
+                              padding: "1px 5px",
+                              borderRadius: 3,
+                              background: "#fff",
+                              border: "1px solid #cbd5e1",
+                              color: "var(--text-1, #1e293b)",
+                              cursor: "pointer",
+                              fontWeight: 600,
+                            }}
+                            title="Align date"
+                          >
+                            Sync
+                          </button>
+                        </div>
+                      ) : (!r.name || !String(r.name).trim() || !r.emp_code || !String(r.emp_code).trim() || r.emp_code.toLowerCase() === "auto") ? (
+                        <span
                           style={{
-                            width: "100%",
-                            fontSize: 10,
-                            fontFamily: "monospace",
-                            padding: "1px 3px",
-                            border: "1px solid var(--line, #e2e8f0)",
-                            borderRadius: 3,
+                            fontSize: 11,
+                            fontWeight: 600,
+                            color: "var(--text-2, #475569)",
                           }}
-                        />
-                      </div>
-                    </td>
-
-                    {/* Validation */}
-                    <td>
-                      {meta.issues.length === 0 ? (
-                        <span style={{ fontSize: 11, color: "#166534", fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 4 }}>
-                          <IconCheck /> Ready
+                          title={meta.issues.map((it) => it.label).join("\n") || "Will auto-generate name & code on commit"}
+                        >
+                          Ready (Auto)
                         </span>
                       ) : (
-                        <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-                          {meta.issues.map((it, iIdx) => (
-                            <div
-                              key={iIdx}
-                              style={{
-                                fontSize: 10.5,
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: 4,
-                                color: it.severity === "warn" ? "#92400e" : "#475569",
-                                fontWeight: 500,
-                              }}
-                            >
-                              {it.severity === "warn" && <IconAlert />}
-                              <span>{it.label}</span>
-                              {it.id === "date_mismatch" && (
-                                <button
-                                  type="button"
-                                  onClick={() => syncRowDate(idx)}
-                                  style={{
-                                    fontSize: 9,
-                                    padding: "1px 4px",
-                                    borderRadius: 3,
-                                    background: "#fffbeb",
-                                    border: "1px solid #fde68a",
-                                    color: "#92400e",
-                                    cursor: "pointer",
-                                    fontWeight: 700,
-                                  }}
-                                  title="Align timestamp date with ride date"
-                                >
-                                  Sync
-                                </button>
-                              )}
-                            </div>
-                          ))}
-                        </div>
+                        <span
+                          style={{
+                            fontSize: 11,
+                            fontWeight: 600,
+                            color: "#166534",
+                          }}
+                          title={meta.issues.map((it) => it.label).join("\n") || "All fields verified & valid"}
+                        >
+                          Ready
+                        </span>
                       )}
                     </td>
 
@@ -4199,8 +4468,9 @@ export function EmployeeImportStudio({ customerId, customerName, existingEmploye
       {totalFiltered > 0 && (
         <div
           style={{
-            marginTop: 10,
-            padding: "10px 16px",
+            flexShrink: 0,
+            marginTop: 6,
+            padding: "8px 16px",
             background: "var(--surface, #ffffff)",
             border: "1px solid var(--line, #e2e8f0)",
             borderRadius: 10,
@@ -4346,50 +4616,6 @@ export function EmployeeImportStudio({ customerId, customerName, existingEmploye
 
         </>
       )}
-
-      {/* 8. Minimalist Footer */}
-      <div style={{ background: "var(--surface, #ffffff)", border: "1px solid var(--line, #e2e8f0)", borderRadius: 8, padding: "10px 16px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 12, fontSize: 12, color: "var(--text-2, #475569)" }}>
-          <span>Total: <strong>{totalCount}</strong></span>
-          <span style={{ color: "#166534", fontWeight: 600 }}>{cleanCount} Valid</span>
-          {warningsCount > 0 && <span style={{ color: "#b45309", fontWeight: 600 }}>{warningsCount} Need Attention</span>}
-          {existingCount > 0 && <span>{existingCount} Existing</span>}
-        </div>
-
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <button
-            type="button"
-            className="etms-btn etms-btn--ghost"
-            onClick={onClose}
-            disabled={busy}
-            style={{ fontSize: 12, padding: "6px 14px" }}
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            className="btn"
-            style={{
-              background: blockingCount > 0 ? "#b45309" : "#0f172a",
-              color: "#ffffff",
-              fontWeight: 600,
-              padding: "7px 20px",
-              fontSize: 12.5,
-              borderRadius: 6,
-              border: "1px solid #0f172a",
-              cursor: busy ? "wait" : "pointer",
-            }}
-            onClick={() => handleImport(false)}
-            disabled={busy || !stagedRows.length}
-          >
-            {busy
-              ? "Committing…"
-              : blockingCount > 0
-              ? `Commit Valid (${cleanCount}) · ${blockingCount} Blocked`
-              : `Commit ${stagedRows.length} Passengers`}
-          </button>
-        </div>
-      </div>
     </div>
   );
 }
