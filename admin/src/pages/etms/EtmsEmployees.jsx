@@ -424,20 +424,22 @@ export default function EtmsEmployees() {
 
         // 2. Header Columns Definition & Visual Color Coding (Red / Orange / Green)
         const columnDefs = [
-          // 🟥 RED (Mandatory)
-          { label: "name * [MANDATORY]", width: 24, type: "mandatory" },
-          { label: "landmark_1 * [MANDATORY]", width: 42, type: "mandatory" },
-          { label: "branch_site * [MANDATORY]", width: 30, type: "mandatory" },
+          // 🟥 RED (Mandatory) - Only Landmark 1 (Safe-Spot / Address) is strictly required
+          { label: "landmark_1 * [MANDATORY ADDRESS]", width: 42, type: "mandatory" },
 
-          // 🟧 ORANGE (Recommended & Safety)
-          { label: "emp_code [RECOMMENDED]", width: 26, type: "recommended" },
-          { label: "gender (M/F) [SAFETY]", width: 22, type: "recommended" },
-          { label: "phone [RECOMMENDED]", width: 22, type: "recommended" },
-          { label: "emergency_phone [SAFETY]", width: 26, type: "recommended" },
+          // 🟧 ORANGE (Recommended & Company Indent)
+          { label: "name [RECOMMENDED/AUTO]", width: 24, type: "recommended" },
+          { label: "branch_site [OPTIONAL CAMPUS]", width: 28, type: "recommended" },
+          { label: "emp_code [RECOMMENDED/AUTO]", width: 24, type: "recommended" },
+          { label: "vehicle_type [OPTIONAL 6S/8S]", width: 22, type: "recommended" },
+          { label: "shift (e.g. 17:30 to 02:30 or 02:30)", width: 26, type: "recommended" },
+          { label: "direction (LOGIN/LOGOUT)", width: 20, type: "recommended" },
 
           // 🟩 GREEN (Optional / Can Leave Blank)
-          { label: "landmark_2 [OPTIONAL AREA]", width: 32, type: "optional" },
-          { label: "shift (e.g. 10:00 to 19:00)", width: 26, type: "optional" },
+          { label: "landmark_2 [OPTIONAL AREA]", width: 28, type: "optional" },
+          { label: "gender (M/F) [SAFETY]", width: 18, type: "optional" },
+          { label: "phone [OPTIONAL CONTACT]", width: 22, type: "optional" },
+          { label: "emergency_phone [SAFETY]", width: 22, type: "optional" },
           { label: "department", width: 18, type: "optional" },
           { label: "ride_date (DD-MM-YYYY)", width: 22, type: "optional" },
           { label: "special_care (night_shield/pregnant)", width: 26, type: "optional" },
@@ -501,74 +503,52 @@ export default function EtmsEmployees() {
         // 3. Realistic Sample Data Rows
         const sampleRows = [
           [
-            "Aarav Sharma",
             "Sector 21 Shopping Center Gandhinagar",
+            "Aarav Sharma",
             "Adalaj Corporate Campus",
             "EMP-101",
+            "6_SEATER",
+            "10:00 to 19:00",
+            "LOGOUT",
+            "Sector 21 Gandhinagar",
             "M",
             "9876500001",
             "9876500901",
-            "Sector 21 Gandhinagar",
-            "10:00 to 19:00",
             "Technology",
             "11-12-2026",
             "",
           ],
           [
-            "Priya Patel",
+            "Manavnagar Society",
+            "",
+            "Etech Infocity",
+            "",
+            "6_SEATER",
+            "17:30 to 02:30",
+            "LOGOUT",
+            "Chandkheda",
+            "M",
+            "",
+            "",
+            "Operations",
+            "11-12-2026",
+            "",
+          ],
+          [
             "Sargasan Cross Roads Gandhinagar",
+            "Priya Patel",
             "Adalaj Corporate Campus",
             "EMP-102",
+            "8_SEATER",
+            "10:00 to 19:00",
+            "LOGOUT",
+            "Sargasan Circle Gandhinagar",
             "F",
             "9876500002",
             "9876500902",
-            "Sargasan Circle Gandhinagar",
-            "10:00 to 19:00",
             "Operations",
             "11-12-2026",
             "night_shield",
-          ],
-          [
-            "Rohan Mehta",
-            "Prahlad Nagar SG Highway Ahmedabad",
-            "Adalaj Corporate Campus",
-            "EMP-103",
-            "M",
-            "9876500003",
-            "9876500903",
-            "Prahlad Nagar Garden Ahmedabad",
-            "10:30 to 17:20",
-            "DevOps",
-            "11-12-2026",
-            "",
-          ],
-          [
-            "Ananya Iyer",
-            "Bopal Cross Road Ahmedabad",
-            "Adalaj Corporate Campus",
-            "EMP-104",
-            "F",
-            "9876500004",
-            "9876500904",
-            "Bopal Circle Ahmedabad",
-            "10:30 to 17:20",
-            "Design UI",
-            "11-12-2026",
-            "night_shield",
-          ],
-          [
-            "Vikram Singh",
-            "Kalupur Railway Station Ahmedabad",
-            "Adalaj Corporate Campus",
-            "EMP-105",
-            "M",
-            "9876500005",
-            "9876500905",
-            "Kalupur Station Gate 1 Ahmedabad",
-            "02:30 to 11:30",
-            "Finance",
-            "11-12-2026",
-            "",
           ],
         ];
 
@@ -607,25 +587,27 @@ export default function EtmsEmployees() {
 
     // CSV format fallback
     const headers = [
-      "name * [MANDATORY]",
-      "landmark_1 * [MANDATORY]",
-      "branch_site * [MANDATORY]",
-      "emp_code [RECOMMENDED]",
-      "gender (M/F) [SAFETY]",
-      "phone [RECOMMENDED]",
-      "emergency_phone [SAFETY]",
+      "landmark_1 * [MANDATORY ADDRESS]",
+      "name [RECOMMENDED/AUTO]",
+      "branch_site [OPTIONAL CAMPUS]",
+      "emp_code [RECOMMENDED/AUTO]",
+      "vehicle_type [OPTIONAL 6S/8S]",
+      "shift (e.g. 17:30 to 02:30 or 02:30)",
+      "direction (LOGIN/LOGOUT)",
       "landmark_2 [OPTIONAL AREA]",
-      "shift (e.g. 10:00 to 19:00)",
+      "gender (M/F) [SAFETY]",
+      "phone [OPTIONAL CONTACT]",
+      "emergency_phone [SAFETY]",
       "department",
       "ride_date (DD-MM-YYYY)",
       "special_care (night_shield/pregnant)",
     ];
     const sampleRows = [
-      ["Aarav Sharma", "Sector 21 Shopping Center Gandhinagar", "Adalaj Corporate Campus", "EMP-101", "M", "9876500001", "9876500901", "Sector 21 Gandhinagar", "10:00 to 19:00", "Technology", "11-12-2026", ""],
-      ["Priya Patel", "Sargasan Cross Roads Gandhinagar", "Adalaj Corporate Campus", "EMP-102", "F", "9876500002", "9876500902", "Sargasan Circle Gandhinagar", "10:00 to 19:00", "Operations", "11-12-2026", "night_shield"],
-      ["Rohan Mehta", "Prahlad Nagar SG Highway Ahmedabad", "Adalaj Corporate Campus", "EMP-103", "M", "9876500003", "9876500903", "Prahlad Nagar Garden Ahmedabad", "10:30 to 17:20", "DevOps", "11-12-2026", ""],
-      ["Ananya Iyer", "Bopal Cross Road Ahmedabad", "Adalaj Corporate Campus", "EMP-104", "F", "9876500004", "9876500904", "Bopal Circle Ahmedabad", "10:30 to 17:20", "Design UI", "11-12-2026", "night_shield"],
-      ["Vikram Singh", "Kalupur Railway Station Ahmedabad", "Adalaj Corporate Campus", "EMP-105", "M", "9876500005", "9876500905", "Kalupur Station Gate 1 Ahmedabad", "02:30 to 11:30", "Finance", "11-12-2026", ""],
+      ["Sector 21 Shopping Center Gandhinagar", "Aarav Sharma", "Adalaj Corporate Campus", "EMP-101", "6_SEATER", "10:00 to 19:00", "LOGOUT", "Sector 21 Gandhinagar", "M", "9876500001", "9876500901", "Technology", "11-12-2026", ""],
+      ["Manavnagar Society", "", "Etech Infocity", "", "6_SEATER", "17:30 to 02:30", "LOGOUT", "Chandkheda", "M", "", "", "Operations", "11-12-2026", ""],
+      ["Sargasan Cross Roads Gandhinagar", "Priya Patel", "Adalaj Corporate Campus", "EMP-102", "8_SEATER", "10:00 to 19:00", "LOGOUT", "Sargasan Circle Gandhinagar", "F", "9876500002", "9876500902", "Operations", "11-12-2026", "night_shield"],
+      ["Bopal Cross Road Ahmedabad", "Ananya Iyer", "Adalaj Corporate Campus", "EMP-104", "", "10:30 to 17:20", "LOGIN", "Bopal Circle Ahmedabad", "F", "9876500004", "9876500904", "Design UI", "11-12-2026", "night_shield"],
+      ["Kalupur Railway Station Ahmedabad", "Vikram Singh", "Adalaj Corporate Campus", "EMP-105", "", "02:30 to 11:30", "LOGOUT", "Kalupur Station Gate 1 Ahmedabad", "M", "9876500005", "9876500905", "Finance", "11-12-2026", ""],
     ];
     const csvContent = [headers.join(","), ...sampleRows.map((r) => r.map((v) => `"${v}"`).join(","))].join("\n");
     const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
@@ -1069,7 +1051,9 @@ export default function EtmsEmployees() {
                 <th style={{ width: 125, maxWidth: 145, padding: "6px 6px" }}>Branch</th>
                 <th style={{ width: 100, padding: "6px 6px" }}>Contact</th>
                 <th style={{ width: 180, maxWidth: 220, padding: "6px 6px" }}>Pickup Landmark &amp; GPS</th>
-                <th style={{ width: 75, textAlign: "center", padding: "6px 4px" }}>Shift</th>
+                <th style={{ width: 105, textAlign: "center", padding: "6px 4px" }}>Shift Window</th>
+                <th style={{ width: 75, textAlign: "center", padding: "6px 4px" }}>Direction</th>
+                <th style={{ width: 80, textAlign: "center", padding: "6px 4px" }}>Vehicle Sizing</th>
                 <th style={{ width: 85, padding: "6px 4px" }}>Special Care</th>
                 <th style={{ width: 80, textAlign: "right", whiteSpace: "nowrap", padding: "6px 8px" }}>Actions</th>
               </tr>
@@ -1082,7 +1066,7 @@ export default function EtmsEmployees() {
                 return (
                   <>
                     {padTop > 0 && (
-                      <tr aria-hidden="true"><td colSpan={11} style={{ height: padTop, padding: 0, border: 0 }} /></tr>
+                      <tr aria-hidden="true"><td colSpan={13} style={{ height: padTop, padding: 0, border: 0 }} /></tr>
                     )}
                     {vItems.map((vRow) => {
                       const e = paginatedEmployees[vRow.index];
@@ -1239,16 +1223,83 @@ export default function EtmsEmployees() {
                             )}
                           </td>
 
-                          {/* Shift */}
-                          <td style={{ width: 75, textAlign: "center", padding: "4px 4px", fontSize: 11 }}>
+                          {/* Shift Window */}
+                          <td style={{ width: 105, textAlign: "center", padding: "4px 4px", fontSize: 11 }}>
                             {e.shift_time ? (
-                              <span style={{ fontWeight: 600, fontFamily: "monospace" }}>{e.shift_time}</span>
+                              <div style={{ fontWeight: 650, fontFamily: "monospace", color: "var(--text-1, #0f172a)" }}>
+                                {e.shift_time}
+                              </div>
                             ) : (
                               <span style={{ color: "var(--text-3)" }}>—</span>
                             )}
-                            {e.shift_direction && (
-                              <span style={{ marginLeft: 3, fontSize: 8.5, padding: "1px 3px", borderRadius: 3, background: "#f1f5f9", color: "#475569", fontWeight: 700, textTransform: "uppercase" }}>
-                                {e.shift_direction === "login" ? "IN" : e.shift_direction === "logout" ? "OUT" : e.shift_direction}
+                          </td>
+
+                          {/* Commute Direction (IN / OUT) */}
+                          <td style={{ width: 75, textAlign: "center", padding: "4px 4px" }}>
+                            {e.shift_direction ? (
+                              <span
+                                style={{
+                                  fontSize: 9,
+                                  padding: "2px 6px",
+                                  borderRadius: 4,
+                                  background: e.shift_direction === "login" ? "#ecfdf5" : "#f1f5f9",
+                                  color: e.shift_direction === "login" ? "#065f46" : "#334155",
+                                  border: `1px solid ${e.shift_direction === "login" ? "#a7f3d0" : "#cbd5e1"}`,
+                                  fontWeight: 750,
+                                  textTransform: "uppercase",
+                                  letterSpacing: "0.03em",
+                                }}
+                              >
+                                {e.shift_direction === "login" ? "IN (Pickup)" : "OUT (Drop)"}
+                              </span>
+                            ) : (
+                              <span style={{ color: "var(--text-3)", fontSize: 10 }}>—</span>
+                            )}
+                          </td>
+
+                          {/* Vehicle Sizing (Clean Monochromatic / Auto Dynamic) */}
+                          <td style={{ width: 80, textAlign: "center", padding: "4px 4px" }}>
+                            {e.eligibility?.vehicle_type || e.vehicle_type ? (
+                              <span
+                                style={{
+                                  fontSize: 9,
+                                  padding: "2px 5px",
+                                  borderRadius: 3,
+                                  background: "#f8fafc",
+                                  color: "#0f172a",
+                                  fontWeight: 700,
+                                  border: "1px solid #cbd5e1",
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: 4,
+                                  fontFamily: "monospace",
+                                }}
+                                title={`Mandated: ${e.eligibility?.vehicle_type || e.vehicle_type}`}
+                              >
+                                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                  <path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.5 2.8C2.1 11.1 2 11.5 2 12v4c0 .6.4 1 1 1h2" />
+                                  <circle cx="7" cy="17" r="2" />
+                                  <path d="M9 17h6" />
+                                  <circle cx="17" cy="17" r="2" />
+                                </svg>
+                                {String(e.eligibility?.vehicle_type || e.vehicle_type).replace(/_SEATER/g, "S").replace(/_/g, " ")}
+                              </span>
+                            ) : (
+                              <span
+                                style={{
+                                  fontSize: 8.5,
+                                  padding: "2px 5px",
+                                  borderRadius: 3,
+                                  background: "#f1f5f9",
+                                  color: "#475569",
+                                  fontWeight: 650,
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: 3,
+                                }}
+                                title="Dynamic Auto-Sizing by AI"
+                              >
+                                ⚡ Auto (AI)
                               </span>
                             )}
                           </td>
@@ -2839,8 +2890,11 @@ function GeocodeModal({ emp, onClose, onDone, setErr }) {
 // (Icons hoisted to file header)
 
 export function EmployeeImportStudio({ cust, customerId, customerName, existingEmployees = [], onClose, onDone, setErr, onDownloadTemplate }) {
-  const activeCustId = customerId !== undefined ? customerId : cust?.customerId;
-  const activeCustName = customerName || cust?.currentCustomer?.name;
+  // If parent has customers list, use it; also keep clientList synced with cust.customers
+  const clientList = cust?.customers && cust.customers.length > 0 ? cust.customers : [];
+  const activeCustId = cust?.customerId || customerId;
+  const currentClientObj = clientList.find((c) => Number(c.id) === Number(activeCustId)) || cust?.currentCustomer;
+  const activeCustName = currentClientObj?.name || customerName || "UGVCL";
 
   const [sites, setSites] = useState([]);
   const [selectedSiteId, setSelectedSiteId] = useState("");
@@ -2849,32 +2903,60 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
   const [result, setResult] = useState(null);
   const [showRawEditor, setShowRawEditor] = useState(false);
   const [filterTab, setFilterTab] = useState("all"); // 'all' | 'warnings' | 'ready' | 'existing'
+  const [selectedShiftFilter, setSelectedShiftFilter] = useState("ALL");
+  const [selectedVehicleFilter, setSelectedVehicleFilter] = useState("ALL");
   const [searchQ, setSearchQ] = useState("");
   const [pageSize, setPageSize] = useState(25); // Customizable: 10, 25, 50, 100
   const [currentPage, setCurrentPage] = useState(1);
   const [importProgress, setImportProgress] = useState(null);
 
+  // Load campuses for the selected client
   useEffect(() => {
-    if (activeCustId) {
-      api(`/etms/sites?customer_id=${activeCustId}`)
-        .then((res) => {
-          const list = res.sites || [];
-          setSites(list);
-          if (list.length > 0) {
-            setSelectedSiteId(String(list[0].id));
-          }
-        })
-        .catch(() => {});
-    }
+    const fetchUrl = activeCustId ? `/etms/sites?customer_id=${activeCustId}` : "/etms/sites";
+    api(fetchUrl)
+      .then((res) => {
+        const list = res.sites || [];
+        setSites(list);
+        if (list.length > 0) {
+          const match = activeCustId ? list.find((s) => Number(s.customer_id) === Number(activeCustId)) : null;
+          const chosen = match || list[0];
+          setSelectedSiteId(String(chosen.id));
+        } else {
+          // If no custom sites in DB for this customer, provide clean fallback campus
+          setSelectedSiteId("default");
+        }
+      })
+      .catch(() => {
+        setSelectedSiteId("default");
+      });
   }, [activeCustId]);
 
-  const selectedSite = sites.find((s) => String(s.id) === String(selectedSiteId)) || sites[0];
+  const selectedSite = sites.find((s) => String(s.id) === String(selectedSiteId)) || sites[0] || {
+    id: "default",
+    name: activeCustName ? `${activeCustName} Campus` : "Corporate Campus",
+  };
 
+  // Auto-fill or override branch campus across all staged rows whenever campus is changed or loaded
+  useEffect(() => {
+    if (selectedSite && stagedRows.length > 0) {
+      setStagedRows((prev) =>
+        prev.map((r) => {
+          if (!r.branch_site || overrideAllBranch) {
+            return { ...r, branch_site: selectedSite.name };
+          }
+          return r;
+        })
+      );
+    }
+  }, [selectedSiteId, overrideAllBranch]);
+
+  // Smart Auto-Cleansing Rules: Default FALSE (No hardcoded forced changes unless user explicitly triggers or enables them!)
   const [smartRules, setSmartRules] = useState({
-    autoNames: true,
-    autoCodes: true,
-    autoShifts: true,
-    autoDates: true,
+    autoNames: false,
+    autoCodes: false,
+    autoShifts: false,
+    autoDates: false,
+    autoVehicleDynamic: false,
   });
   const [showRulesModal, setShowRulesModal] = useState(false);
 
@@ -2932,26 +3014,34 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
         return "";
       };
 
-      // 🟥 RED MANDATORY FIELDS
-      let pName = getVal(["name", "passenger name", "employee name"]) || "";
-      if (!pName && smartRules.autoNames) {
-        pName = `${companyPrefix}-${String(idx + 1).padStart(2, "0")}`;
-      }
-      obj.name = pName;
-
-      const lm1 = getVal(["landmark_1", "landmark 1", "safe-spot", "pickup_point", "pickup point", "home_address", "home address"]) || obj.pickup_point || obj.home_address || "";
-      const lm2 = getVal(["landmark_2", "landmark 2", "area"]) || "";
+      // 🟥 RED MANDATORY FIELDS: Landmark 1 & Landmark 2
+      const lm1 = getVal(["landmark_1", "landmark 1", "safe-spot", "pickup_point", "pickup point", "home_address", "home address", "address"]) || obj.pickup_point || obj.home_address || "";
+      const lm2 = getVal(["landmark_2", "landmark 2", "area", "locality", "city", "landmark"]) || "";
       obj.landmark_1 = lm1;
       obj.landmark_2 = lm2;
       const fullLoc = [lm1, lm2].filter(Boolean).join(", ");
       obj.home_address = lm1 || fullLoc || obj.home_address || "";
       obj.pickup_point = lm1 || fullLoc || obj.pickup_point || "";
-      obj.branch_site = getVal(["branch", "campus", "site"]) || "";
+      // Auto-fallback to selected active campus if branch column is blank in Excel
+      const parsedBranch = getVal(["branch", "campus", "site"]);
+      obj.branch_site = parsedBranch || (selectedSite?.name || "");
+
+      // Smart Area Key from Landmark 2 / Landmark 1 for Human-Readable Auto Names & Codes
+      const areaTag = (lm2 || lm1 || "AREA")
+        .replace(/[^a-zA-Z0-9]/g, "")
+        .toUpperCase()
+        .slice(0, 10) || "RIDER";
+
+      let pName = getVal(["name", "passenger name", "employee name"]) || "";
+      if (!pName && smartRules.autoNames) {
+        pName = lm1 ? `${lm1} Rider` : `${companyPrefix}-${areaTag}-${String(idx + 1).padStart(2, "0")}`;
+      }
+      obj.name = pName;
 
       // 🟧 ORANGE RECOMMENDED & SAFETY FIELDS
       let eCode = getVal(["emp_code", "emp code", "code"]) || "";
       if ((!eCode || eCode.toLowerCase() === "auto") && smartRules.autoCodes) {
-        eCode = `EMP-${String(idx + 1).padStart(2, "0")}`;
+        eCode = `EMP-${areaTag}-${String(idx + 1).padStart(2, "0")}`;
       }
       obj.emp_code = eCode;
 
@@ -2965,21 +3055,35 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
       obj.ride_date = getVal(["ride_date", "date"]) || "";
 
       // Auto Shift 9-Hour Commute Window
-      let rawShift = getVal(["shift"]) || "";
+      let rawShift = getVal(["shift", "shift type/time", "shift time", "timing"]) || "";
       if (smartRules.autoShifts && /^\d{1,2}:\d{2}$/.test(rawShift)) {
         const [h, m] = rawShift.split(":");
         const hNum = parseInt(h, 10);
         const startH = (hNum - 9 + 24) % 24;
         obj.shift_time = `${String(startH).padStart(2, "0")}:${m} to ${String(hNum).padStart(2, "0")}:${m}`;
       } else {
-        obj.shift_time = rawShift || "10:00 to 19:00";
+        obj.shift_time = rawShift || "";
       }
 
-      obj.vehicle_type = getVal(["vehicle"]) || "6_SEATER";
-      obj.shift_direction = (getVal(["direction"]) || "LOGOUT").toUpperCase();
+      // Vehicle Type (e.g. 6_SEATER, 7_SEATER, 8_SEATER) - preserved directly from Excel
+      const rawVeh = getVal(["vehicle type", "vehicle_type", "vehicle", "seater", "car type"]);
+      let normVeh = "";
+      if (rawVeh) {
+        const vUp = String(rawVeh).trim().toUpperCase();
+        if (vUp.includes("4")) normVeh = "4_SEATER";
+        else if (vUp.includes("6")) normVeh = "6_SEATER";
+        else if (vUp.includes("7")) normVeh = "7_SEATER";
+        else if (vUp.includes("8")) normVeh = "8_SEATER";
+        else if (vUp.includes("12")) normVeh = "12_SEATER";
+        else if (vUp !== "NA") normVeh = vUp.replace(/\s+/g, "_");
+      }
+      obj.vehicle_type = normVeh;
+      obj.shift_direction = (getVal(["direction", "commute", "type"]) || "LOGOUT").toUpperCase();
 
       let pPick = getVal(["planned pickup", "pickup_time", "pickup time", "pickup timestamp", "pickup"]) || "";
       let pDrop = getVal(["planned drop", "drop_time", "drop time", "drop timestamp", "drop"]) || "";
+      let vDep = getVal(["vehicle deployment", "deployment time", "deployment"]) || "";
+      obj.vehicle_deployment = vDep;
 
       if (smartRules.autoDates && obj.ride_date) {
         if (pPick && pPick.includes(" ")) {
@@ -3014,9 +3118,10 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
         const data = new Uint8Array(event.target.result);
         const wb = XLSX.read(data, { type: "array" });
         let sheetName = wb.SheetNames[0];
-        if (wb.SheetNames.includes("Passenger Manifest")) sheetName = "Passenger Manifest";
-        else if (wb.SheetNames.includes("Vehicle Schedule")) sheetName = "Vehicle Schedule";
+        if (wb.SheetNames.includes("Vehicle Schedule")) sheetName = "Vehicle Schedule";
+        else if (wb.SheetNames.includes("Passenger Manifest")) sheetName = "Passenger Manifest";
         else if (wb.SheetNames.includes("ETMS Import Schedule")) sheetName = "ETMS Import Schedule";
+        else if (wb.SheetNames.includes("Sheet1")) sheetName = "Sheet1";
         const ws = wb.Sheets[sheetName];
         const csv = XLSX.utils.sheet_to_csv(ws);
         handleRawTextChange(csv);
@@ -3052,25 +3157,25 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
       isBlocking = true;
     }
 
-    // 🟥 2. Mandatory Branch Campus Check (RED)
-    const hasBranch = Boolean(r.branch_site && String(r.branch_site).trim()) || Boolean(selectedSiteId);
+    // 🟥 2. Mandatory Branch Campus Check (RED) - Automatically valid if a corporate campus is selected
+    const hasBranch = Boolean(r.branch_site && String(r.branch_site).trim()) || Boolean(selectedSiteId) || Boolean(selectedSite?.name);
     if (!hasBranch) {
       issues.push({ id: "branch_missing", severity: "error", label: "Mandatory: Missing Branch Campus" });
       isBlocking = true;
     }
 
-    // 🟧 3. Passenger Name Check (Mandatory with Company Auto-Generation)
+    // 🟧 3. Passenger Name Check (Info only - automatically generated on commit if blank)
     const hasName = Boolean(r.name && String(r.name).trim());
     if (!hasName) {
       const dummySuggestion = `${companyPrefix}-${String(r._row || 1).padStart(2, "0")}`;
-      issues.push({ id: "name_missing", severity: "warn", label: `Missing Name (Auto: ${dummySuggestion})` });
+      issues.push({ id: "name_missing", severity: "info", label: `Name Auto-Generated: ${dummySuggestion}` });
     }
 
-    // 🟧 4. Recommended Emp Code (Auto-generates EMP-01 if blank)
+    // 🟧 4. Recommended Emp Code (Info only - automatically generated on commit if blank)
     const hasCode = Boolean(r.emp_code && String(r.emp_code).trim() && r.emp_code.toLowerCase() !== "auto");
     if (!hasCode) {
       const codeSuggestion = `EMP-${String(r._row || 1).padStart(2, "0")}`;
-      issues.push({ id: "code_missing", severity: "warn", label: `Missing Code (Auto: ${codeSuggestion})` });
+      issues.push({ id: "code_missing", severity: "info", label: `Code Auto-Generated: ${codeSuggestion}` });
     }
 
     // 🟧 5. Recommended & Safety Gender (ORANGE - Info for audit, non-blocking for routing)
@@ -3091,35 +3196,30 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
       issues.push({ id: "phone_invalid", severity: "info", label: "Optional: Phone < 10 digits" });
     }
 
-    // 🟩 8. Shift Window Format Validation (Must be 'HH:MM to HH:MM' for accurate pickup/drop)
+    // 🟩 8. Shift Window Format Validation (Single time like '2:30' is 100% VALID for Logout/Login trips)
     const rawShift = String(r.shift_time || r.shift || r["shift type/time"] || "").trim();
     const isWindow = /^\d{1,2}:\d{2}\s*(to|-|–)\s*\d{1,2}:\d{2}$/i.test(rawShift);
     const isSingleTime = /^\d{1,2}:\d{2}$/.test(rawShift);
     if (!rawShift) {
-      issues.push({ id: "shift_missing", severity: "warn", label: "Warning: Missing Shift (Format: 10:00 to 19:00 or 17:30 to 02:30)" });
-    } else if (!isWindow) {
-      if (isSingleTime) {
-        issues.push({
-          id: "shift_single_time",
-          severity: "warn",
-          label: `Single Time '${rawShift}': Must be Shift Window (e.g. '17:30 to ${rawShift}' or '${rawShift} to 11:30')`,
-        });
-      } else {
-        issues.push({
-          id: "shift_format_invalid",
-          severity: "warn",
-          label: `Invalid Shift '${rawShift}': Format must be 'HH:MM to HH:MM' (e.g. 10:00 to 19:00)`,
-        });
-      }
+      issues.push({ id: "shift_missing", severity: "error", label: "Mandatory: Missing Shift Time" });
+      isBlocking = true;
+    } else if (!isWindow && !isSingleTime) {
+      issues.push({
+        id: "shift_format_invalid",
+        severity: "warn",
+        label: `Invalid Shift '${rawShift}': Format must be 'HH:MM' or 'HH:MM to HH:MM'`,
+      });
     }
 
-    // 9. Date Cutover Check
+    // 9. Date Cutover Check (Normalize 11-12-26 and 11-12-2026 so they match cleanly)
     if (r.ride_date) {
-      const cleanRide = String(r.ride_date).trim();
+      const cleanRide = String(r.ride_date).trim().replace(/-20(\d{2})$/, "-$1");
       const pPick = String(r.planned_pickup || r.pickup_time || "").trim();
       const pDrop = String(r.planned_drop || r.drop_time || "").trim();
-      const pickDate = pPick.includes(" ") ? pPick.split(" ")[0] : null;
-      const dropDate = pDrop.includes(" ") ? pDrop.split(" ")[0] : null;
+      const rawPickDate = pPick.includes(" ") ? pPick.split(" ")[0] : null;
+      const rawDropDate = pDrop.includes(" ") ? pDrop.split(" ")[0] : null;
+      const pickDate = rawPickDate ? rawPickDate.replace(/-20(\d{2})$/, "-$1") : null;
+      const dropDate = rawDropDate ? rawDropDate.replace(/-20(\d{2})$/, "-$1") : null;
 
       if (pickDate && pickDate !== cleanRide) {
         hasDateMismatch = true;
@@ -3168,6 +3268,70 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
   const dateMismatchCount = useMemo(() => rowsWithMeta.filter((r) => r._meta.hasDateMismatch).length, [rowsWithMeta]);
   const cleanCount = useMemo(() => rowsWithMeta.filter((r) => r._meta.isClean).length, [rowsWithMeta]);
   const existingCount = useMemo(() => rowsWithMeta.filter((r) => r._meta.isExisting).length, [rowsWithMeta]);
+
+  // Manifest Intelligence: calculate shifts, passenger distribution, and estimated vehicle requirements
+  const manifestIntel = useMemo(() => {
+    if (!stagedRows.length) return null;
+    const shiftMap = {};
+    const vehCounts = {};
+
+    stagedRows.forEach((r) => {
+      const s = String(r.shift_time || r.shift || "Standard").trim();
+      const dir = (r.shift_direction || "OUT").toUpperCase();
+      const key = s;
+      if (!shiftMap[key]) {
+        shiftMap[key] = { shift: s, dir, total: 0, vehicles: {}, depTimes: new Set() };
+      }
+      shiftMap[key].total += 1;
+
+      if (r.vehicle_deployment) {
+        shiftMap[key].depTimes.add(String(r.vehicle_deployment).trim());
+      }
+
+      // Dynamic Vehicle Classification
+      const rawV = String(r.vehicle_type || "").trim().toUpperCase();
+      let vKey = "AUTO";
+      if (rawV.includes("4") || rawV === "4_SEATER") vKey = "4_SEATER";
+      else if (rawV.includes("6") || rawV === "6_SEATER") vKey = "6_SEATER";
+      else if (rawV.includes("7") || rawV === "7_SEATER") vKey = "7_SEATER";
+      else if (rawV.includes("8") || rawV === "8_SEATER") vKey = "8_SEATER";
+      else if (rawV.includes("12") || rawV === "12_SEATER") vKey = "12_SEATER";
+      else if (rawV && rawV !== "NA") vKey = rawV;
+
+      vehCounts[vKey] = (vehCounts[vKey] || 0) + 1;
+      shiftMap[key].vehicles[vKey] = (shiftMap[key].vehicles[vKey] || 0) + 1;
+    });
+
+    // Estimate fleet required per shift:
+    // 12S holds ~11 pax, 8S holds ~7 pax, 7S holds ~6 pax, 6S holds ~5 pax, 4S holds ~3 pax.
+    let totalEstCars = 0;
+    const shiftDetails = Object.values(shiftMap).map((item) => {
+      let carsForShift = 0;
+      if (item.depTimes.size > 0) {
+        carsForShift = item.depTimes.size;
+      } else {
+        const v = item.vehicles;
+        const e12 = Math.ceil((v["12_SEATER"] || 0) / 11);
+        const e8 = Math.ceil((v["8_SEATER"] || 0) / 7);
+        const e7 = Math.ceil((v["7_SEATER"] || 0) / 6);
+        const e6 = Math.ceil((v["6_SEATER"] || 0) / 5);
+        const e4 = Math.ceil((v["4_SEATER"] || 0) / 3);
+        const eOther = Math.ceil((v["AUTO"] || 0) / 6);
+        const sum = e12 + e8 + e7 + e6 + e4 + eOther;
+        carsForShift = sum > 0 ? sum : Math.ceil(item.total / 6);
+      }
+      totalEstCars += carsForShift;
+      return { ...item, estCars: carsForShift };
+    });
+
+    return {
+      totalPassengers: stagedRows.length,
+      shiftCount: shiftDetails.length,
+      shiftDetails,
+      totalEstCars,
+      vehCounts,
+    };
+  }, [stagedRows]);
 
   const updateRowField = (idx, field, val) => {
     setStagedRows((prev) => {
@@ -3221,15 +3385,64 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
       return prev.map((r, i) => {
         const rowNum = String(i + 1).padStart(2, "0");
         const next = { ...r };
+        const lm1 = next.landmark_1 || next.pickup_point || "";
+        const lm2 = next.landmark_2 || "";
+        const areaTag = (lm2 || lm1 || "AREA")
+          .replace(/[^a-zA-Z0-9]/g, "")
+          .toUpperCase()
+          .slice(0, 10) || "RIDER";
+
         if (!next.name || !String(next.name).trim()) {
-          next.name = `${companyPrefix}-${rowNum}`;
+          next.name = lm1 ? `${lm1} Rider` : `${companyPrefix}-${areaTag}-${rowNum}`;
         }
         if (!next.emp_code || next.emp_code.toLowerCase() === "auto" || !String(next.emp_code).trim()) {
-          next.emp_code = `EMP-${rowNum}`;
+          next.emp_code = `EMP-${areaTag}-${rowNum}`;
         }
         return next;
       });
     });
+  };
+
+  // Bulk Set Direction for all staged rows (All OUT / All IN / BOTH)
+  const bulkSetDirection = (targetDir) => {
+    setStagedRows((prev) =>
+      prev.map((r) => {
+        const next = { ...r, shift_direction: targetDir };
+        const raw = String(next.shift_time || next.shift || "").trim();
+
+        if (targetDir === "BOTH") {
+          // If setting to BOTH and shift is a single time like "02:30", create 9-hr window (17:30 to 02:30)
+          if (/^\d{1,2}:\d{2}$/.test(raw)) {
+            const [h, m] = raw.split(":");
+            const hNum = parseInt(h, 10);
+            const startH = (hNum - 9 + 24) % 24;
+            next.shift_time = `${String(startH).padStart(2, "0")}:${m} to ${String(hNum).padStart(2, "0")}:${m}`;
+          }
+        } else if (targetDir === "LOGOUT" || targetDir === "OUT") {
+          // If switching back to OUT, restore clean single drop time (e.g. "17:30 to 02:30" -> "02:30" or "2:30")
+          if (/^\d{1,2}:\d{2}\s*(to|-|–)\s*\d{1,2}:\d{2}$/i.test(raw)) {
+            const parts = raw.split(/\s*(?:to|-|–)\s*/i);
+            if (parts.length === 2) {
+              next.shift_time = parts[1].replace(/^0(\d:)/, "$1"); // restore clean logout time
+            }
+          }
+        } else if (targetDir === "LOGIN" || targetDir === "IN") {
+          // If switching to IN, restore clean single pickup time (e.g. "17:30 to 02:30" -> "17:30")
+          if (/^\d{1,2}:\d{2}\s*(to|-|–)\s*\d{1,2}:\d{2}$/i.test(raw)) {
+            const parts = raw.split(/\s*(?:to|-|–)\s*/i);
+            if (parts.length === 2) {
+              next.shift_time = parts[0].replace(/^0(\d:)/, "$1");
+            }
+          }
+        }
+        return next;
+      })
+    );
+  };
+
+  // Bulk Set Vehicle Type for all staged rows (All 6S / All 8S / Auto)
+  const bulkSetVehicleType = (vehType) => {
+    setStagedRows((prev) => prev.map((r) => ({ ...r, vehicle_type: vehType })));
   };
 
   const bulkStandardizeShiftWindows = () => {
@@ -3269,6 +3482,25 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
       list = list.filter((r) => r._meta.isExisting);
     }
 
+    if (selectedShiftFilter && selectedShiftFilter !== "ALL") {
+      list = list.filter((r) => {
+        const s = String(r.shift_time || r.shift || "").trim();
+        return s === selectedShiftFilter;
+      });
+    }
+
+    if (selectedVehicleFilter && selectedVehicleFilter !== "ALL") {
+      list = list.filter((r) => {
+        const vt = String(r.vehicle_type || "").toUpperCase();
+        if (selectedVehicleFilter === "6_SEATER") return vt.includes("6") || vt === "6_SEATER";
+        if (selectedVehicleFilter === "7_SEATER") return vt.includes("7") || vt === "7_SEATER";
+        if (selectedVehicleFilter === "8_SEATER") return vt.includes("8") || vt === "8_SEATER";
+        if (selectedVehicleFilter === "4_SEATER") return vt.includes("4") || vt === "4_SEATER";
+        if (selectedVehicleFilter === "12_SEATER") return vt.includes("12") || vt === "12_SEATER";
+        return vt === selectedVehicleFilter;
+      });
+    }
+
     if (searchQ.trim()) {
       const q = searchQ.trim().toLowerCase();
       list = list.filter(
@@ -3281,12 +3513,12 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
     }
 
     return list;
-  }, [rowsWithMeta, filterTab, searchQ]);
+  }, [rowsWithMeta, filterTab, selectedShiftFilter, selectedVehicleFilter, searchQ]);
 
   // Reset pagination on filter/search change
   useEffect(() => {
     setCurrentPage(1);
-  }, [filterTab, searchQ, pageSize, stagedRows.length]);
+  }, [filterTab, selectedShiftFilter, selectedVehicleFilter, searchQ, pageSize, stagedRows.length]);
 
   // Slices for high-performance pagination
   const totalFiltered = displayedRows.length;
@@ -3321,31 +3553,6 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
     if (!rowsToProcess.length) {
       alert("No valid rows available to commit. Please provide mandatory fields (Landmark 1, Branch).");
       return;
-    }
-
-    // Explicit warning check if passenger names or codes are missing, or shifts are single times
-    const missingNameCount = rowsToProcess.filter((r) => !r.name || !String(r.name).trim()).length;
-    const missingCodeCount = rowsToProcess.filter((r) => !r.emp_code || !String(r.emp_code).trim() || r.emp_code.toLowerCase() === "auto").length;
-    const singleShiftCount = rowsToProcess.filter((r) => {
-      const s = String(r.shift_time || r.shift || r["shift type/time"] || "").trim();
-      return /^\d{1,2}:\d{2}$/.test(s);
-    }).length;
-
-    if (!forceCleanOnly && (missingNameCount > 0 || missingCodeCount > 0 || singleShiftCount > 0)) {
-      const msgLines = [
-        "⚠️ MANIFEST VALIDATION WARNING:",
-        "",
-        missingNameCount > 0 ? `• ${missingNameCount} rows are missing Passenger Names ➔ Auto-generating as '${companyPrefix}-01', '${companyPrefix}-02'... based on ${customerName || "Company"}` : null,
-        missingCodeCount > 0 ? `• ${missingCodeCount} rows are missing Employee Codes ➔ Auto-generating as 'EMP-01', 'EMP-02'...` : null,
-        singleShiftCount > 0 ? `• ${singleShiftCount} rows have single time shifts (e.g. 02:30) ➔ Recommended format is Shift Window 'HH:MM to HH:MM' (e.g. 17:30 to 02:30)` : null,
-        "",
-        "Click 'OK' to proceed with auto-generation and onboarding.",
-        "Click 'Cancel' to go back and use '⚡ Quick Actions' in Studio first."
-      ].filter(Boolean).join("\n");
-
-      if (!window.confirm(msgLines)) {
-        return;
-      }
     }
 
     // Auto-fill dummy names (e.g. Vish-01) and EMP codes (e.g. EMP-01) if left blank
@@ -3452,7 +3659,7 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
   };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 10, height: "100%", minHeight: 0, overflow: "hidden" }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 10, height: "100%", minHeight: 0, overflow: "visible" }}>
       {/* 1. Ultra-Compact Linear Ribbon (Back, Client, Campus, Override, Actions) */}
       <div
         style={{
@@ -3465,6 +3672,8 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
           justifyContent: "space-between",
           alignItems: "center",
           gap: 12,
+          position: "relative",
+          zIndex: 40,
         }}
       >
         {/* Left: Back | Client | Campus | Override */}
@@ -3485,7 +3694,7 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
             <span style={{ fontSize: 11, fontWeight: 750, color: "var(--text-3, #64748b)", textTransform: "uppercase" }}>
               Client:
             </span>
-            {cust?.customers && cust.customers.length > 0 ? (
+            {clientList && clientList.length > 0 ? (
               <select
                 className="etms-select"
                 value={activeCustId || ""}
@@ -3493,9 +3702,9 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
                   const val = e.target.value ? Number(e.target.value) : "";
                   if (cust?.setCustomerId) cust.setCustomerId(val);
                 }}
-                style={{ height: 28, padding: "0 8px", fontSize: 11.5, fontWeight: 600, borderRadius: 5, minWidth: 130, maxWidth: 170 }}
+                style={{ height: 28, padding: "0 8px", fontSize: 11.5, fontWeight: 600, borderRadius: 5, minWidth: 140, maxWidth: 190 }}
               >
-                {cust.customers.map((c) => (
+                {clientList.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name}
                   </option>
@@ -3503,7 +3712,7 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
               </select>
             ) : (
               <strong style={{ fontSize: 11.5, color: "var(--text-1, #1e293b)" }}>
-                {activeCustName || "Corporate Account"}
+                {activeCustName}
               </strong>
             )}
           </div>
@@ -3517,15 +3726,28 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
             </span>
             <select
               className="etms-select"
-              value={selectedSiteId}
-              onChange={(e) => setSelectedSiteId(e.target.value)}
-              style={{ height: 28, padding: "0 8px", fontSize: 11.5, fontWeight: 600, borderRadius: 5, minWidth: 140, maxWidth: 200 }}
+              value={selectedSiteId || (sites[0]?.id ? String(sites[0].id) : "default")}
+              onChange={(e) => {
+                const newId = e.target.value;
+                setSelectedSiteId(newId);
+                const newSite = sites.find((s) => String(s.id) === String(newId)) || selectedSite;
+                if (newSite && stagedRows.length > 0) {
+                  setStagedRows((prev) => prev.map((r) => ({ ...r, branch_site: newSite.name })));
+                }
+              }}
+              style={{ height: 28, padding: "0 8px", fontSize: 11.5, fontWeight: 600, borderRadius: 5, minWidth: 150, maxWidth: 220, background: "var(--surface, #ffffff)", color: "var(--ink, #0f172a)" }}
             >
-              {sites.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name.replace(/^.*?-\s*/, "")}
+              {sites.length > 0 ? (
+                sites.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name.replace(/^.*?-\s*/, "")}
+                  </option>
+                ))
+              ) : (
+                <option value="default">
+                  {(selectedSite?.name || `${activeCustName} Campus`).replace(/^.*?-\s*/, "")}
                 </option>
-              ))}
+              )}
             </select>
           </div>
 
@@ -3536,7 +3758,14 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
             <input
               type="checkbox"
               checked={overrideAllBranch}
-              onChange={(e) => setOverrideAllBranch(e.target.checked)}
+              onChange={(e) => {
+                const checked = e.target.checked;
+                setOverrideAllBranch(checked);
+                const campusName = selectedSite?.name || "Adalaj Corporate Campus";
+                if (checked && stagedRows.length > 0) {
+                  setStagedRows((prev) => prev.map((r) => ({ ...r, branch_site: campusName })));
+                }
+              }}
             />
             <span>Override Campus</span>
           </label>
@@ -3716,31 +3945,66 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
               </label>
             </div>
 
+            {/* Rule 5: Auto Dynamic Fleet Auto-Sizing */}
+            <div style={{ display: "flex", alignItems: "flex-start", gap: 12, padding: "10px 12px", background: "rgba(14, 165, 233, 0.04)", borderRadius: 8, border: "1px solid rgba(14, 165, 233, 0.2)" }}>
+              <input
+                type="checkbox"
+                id="rule-auto-vehicles"
+                checked={smartRules.autoVehicleDynamic}
+                onChange={(e) => setSmartRules((prev) => ({ ...prev, autoVehicleDynamic: e.target.checked }))}
+                style={{ marginTop: 2, cursor: "pointer" }}
+              />
+              <label htmlFor="rule-auto-vehicles" style={{ cursor: "pointer", flex: 1 }}>
+                <div style={{ fontSize: 12.5, fontWeight: 750, color: "var(--ink, #0f172a)", display: "flex", alignItems: "center", gap: 6 }}>
+                  <span>Auto-Dynamic Fleet Vehicle Sizing (Recommended)</span>
+                  <span style={{ fontSize: 9.5, background: "#0284c7", color: "#fff", padding: "1px 5px", borderRadius: 4, fontWeight: 700 }}>AI SMART</span>
+                </div>
+                <div style={{ fontSize: 11.5, color: "var(--text-3, #64748b)", marginTop: 2 }}>
+                  Sets all passengers to <strong>Auto (Blank)</strong> so the Route Planning AI dynamically selects the optimal cab size (4S, 6S, 7S, or 8S) per route to minimize fleet cost and trips.
+                </div>
+              </label>
+            </div>
+
             {/* Modal Actions */}
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 4 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginTop: 4 }}>
               <button
                 type="button"
                 className="etms-btn etms-btn--ghost"
-                onClick={() => setShowRulesModal(false)}
-                style={{ height: 32, fontSize: 12, padding: "0 14px" }}
-              >
-                Close
-              </button>
-              <button
-                type="button"
-                className="etms-btn etms-btn--primary"
                 onClick={() => {
+                  bulkSetVehicleType("");
                   setShowRulesModal(false);
-                  if (stagedRows.length > 0) {
-                    if (smartRules.autoNames || smartRules.autoCodes) bulkGenerateMissingNamesAndCodes();
-                    if (smartRules.autoShifts) bulkStandardizeShiftWindows();
-                    if (smartRules.autoDates) bulkFixAllDates();
-                  }
                 }}
-                style={{ height: 32, fontSize: 12, padding: "0 16px" }}
+                style={{ height: 32, fontSize: 11.5, padding: "0 10px", color: "#0284c7", fontWeight: 700 }}
+                title="Immediately set all 369 passengers' Vehicle Type to Auto"
               >
-                Apply Rules
+                ⚡ Set All to Auto Now
               </button>
+              <div style={{ display: "flex", gap: 8 }}>
+                <button
+                  type="button"
+                  className="etms-btn etms-btn--ghost"
+                  onClick={() => setShowRulesModal(false)}
+                  style={{ height: 32, fontSize: 12, padding: "0 14px" }}
+                >
+                  Close
+                </button>
+                <button
+                  type="button"
+                  className="etms-btn etms-btn--primary"
+                  onClick={() => {
+                    setShowRulesModal(false);
+                    if (stagedRows.length > 0) {
+                      if (smartRules.autoNames || smartRules.autoCodes) bulkGenerateMissingNamesAndCodes();
+                      if (smartRules.autoShifts) bulkStandardizeShiftWindows();
+                      if (smartRules.autoDates) bulkFixAllDates();
+                      if (smartRules.autoVehicleDynamic) bulkSetVehicleType("");
+                    }
+                  }}
+                  style={{ height: 32, fontSize: 12, padding: "0 16px" }}
+                >
+                  Apply Rules
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -4009,16 +4273,61 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
 
           <div style={{ width: 1, height: 18, background: "var(--line, #cbd5e1)" }} />
 
-          {/* Clean Auto-Fill Button */}
-          <button
-            type="button"
-            className="etms-btn etms-btn--ghost"
-            style={{ height: 28, fontSize: 11, padding: "0 10px", fontWeight: 600 }}
-            onClick={bulkGenerateMissingNamesAndCodes}
-            title={`Auto-generate names (${companyPrefix}-01) and employee codes (EMP-01)`}
-          >
-            Auto-Generate Names &amp; Codes
-          </button>
+          {/* Bulk Direction Quick Buttons */}
+          <div style={{ display: "inline-flex", alignItems: "center", gap: 3, border: "1px solid var(--line, #e2e8f0)", padding: "1px 5px", borderRadius: 5, background: "#f8fafc" }}>
+            <span style={{ fontSize: 10, fontWeight: 700, color: "var(--text-3, #64748b)" }}>Direction:</span>
+            <button
+              type="button"
+              onClick={() => bulkSetDirection("LOGOUT")}
+              style={{
+                fontSize: 10,
+                fontWeight: 700,
+                padding: "1px 6px",
+                borderRadius: 3,
+                border: "1px solid #fed7aa",
+                cursor: "pointer",
+                background: "#ffedd5",
+                color: "#c2410c",
+              }}
+              title="Set all rows direction to OUT (Logout / Drop)"
+            >
+              All OUT
+            </button>
+            <button
+              type="button"
+              onClick={() => bulkSetDirection("LOGIN")}
+              style={{
+                fontSize: 10,
+                fontWeight: 700,
+                padding: "1px 6px",
+                borderRadius: 3,
+                border: "1px solid #cbd5e1",
+                cursor: "pointer",
+                background: "#f1f5f9",
+                color: "#0f172a",
+              }}
+              title="Set all rows direction to IN (Login / Pickup)"
+            >
+              All IN
+            </button>
+            <button
+              type="button"
+              onClick={() => bulkSetDirection("BOTH")}
+              style={{
+                fontSize: 10,
+                fontWeight: 700,
+                padding: "1px 6px",
+                borderRadius: 3,
+                border: "1px solid #bbf7d0",
+                cursor: "pointer",
+                background: "#f0fdf4",
+                color: "#166534",
+              }}
+              title="Set all rows direction to BOTH (Auto 9-Hour Commute Window)"
+            >
+              BOTH (IN+OUT)
+            </button>
+          </div>
 
           {dateMismatchCount > 0 && (
             <button
@@ -4079,6 +4388,145 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
         </div>
       </div>
 
+      {/* Manifest Intelligence & Vehicle Requirement Card */}
+      {manifestIntel && (
+        <div
+          style={{
+            background: "var(--surface-sunken, #f8fafc)",
+            border: "1px solid var(--line, #e2e8f0)",
+            borderRadius: 8,
+            padding: "8px 14px",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: 12,
+            boxShadow: "0 1px 2px rgba(0,0,0,0.03)",
+          }}
+        >
+          {/* Left: Overall Passenger & Fleet Overview */}
+          <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <span style={{ fontSize: 13 }}>👥</span>
+              <div>
+                <span style={{ fontSize: 10, textTransform: "uppercase", fontWeight: 700, color: "var(--text-3, #64748b)" }}>Total Passengers:</span>
+                <span style={{ fontSize: 12, fontWeight: 750, color: "var(--ink, #0f172a)", marginLeft: 5 }}>{manifestIntel.totalPassengers}</span>
+              </div>
+            </div>
+
+            <div style={{ width: 1, height: 16, background: "var(--line, #cbd5e1)" }} />
+
+            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <span style={{ fontSize: 13 }}>🚗</span>
+              <div>
+                <span style={{ fontSize: 10, textTransform: "uppercase", fontWeight: 700, color: "var(--text-3, #64748b)" }}>Est. Fleet Required:</span>
+                <span style={{ fontSize: 12, fontWeight: 750, color: "var(--brand, #ea580c)", marginLeft: 5 }}>
+                  ~{manifestIntel.totalEstCars} Cabs
+                </span>
+                <span style={{ fontSize: 10.5, color: "var(--text-3, #64748b)", marginLeft: 4 }}>
+                  {Object.entries(manifestIntel.vehCounts || {})
+                    .filter(([k]) => k !== "AUTO")
+                    .map(([k, count]) => `${count} pax in ${k.replace(/_SEATER$/, "S")}`)
+                    .join(" · ")}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Right: Interactive Shift & Vehicle Selectors */}
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            {/* Dynamic Filter Vehicle Dropdown */}
+            <div style={{ display: "inline-flex", alignItems: "center", gap: 5, background: "var(--surface, #ffffff)", border: "1px solid var(--line, #cbd5e1)", padding: "2px 8px", borderRadius: 6 }}>
+              <span style={{ fontSize: 10.5, fontWeight: 750, color: "var(--text-3, #64748b)", textTransform: "uppercase" }}>
+                Vehicle:
+              </span>
+              <select
+                className="etms-select"
+                value={selectedVehicleFilter}
+                onChange={(e) => setSelectedVehicleFilter(e.target.value)}
+                style={{
+                  height: 26,
+                  padding: "0 4px",
+                  fontSize: 11,
+                  fontWeight: 700,
+                  borderRadius: 4,
+                  border: "none",
+                  background: "transparent",
+                  color: "var(--ink, #0f172a)",
+                  cursor: "pointer",
+                }}
+              >
+                <option value="ALL">All Vehicles ({manifestIntel.totalPassengers} pax)</option>
+                {Object.entries(manifestIntel.vehCounts || {})
+                  .sort(([a], [b]) => a.localeCompare(b))
+                  .map(([vType, count]) => {
+                    const cap = vType.includes("12") ? 11 : vType.includes("8") ? 7 : vType.includes("7") ? 6 : vType.includes("6") ? 5 : vType.includes("4") ? 3 : 6;
+                    const est = Math.ceil(count / cap);
+                    const label = vType === "AUTO" ? "Other / Unassigned" : vType;
+                    return (
+                      <option key={vType} value={vType}>
+                        {label} ({count} pax · ~{est} cabs)
+                      </option>
+                    );
+                  })}
+              </select>
+            </div>
+
+            {/* Filter Shift Dropdown */}
+            <div style={{ display: "inline-flex", alignItems: "center", gap: 5, background: "var(--surface, #ffffff)", border: "1px solid var(--line, #cbd5e1)", padding: "2px 8px", borderRadius: 6 }}>
+              <span style={{ fontSize: 10.5, fontWeight: 750, color: "var(--text-3, #64748b)", textTransform: "uppercase" }}>
+                Shift:
+              </span>
+              <select
+                className="etms-select"
+                value={selectedShiftFilter}
+                onChange={(e) => setSelectedShiftFilter(e.target.value)}
+                style={{
+                  height: 26,
+                  padding: "0 4px",
+                  fontSize: 11,
+                  fontWeight: 700,
+                  borderRadius: 4,
+                  border: "none",
+                  background: "transparent",
+                  color: "var(--ink, #0f172a)",
+                  cursor: "pointer",
+                }}
+              >
+                <option value="ALL">All Shifts ({manifestIntel.totalPassengers} pax · ~{manifestIntel.totalEstCars} cabs)</option>
+                {manifestIntel.shiftDetails.map((s, idx) => (
+                  <option key={idx} value={s.shift}>
+                    Shift {s.shift} {s.dir} ({s.total} pax · ~{s.estCars} cabs)
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {(selectedShiftFilter !== "ALL" || selectedVehicleFilter !== "ALL") && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedShiftFilter("ALL");
+                  setSelectedVehicleFilter("ALL");
+                }}
+                style={{
+                  fontSize: 10,
+                  fontWeight: 700,
+                  padding: "2px 6px",
+                  borderRadius: 4,
+                  background: "#f1f5f9",
+                  border: "1px solid #cbd5e1",
+                  color: "#475569",
+                  cursor: "pointer",
+                }}
+              >
+                Reset Filters
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* 7. High-Density Enterprise Staging Table */}
       <div className="table-wrap" style={{ border: "1px solid var(--line, #e2e8f0)", borderRadius: 8, background: "var(--surface, #ffffff)", flex: 1, minHeight: 0, overflowY: "auto", overflowX: "auto" }}>
         <table className="table" style={{ fontSize: 11.5, width: "100%", borderCollapse: "collapse" }}>
@@ -4094,6 +4542,36 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
               <th style={{ minWidth: 125 }}>Branch Campus</th>
               <th style={{ minWidth: 150 }}>Landmark 1 (Society)</th>
               <th style={{ minWidth: 120 }}>Landmark 2 (Area)</th>
+              <th style={{ width: 105, textAlign: "center" }}>
+                <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
+                  <span>Vehicle</span>
+                  <select
+                    title="Bulk Change All Passengers' Vehicle Type"
+                    defaultValue=""
+                    onChange={(e) => {
+                      bulkSetVehicleType(e.target.value);
+                    }}
+                    style={{
+                      fontSize: 9.5,
+                      fontWeight: 700,
+                      padding: "1px 2px",
+                      borderRadius: 3,
+                      border: "1px solid var(--line, #cbd5e1)",
+                      background: "#f0f9ff",
+                      color: "#0284c7",
+                      cursor: "pointer",
+                      maxWidth: "100%",
+                    }}
+                  >
+                    <option value="" disabled selected>⚡ Bulk</option>
+                    <option value="">Set All: Auto</option>
+                    <option value="4_SEATER">Set All: 4S</option>
+                    <option value="6_SEATER">Set All: 6S</option>
+                    <option value="7_SEATER">Set All: 7S</option>
+                    <option value="8_SEATER">Set All: 8S</option>
+                  </select>
+                </div>
+              </th>
               <th style={{ width: 85, textAlign: "center" }}>Ride Date</th>
               <th style={{ width: 110, textAlign: "center" }}>Shift Window</th>
               <th style={{ minWidth: 125, textAlign: "center" }}>Validation &amp; Status</th>
@@ -4240,34 +4718,42 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
                     </td>
 
                     {/* Branch Campus */}
-                    <td style={{ width: 125, maxWidth: 140 }}>
-                      {overrideAllBranch ? (
-                        <span style={{ fontSize: 11, fontWeight: 600, color: "var(--text-1, #1e293b)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", display: "block" }} title={selectedSite?.address || selectedSite?.name}>
-                          {(selectedSite?.name || "Selected Campus").replace(/^.*?-\s*/, "")}
-                        </span>
-                      ) : (
-                        <select
-                          value={r.branch_site || selectedSite?.name || ""}
-                          onChange={(e) => updateRowField(idx, "branch_site", e.target.value)}
-                          style={{
-                            width: "100%",
-                            fontSize: 11,
-                            padding: "2px 4px",
-                            border: "1px solid var(--line, #e2e8f0)",
-                            borderRadius: 4,
-                            background: "var(--surface, #ffffff)",
-                          }}
-                        >
-                          {sites.map((s) => (
+                    <td style={{ width: 135, maxWidth: 150 }}>
+                      <select
+                        value={r.branch_site || selectedSite?.name || ""}
+                        onChange={(e) => updateRowField(idx, "branch_site", e.target.value)}
+                        style={{
+                          width: "100%",
+                          fontSize: 10.5,
+                          fontWeight: 600,
+                          padding: "2px 4px",
+                          border: "1px solid var(--line, #e2e8f0)",
+                          borderRadius: 4,
+                          background: "var(--surface, #ffffff)",
+                          color: "var(--ink, #0f172a)",
+                          cursor: "pointer",
+                        }}
+                      >
+                        {sites.length > 0 ? (
+                          sites.map((s) => (
                             <option key={s.id} value={s.name}>
                               {s.name.replace(/^.*?-\s*/, "")}
                             </option>
-                          ))}
-                          {r.branch_site && !sites.some((s) => s.name === r.branch_site) && (
+                          ))
+                        ) : (
+                          <option value={r.branch_site || activeCustName || "Corporate Campus"}>
+                            {(r.branch_site || activeCustName || "Corporate Campus").replace(/^.*?-\s*/, "")}
+                          </option>
+                        )}
+                        {r.branch_site &&
+                          !sites.some(
+                            (s) =>
+                              s.name === r.branch_site ||
+                              s.name.replace(/^.*?-\s*/, "") === r.branch_site.replace(/^.*?-\s*/, "")
+                          ) && (
                             <option value={r.branch_site}>{r.branch_site.replace(/^.*?-\s*/, "")}</option>
                           )}
-                        </select>
-                      )}
+                      </select>
                     </td>
 
                     {/* Landmark 1 (Society) */}
@@ -4308,6 +4794,31 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
                           background: "var(--surface, #ffffff)",
                         }}
                       />
+                    </td>
+
+                    {/* Vehicle Type */}
+                    <td>
+                      <select
+                        value={r.vehicle_type || ""}
+                        onChange={(e) => updateRowField(idx, "vehicle_type", e.target.value)}
+                        style={{
+                          width: "100%",
+                          fontSize: 10.5,
+                          fontWeight: 600,
+                          padding: "2px 3px",
+                          border: "1px solid var(--line, #e2e8f0)",
+                          borderRadius: 4,
+                          background: "var(--surface, #ffffff)",
+                          color: "var(--text-1, #0f172a)",
+                        }}
+                      >
+                        <option value="">Auto</option>
+                        <option value="4_SEATER">4S</option>
+                        <option value="6_SEATER">6S</option>
+                        <option value="7_SEATER">7S</option>
+                        <option value="8_SEATER">8S</option>
+                        <option value="12_SEATER">12S</option>
+                      </select>
                     </td>
 
                     {/* Ride Date */}
@@ -4351,8 +4862,18 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
                         <button
                           type="button"
                           onClick={() => {
-                            const nextDir = r.shift_direction === "LOGOUT" ? "LOGIN" : "LOGOUT";
+                            const cur = (r.shift_direction || "OUT").toUpperCase();
+                            const nextDir = cur === "OUT" || cur === "LOGOUT" ? "LOGIN" : cur === "LOGIN" || cur === "IN" ? "BOTH" : "OUT";
                             updateRowField(idx, "shift_direction", nextDir);
+                            if (nextDir === "BOTH") {
+                              const raw = String(r.shift_time || r.shift || "").trim();
+                              if (/^\d{1,2}:\d{2}$/.test(raw)) {
+                                const [h, m] = raw.split(":");
+                                const hNum = parseInt(h, 10);
+                                const startH = (hNum - 9 + 24) % 24;
+                                updateRowField(idx, "shift_time", `${String(startH).padStart(2, "0")}:${m} to ${String(hNum).padStart(2, "0")}:${m}`);
+                              }
+                            }
                           }}
                           style={{
                             fontSize: 9.5,
@@ -4361,12 +4882,26 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
                             borderRadius: 3,
                             border: "1px solid var(--line, #e2e8f0)",
                             cursor: "pointer",
-                            background: r.shift_direction === "LOGIN" ? "#f1f5f9" : "#fef3c7",
-                            color: r.shift_direction === "LOGIN" ? "#0f172a" : "#92400e",
+                            background:
+                              (r.shift_direction || "").toUpperCase() === "LOGIN" || (r.shift_direction || "").toUpperCase() === "IN"
+                                ? "#f1f5f9"
+                                : (r.shift_direction || "").toUpperCase() === "BOTH"
+                                ? "#dcfce7"
+                                : "#ffedd5",
+                            color:
+                              (r.shift_direction || "").toUpperCase() === "LOGIN" || (r.shift_direction || "").toUpperCase() === "IN"
+                                ? "#0f172a"
+                                : (r.shift_direction || "").toUpperCase() === "BOTH"
+                                ? "#166534"
+                                : "#c2410c",
                           }}
-                          title="Toggle Direction"
+                          title="Toggle Direction: OUT ➔ IN ➔ BOTH"
                         >
-                          {r.shift_direction === "LOGIN" ? "IN" : "OUT"}
+                          {(r.shift_direction || "").toUpperCase() === "LOGIN" || (r.shift_direction || "").toUpperCase() === "IN"
+                            ? "IN"
+                            : (r.shift_direction || "").toUpperCase() === "BOTH"
+                            ? "BOTH"
+                            : "OUT"}
                         </button>
                       </div>
                     </td>
@@ -4376,21 +4911,27 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
                       {meta.isBlocking ? (
                         <span
                           style={{
-                            fontSize: 11,
-                            fontWeight: 600,
+                            fontSize: 10.5,
+                            fontWeight: 700,
                             color: "#dc2626",
+                            background: "#fee2e2",
+                            padding: "2px 6px",
+                            borderRadius: 4,
                           }}
                           title={meta.issues.map((it) => it.label).join("\n")}
                         >
-                          Missing Landmark
+                          {!r.landmark_1 && !r.pickup_point && !r.home_address ? "Missing Address" : "Missing Branch"}
                         </span>
                       ) : meta.hasDateMismatch ? (
                         <div style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
                           <span
                             style={{
-                              fontSize: 11,
-                              fontWeight: 600,
+                              fontSize: 10.5,
+                              fontWeight: 650,
                               color: "#b45309",
+                              background: "#fef3c7",
+                              padding: "2px 5px",
+                              borderRadius: 4,
                             }}
                             title="Planned timestamp date doesn't match Ride Date"
                           >
@@ -4400,14 +4941,14 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
                             type="button"
                             onClick={() => syncRowDate(idx)}
                             style={{
-                              fontSize: 10,
+                              fontSize: 9.5,
                               padding: "1px 5px",
                               borderRadius: 3,
                               background: "#fff",
                               border: "1px solid #cbd5e1",
                               color: "var(--text-1, #1e293b)",
                               cursor: "pointer",
-                              fontWeight: 600,
+                              fontWeight: 700,
                             }}
                             title="Align date"
                           >
@@ -4417,9 +4958,12 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
                       ) : (!r.name || !String(r.name).trim() || !r.emp_code || !String(r.emp_code).trim() || r.emp_code.toLowerCase() === "auto") ? (
                         <span
                           style={{
-                            fontSize: 11,
-                            fontWeight: 600,
+                            fontSize: 10.5,
+                            fontWeight: 650,
                             color: "var(--text-2, #475569)",
+                            background: "var(--surface-sunken, #f1f5f9)",
+                            padding: "2px 6px",
+                            borderRadius: 4,
                           }}
                           title={meta.issues.map((it) => it.label).join("\n") || "Will auto-generate name & code on commit"}
                         >
@@ -4428,9 +4972,12 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
                       ) : (
                         <span
                           style={{
-                            fontSize: 11,
-                            fontWeight: 600,
+                            fontSize: 10.5,
+                            fontWeight: 700,
                             color: "#166534",
+                            background: "#dcfce7",
+                            padding: "2px 6px",
+                            borderRadius: 4,
                           }}
                           title={meta.issues.map((it) => it.label).join("\n") || "All fields verified & valid"}
                         >

@@ -696,9 +696,10 @@ export default function EtmsRoutePlanning() {
     setShiftId("all");
     try {
       const activeMix = maxSeats === "custom_mix"
-        ? (fleetMode === "mix" ? fleetMix : Object.keys(fleetInventory).map(Number).filter((k) => (fleetInventory[k] || 0) > 0))
+        ? fleetMix
         : null;
-      const activeInventory = maxSeats === "custom_mix" && fleetMode === "inventory" ? fleetInventory : null;
+      // Always pass the configured garage inventory so multi-trip rotation strictly respects vehicle counts!
+      const activeInventory = fleetInventory;
 
       const res = await api("/etms/routes/optimize", {
         method: "POST",
@@ -744,9 +745,10 @@ export default function EtmsRoutePlanning() {
     setOptimizing(true);
     try {
       const activeMix = maxSeats === "custom_mix"
-        ? (fleetMode === "mix" ? fleetMix : Object.keys(fleetInventory).map(Number).filter((k) => (fleetInventory[k] || 0) > 0))
+        ? fleetMix
         : null;
-      const activeInventory = maxSeats === "custom_mix" && fleetMode === "inventory" ? fleetInventory : null;
+      // Always pass the configured garage inventory so multi-trip rotation strictly respects vehicle counts!
+      const activeInventory = fleetInventory;
 
       const optBody = {
         customer_id: cust.customerId,
@@ -3278,6 +3280,75 @@ export default function EtmsRoutePlanning() {
       {/* 4. OPTIMIZED VRP PLAN RESULTS (HIGH-DENSITY CONSOLE) */}
       {activePlan && viewMode !== "roster" && (
         <>
+          {/* FLEET INVENTORY SHORTAGE WARNING BANNER */}
+          {(activePlan.garage_deficit || activePlan.summary?.fleet_sourcing?.garage_deficit) && (
+            (() => {
+              const def = activePlan.garage_deficit || activePlan.summary?.fleet_sourcing?.garage_deficit;
+              return (
+                <div
+                  style={{
+                    background: "rgba(220, 38, 38, 0.08)",
+                    border: "1.5px solid #dc2626",
+                    borderRadius: 8,
+                    padding: "10px 14px",
+                    marginBottom: 12,
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: 12,
+                    boxShadow: "0 2px 8px rgba(220, 38, 38, 0.08)",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
+                    <span style={{ fontSize: 20, marginTop: -2 }}>⚠️</span>
+                    <div>
+                      <div style={{ fontSize: 13, fontWeight: 750, color: "#991b1b", display: "flex", alignItems: "center", gap: 6 }}>
+                        <span>Garage Inventory Shortage: {def.total_cabs_short} Cabs Deficit ({def.total_seats_short} Seats Needed)</span>
+                        <span style={{ fontSize: 10, background: "#dc2626", color: "#fff", padding: "1px 6px", borderRadius: 4, fontWeight: 700 }}>DEFICIT ALERT</span>
+                      </div>
+                      <div style={{ fontSize: 11.5, color: "#7f1d1d", marginTop: 3 }}>
+                        Aapke garage me gadiyan kam hain! Active routes demand exceeds garage stock.
+                        {def.shortage_details?.length > 0 && (
+                          <span style={{ marginLeft: 6, fontWeight: 600 }}>
+                            Shortfall: {def.shortage_details.map((s) => `${s.shortage}x ${s.label} (Need: ${s.needed}, Have: ${s.available})`).join(" · ")}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
+                    <button
+                      type="button"
+                      className="btn small"
+                      style={{
+                        background: "#dc2626",
+                        color: "#ffffff",
+                        border: "none",
+                        fontWeight: 750,
+                        fontSize: 11.5,
+                        padding: "6px 14px",
+                        borderRadius: 5,
+                        cursor: "pointer",
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 5,
+                        boxShadow: "0 2px 4px rgba(220,38,38,0.3)",
+                      }}
+                      onClick={() => {
+                        setFleetMode("inventory");
+                        setShowFleetModal(true);
+                      }}
+                      title="Open Fleet Mix & Stock to increase garage active quota or add market vendor cabs"
+                    >
+                      ⚙️ Fix Stock in Fleet Mix ➔
+                    </button>
+                  </div>
+                </div>
+              );
+            })()
+          )}
+
           {/* OVERFLOW POOL SMART ALERT BOX (Zero Clutter, Clean Table on Expand) */}
           {activePlan.overflow_employees?.length > 0 && (
             <div style={{ marginBottom: 10 }}>
@@ -3298,10 +3369,10 @@ export default function EtmsRoutePlanning() {
                 <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11.5, overflow: "hidden", textOverflow: "ellipsis" }}>
                   <span style={{ fontSize: 13 }}>⚠️</span>
                   <strong style={{ color: "#b45309" }}>
-                    Overflow Pool ({activePlan.overflow_employees.length} Outliers)
+                    Routing Demand Alert: {activePlan.overflow_employees.length} Unassigned Outlier{activePlan.overflow_employees.length > 1 ? "s" : ""}
                   </strong>
                   <span style={{ color: "var(--text-3)", fontSize: 11, overflow: "hidden", textOverflow: "ellipsis" }}>
-                    · Clustered corridors at capacity; isolated cabs avoided to prevent dead-mileage
+                    · Active corridors reached max capacity. Dedicated feeder cab or market dispatch recommended to prevent detour delay.
                   </span>
                 </div>
 

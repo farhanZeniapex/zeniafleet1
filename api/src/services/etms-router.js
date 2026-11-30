@@ -273,17 +273,36 @@ async function optimizeRoutes({
     });
   }
 
-  // Allowed capacities sorted descending: e.g. [12, 8, 4]
+  // Allowed capacities sorted descending: e.g. [8, 7, 6]
+  // CRITICAL: Must strictly enforce the intersection of allowed fleet mix (checkboxes) and available inventory!
   let allowedCapacities = [];
+  const mixSpecified = Array.isArray(fleetMix) && fleetMix.length > 0;
+  const mixAllowed = mixSpecified ? [...new Set(fleetMix.map(Number))].filter((n) => n > 0) : null;
+
   if (hasInventoryConstraint) {
-    allowedCapacities = Object.keys(invCounts).map(Number).sort((a, b) => b - a);
-  } else if (Array.isArray(fleetMix) && fleetMix.length > 0) {
-    allowedCapacities = [...new Set(fleetMix.map(Number))].filter((n) => n > 0).sort((a, b) => b - a);
+    let invCaps = Object.keys(invCounts).map(Number).filter((c) => (invCounts[c] || 0) > 0);
+    // If user also specified fleet mix checkboxes, exclude unchecked sizes even if present in inventory
+    if (mixAllowed) {
+      invCaps = invCaps.filter((c) => mixAllowed.includes(c));
+    }
+    allowedCapacities = invCaps.sort((a, b) => b - a);
+    if (allowedCapacities.length === 0 && mixAllowed) {
+      allowedCapacities = mixAllowed.sort((a, b) => b - a);
+    }
+  } else if (mixAllowed) {
+    allowedCapacities = mixAllowed.sort((a, b) => b - a);
   } else if (isAuto) {
     allowedCapacities = [12, 8, 7, 6, 4];
   } else {
     allowedCapacities = [Number(maxSeatsPerCab) || 6];
   }
+
+  // Fallback safety: ensure allowedCapacities is never empty
+  if (allowedCapacities.length === 0) {
+    allowedCapacities = [8, 7, 6, 4];
+  }
+
+  const maxAllowedCapacity = Math.max(...allowedCapacities);
 
   const MAX_DETOUR_KM = 4.2; // Maximum urban detour between successive stops
   const FALLBACK_DETOUR_KM = 8.5; // Wider detour only when clustering isolated employees
@@ -302,36 +321,56 @@ async function optimizeRoutes({
         return roadDistanceKm(seed.lat, seed.lng, cand.lat, cand.lng) <= MAX_DETOUR_KM;
       }).length;
 
-      // Step B: Choose the best vehicle capacity from allowedCapacities based on corridor density & inventory
-      let targetCap = allowedCapacities[allowedCapacities.length - 1]; // default smallest
+      // Step B: Strict Right-Sizing Rule:
+      // - 12-Seater (Urbania): ONLY booked if density > 8 passengers in this route corridor!
+      // - 8-Seater (Innova/MPV): Booked if density is between 5 and 8 passengers.
+      // - 6-Seater / 7-Seater: Booked if density is 5 to 6 passengers.
+      // - 4-Seater (Sedan): Booked if density is 1 to 4 passengers (NEVER book 8S/12S for 1-4 pax!).
+      let targetCap = 4;
 
       if (hasInventoryConstraint) {
-        // Pick largest available capacity in garage that matches density
+        // Pick best fitting capacity in garage based on strict right-sizing
         let picked = null;
         for (const cap of allowedCapacities) {
           if ((invCounts[cap] || 0) > 0) {
-            if (corridorDensity >= Math.min(cap, 7) || !picked) {
+            if (cap >= 12 && corridorDensity > 8) {
               picked = cap;
-              if (corridorDensity >= Math.round(cap * 0.75)) break;
+              break;
+            } else if (cap >= 7 && cap <= 8 && corridorDensity >= 5 && corridorDensity <= 8) {
+              picked = cap;
+              break;
+            } else if (cap === 6 && corridorDensity >= 4 && corridorDensity <= 6) {
+              picked = cap;
+              break;
+            } else if (cap <= 4 && corridorDensity <= 4) {
+              picked = cap;
+              break;
             }
           }
         }
+        if (!picked) {
+          // Fallback: pick smallest available capacity that can fit corridorDensity
+          const fitting = allowedCapacities.filter((c) => (invCounts[c] || 0) > 0 && c >= corridorDensity);
+          picked = fitting.length > 0 ? fitting[fitting.length - 1] : allowedCapacities[0];
+        }
         if (picked) {
-          targetCap = picked;
+          targetCap = Math.min(picked, maxAllowedCapacity);
           invCounts[picked]--;
         } else {
-          // Garage inventory exhausted: overflow / market sourcing required
-          targetCap = allowedCapacities[0] || 4;
+          targetCap = allowedCapacities[allowedCapacities.length - 1] || 4;
         }
       } else {
-        // Unconstrained fleet mix: match density to largest fitting allowed capacity
-        for (const cap of allowedCapacities) {
-          if (corridorDensity >= Math.round(cap * 0.7) || (cap <= 8 && corridorDensity >= 5)) {
-            targetCap = cap;
-            break;
-          }
+        // Unconstrained fleet mix: strict threshold respecting max allowed capacity
+        if (corridorDensity > 8 && allowedCapacities.includes(12)) {
+          targetCap = 12;
+        } else if (corridorDensity >= 5 && (allowedCapacities.includes(8) || allowedCapacities.includes(7))) {
+          targetCap = allowedCapacities.includes(8) ? 8 : 7;
+        } else if (corridorDensity >= 4 && allowedCapacities.includes(6)) {
+          targetCap = 6;
+        } else {
+          targetCap = allowedCapacities.includes(4) ? 4 : (allowedCapacities[allowedCapacities.length - 1] || 4);
         }
-        if (!targetCap) targetCap = allowedCapacities[allowedCapacities.length - 1];
+        targetCap = Math.min(targetCap, maxAllowedCapacity);
       }
 
       cluster.targetCapacity = targetCap;
@@ -368,68 +407,137 @@ async function optimizeRoutes({
   const ahmedabadNodes = nodes.filter(isAhd);
   const gandhinagarNodes = nodes.filter((n) => !isAhd(n));
 
-  const clusters = [];
+  // Initial clustering by regional zones
+  const rawClusters = [];
   if (ahmedabadNodes.length > 0 && gandhinagarNodes.length > 0) {
-    clusters.push(...clusterNodeGroup(ahmedabadNodes));
-    clusters.push(...clusterNodeGroup(gandhinagarNodes));
+    rawClusters.push(...clusterNodeGroup(ahmedabadNodes));
+    rawClusters.push(...clusterNodeGroup(gandhinagarNodes));
   } else {
-    clusters.push(...clusterNodeGroup(nodes));
+    rawClusters.push(...clusterNodeGroup(nodes));
   }
 
-  // 4b. Minimum Occupancy & Smart Spillover Merge (prevents booking a full cab for 1-2 leftover staff)
+  // 4b. Smart Neighbor Pooling & Spillover Merge:
+  // Aggressively merge any small clusters (<= 2 pax) into nearby corridors with spare capacity!
+  // If some outliers cannot merge, combine them together into shared cabs (3-4 pax) or hold in overflow.
+  const clusters = [];
   const overflowEmployees = [];
-  const maxPossibleCapacity = allowedCapacities[0] || 12;
-  const enforceMinPax = !allowSmallCabs && nodes.length >= 6 && clusters.length > 1;
-  if (enforceMinPax) {
-    const keptClusters = [];
-    const smallClusters = [];
-    for (const cl of clusters) {
-      if (cl.length < minPaxPerCab) smallClusters.push(cl);
-      else keptClusters.push(cl);
-    }
-    if (keptClusters.length > 0 && smallClusters.length > 0) {
-      for (const scl of smallClusters) {
-        for (const empNode of scl) {
-          let merged = false;
-          let bestCl = null;
-          let bestDist = Infinity;
-          for (const kcl of keptClusters) {
-            const clusterCap = kcl.targetCapacity || maxPossibleCapacity;
-            if (kcl.length >= clusterCap) continue;
-            for (const existingStop of kcl) {
-              const d = roadDistanceKm(empNode.lat, empNode.lng, existingStop.lat, existingStop.lng);
-              if (d <= 3.8 && d < bestDist) {
-                bestDist = d;
-                bestCl = kcl;
-              }
+  const maxPossibleCapacity = allowedCapacities[0] || 8;
+
+  const bigClusters = [];
+  const smallClusters = [];
+  for (const cl of rawClusters) {
+    if (cl.length <= 2) smallClusters.push(cl);
+    else bigClusters.push(cl);
+  }
+
+  const unmergedOutliers = [];
+  for (const scl of smallClusters) {
+    for (const empNode of scl) {
+      let bestCl = null;
+      let minDetour = Infinity;
+
+      for (const bcl of bigClusters) {
+        const capLimit = bcl.targetCapacity || maxPossibleCapacity;
+        if (bcl.length < capLimit) {
+          for (const member of bcl) {
+            const d = roadDistanceKm(empNode.lat, empNode.lng, member.lat, member.lng);
+            if (d <= 7.5 && d < minDetour) {
+              minDetour = d;
+              bestCl = bcl;
             }
-          }
-          if (bestCl) {
-            empNode.spillover_nodal_km = Math.round(bestDist * 10) / 10;
-            bestCl.push(empNode);
-            if (bestCl.length > (bestCl.targetCapacity || 4)) {
-              bestCl.targetCapacity = bestCl.length;
-            }
-            merged = true;
-          }
-          if (!merged) {
-            overflowEmployees.push({
-              roster_id: empNode.roster_id,
-              employee_id: empNode.employee_id,
-              emp_code: empNode.emp_code,
-              name: empNode.name,
-              gender: empNode.gender,
-              phone: empNode.phone,
-              address: empNode.address,
-              lat: empNode.lat,
-              lng: empNode.lng,
-              reason: `Only ${scl.length} staff in zone (< ${minPaxPerCab} min occupancy) and nearby corridors within 2.5 km are full.`,
-            });
           }
         }
       }
-      clusters.length = 0;
-      clusters.push(...keptClusters);
+
+      if (bestCl) {
+        empNode.spillover_nodal_km = Math.round(minDetour * 10) / 10;
+        bestCl.push(empNode);
+      } else {
+        unmergedOutliers.push(empNode);
+      }
+    }
+  }
+
+  // Combine remaining outliers into shared feeder cabs (min 3 to 4 pax)
+  while (unmergedOutliers.length > 0) {
+    if (unmergedOutliers.length === 1 && !allowSmallCabs && bigClusters.length > 0) {
+      const iso = unmergedOutliers.shift();
+      overflowEmployees.push({
+        roster_id: iso.roster_id,
+        employee_id: iso.employee_id,
+        emp_code: iso.emp_code,
+        name: iso.name,
+        gender: iso.gender,
+        phone: iso.phone,
+        address: iso.address,
+        lat: iso.lat,
+        lng: iso.lng,
+        reason: `Isolated outlier: No nearby corridor within 7.5 km has spare seats.`,
+      });
+    } else {
+      const seedNode = unmergedOutliers.shift();
+      const sharedFeeder = [seedNode];
+      sharedFeeder.targetCapacity = allowedCapacities.includes(4) ? 4 : (allowedCapacities[allowedCapacities.length - 1] || 6);
+
+      for (let ui = unmergedOutliers.length - 1; ui >= 0; ui--) {
+        if (sharedFeeder.length >= sharedFeeder.targetCapacity) break;
+        const cand = unmergedOutliers[ui];
+        const dist = roadDistanceKm(seedNode.lat, seedNode.lng, cand.lat, cand.lng);
+        if (dist <= 15.0) {
+          sharedFeeder.push(cand);
+          unmergedOutliers.splice(ui, 1);
+        }
+      }
+      bigClusters.push(sharedFeeder);
+    }
+  }
+
+  clusters.push(...bigClusters);
+
+  // Calculate fleet inventory stock deficit (if user specified exact garage stock)
+  let garageDeficit = null;
+  if (hasInventoryConstraint) {
+    const originalGarageCounts = {};
+    if (fleetInventory && typeof fleetInventory === "object") {
+      Object.keys(fleetInventory).forEach((k) => {
+        originalGarageCounts[Number(k)] = Number(fleetInventory[k]) || 0;
+      });
+    }
+    const neededCounts = {};
+    clusters.forEach((cl) => {
+      const cap = cl.targetCapacity || 4;
+      neededCounts[cap] = (neededCounts[cap] || 0) + 1;
+    });
+
+    const shortageDetails = [];
+    let totalCabsShort = 0;
+    let totalSeatsShort = 0;
+
+    Object.keys(neededCounts).forEach((k) => {
+      const cap = Number(k);
+      const needed = neededCounts[cap] || 0;
+      const available = originalGarageCounts[cap] || 0;
+      if (needed > available) {
+        const diff = needed - available;
+        totalCabsShort += diff;
+        totalSeatsShort += diff * cap;
+        shortageDetails.push({
+          capacity: cap,
+          label: `${cap}-Seater (${cap >= 12 ? "Traveller" : cap >= 8 ? "MPV" : cap >= 6 ? "SUV" : "Sedan"})`,
+          needed,
+          available,
+          shortage: diff,
+        });
+      }
+    });
+
+    if (totalCabsShort > 0) {
+      garageDeficit = {
+        total_cabs_short: totalCabsShort,
+        total_seats_short: totalSeatsShort,
+        shortage_details: shortageDetails,
+        advice: `Your garage has only ${Object.values(originalGarageCounts).reduce((a, b) => a + b, 0)} cabs (need ${clusters.length} total). Please increase garage quota or source ${totalCabsShort} ad-hoc vendor cabs in Fleet Mix & Stock.`,
+      };
     }
   }
 
@@ -730,9 +838,24 @@ async function optimizeRoutes({
     const femaleAtRisk = isActualNight && ((direction === "login" && firstPickup?.is_female) || (direction === "logout" && lastDrop?.is_female));
 
     // Multi-tier vehicle class & capacity selection
+    // Dynamic right-sizing based on actual assigned passengers strictly within allowed capacities:
     const assignedCount = orderedEmployees.length;
-    const targetCap = cluster.targetCapacity || (isAuto ? (assignedCount > 7 ? 8 : (assignedCount > 4 ? 6 : 4)) : (Number(maxSeatsPerCab) || 4));
-    const vehInfo = getVehicleClassInfo(targetCap);
+    let actualRequiredCap = 4;
+    if (assignedCount > 8 && allowedCapacities.includes(12)) {
+      actualRequiredCap = 12;
+    } else if (assignedCount === 8) {
+      actualRequiredCap = allowedCapacities.includes(8) ? 8 : (allowedCapacities[0] || 8);
+    } else if (assignedCount === 7) {
+      // If 7-Seater is allowed in fleet mix, strictly right-size to 7S (Ertiga / Innova 7S) instead of 8S!
+      actualRequiredCap = allowedCapacities.includes(7) ? 7 : (allowedCapacities.includes(8) ? 8 : allowedCapacities[0] || 7);
+    } else if (assignedCount >= 5) {
+      actualRequiredCap = allowedCapacities.find((c) => c >= 5 && c <= 6) || Math.min(6, maxAllowedCapacity);
+    } else {
+      actualRequiredCap = allowedCapacities.includes(4) ? 4 : (allowedCapacities[allowedCapacities.length - 1] || 4);
+    }
+    actualRequiredCap = Math.min(actualRequiredCap, maxAllowedCapacity);
+
+    const vehInfo = getVehicleClassInfo(actualRequiredCap);
     const vehicleType = vehInfo.vehicleType;
     const vehicleClass = vehInfo.vehicleClass;
     const seatsCapacity = vehInfo.seatsCapacity;
@@ -743,10 +866,10 @@ async function optimizeRoutes({
 
     if (existingTrips && existingTrips[cIdx]) {
       const prev = existingTrips[cIdx];
-      if (prev.fleet_vehicle && !usedVehicleIds.has(prev.fleet_vehicle.id)) {
+      if (prev.fleet_vehicle && !usedVehicleIds.has(prev.fleet_vehicle.id) && (prev.fleet_vehicle.seats || 4) >= assignedCount) {
         matchedVeh = prev.fleet_vehicle;
       } else if (prev.vehicle_id && !usedVehicleIds.has(prev.vehicle_id)) {
-        matchedVeh = availableVehicles.find((v) => v.id === prev.vehicle_id);
+        matchedVeh = availableVehicles.find((v) => v.id === prev.vehicle_id && (v.seats || 4) >= assignedCount);
       }
       if (prev.driver && !usedDriverIds.has(prev.driver.id)) {
         drv = prev.driver;
@@ -757,9 +880,11 @@ async function optimizeRoutes({
 
     // If not matching an existing trip, pick an unused active vehicle with matching seats
     if (!matchedVeh) {
-      matchedVeh = availableVehicles.find(
-        (v) => (v.seats || 4) >= assignedCount && !usedVehicleIds.has(v.id)
-      );
+      // Pick best matching vehicle (closest seats capacity >= assignedCount)
+      const validFitting = availableVehicles
+        .filter((v) => (v.seats || 4) >= assignedCount && !usedVehicleIds.has(v.id))
+        .sort((a, b) => (a.seats || 4) - (b.seats || 4));
+      matchedVeh = validFitting[0] || null;
     }
     if (!matchedVeh) {
       matchedVeh = availableVehicles.find((v) => !usedVehicleIds.has(v.id));
@@ -843,8 +968,10 @@ async function optimizeRoutes({
       fleet_sourcing: {
         breakdown: fleetSourcing,
         has_inventory_constraint: hasInventoryConstraint,
+        garage_deficit: garageDeficit,
       },
     },
+    garage_deficit: garageDeficit,
     shift: {
       id: shift.id,
       code: shift.code,

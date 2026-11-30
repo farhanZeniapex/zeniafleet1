@@ -116,9 +116,9 @@ const createStopIcon = (seq, isFirst, isLast, isFemale, isCampus = false, isOutl
 // Pencil Custom Waypoint Marker Icon
 const createWaypointIcon = (idx, total = 0) => {
   const isA = idx === 1;
-  const isB = idx === 2 && total === 2;
-  const label = isA ? "A" : isB ? "B" : idx;
-  const bg = isA ? "#059669" : isB ? "#ea580c" : "#f97316";
+  const isLast = idx === total && total >= 2;
+  const label = isA ? "A" : isLast ? "B" : idx;
+  const bg = isA ? "#059669" : isLast ? "#ea580c" : "#3b82f6";
 
   return L.divIcon({
     className: "zf-master-waypoint-pin",
@@ -137,6 +137,102 @@ const createWaypointIcon = (idx, total = 0) => {
     iconSize: [26, 26],
     iconAnchor: [13, 13],
   });
+};
+
+// Calculate distance in meters between two lat/lng coordinates (Haversine formula)
+const geoDistMeters = (p1, p2) => {
+  if (!p1 || !p2) return 0;
+  const R = 6371000;
+  const dLat = ((p2[0] - p1[0]) * Math.PI) / 180;
+  const dLng = ((p2[1] - p1[1]) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((p1[0] * Math.PI) / 180) *
+      Math.cos((p2[0] * Math.PI) / 180) *
+      Math.sin(dLng / 2) *
+      Math.sin(dLng / 2);
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+};
+
+// Smart Insertion / Re-sequencing: Inserts point into existing waypoints at optimal position
+// to eliminate criss-cross zigzags and maintain progressive flow
+const insertWaypointOptimally = (existingWaypoints, newPoint) => {
+  if (!existingWaypoints || existingWaypoints.length < 2) {
+    return [...(existingWaypoints || []), newPoint];
+  }
+
+  const n = existingWaypoints.length;
+  let bestIdx = n; // default append at end
+  let minAddedDist = Infinity;
+
+  // 1. Check if adding at start (before 0) is optimal
+  const distStart = geoDistMeters(newPoint, existingWaypoints[0]);
+  if (distStart < minAddedDist) {
+    minAddedDist = distStart;
+    bestIdx = 0;
+  }
+
+  // 2. Check if appending at end (after n-1) is optimal
+  const distEnd = geoDistMeters(existingWaypoints[n - 1], newPoint);
+  if (distEnd < minAddedDist) {
+    minAddedDist = distEnd;
+    bestIdx = n;
+  }
+
+  // 3. Check every intermediate edge (i to i+1) using Cheapest Insertion:
+  // Added Detour = Dist(i -> new) + Dist(new -> i+1) - Dist(i -> i+1)
+  for (let i = 0; i < n - 1; i++) {
+    const currentSegment = geoDistMeters(existingWaypoints[i], existingWaypoints[i + 1]);
+    const detour =
+      geoDistMeters(existingWaypoints[i], newPoint) +
+      geoDistMeters(newPoint, existingWaypoints[i + 1]) -
+      currentSegment;
+
+    if (detour < minAddedDist) {
+      minAddedDist = detour;
+      bestIdx = i + 1;
+    }
+  }
+
+  const result = [...existingWaypoints];
+  result.splice(bestIdx, 0, newPoint);
+  return result;
+};
+
+// 2-Opt TSP Post-Pass: Uncrosses any intersecting segments in waypoints
+const uncrossWaypoints2Opt = (points) => {
+  if (!points || points.length <= 3) return points;
+  let pts = [...points];
+  let improved = true;
+  let iterations = 0;
+
+  const totalDist = (arr) => {
+    let d = 0;
+    for (let i = 0; i < arr.length - 1; i++) {
+      d += geoDistMeters(arr[i], arr[i + 1]);
+    }
+    return d;
+  };
+
+  while (improved && iterations < 20) {
+    improved = false;
+    iterations++;
+    for (let i = 0; i < pts.length - 2; i++) {
+      for (let k = i + 1; k < pts.length - 1; k++) {
+        // Evaluate segment swap: reverse between i+1 and k
+        const d1 = geoDistMeters(pts[i], pts[i + 1]) + geoDistMeters(pts[k], pts[k + 1]);
+        const d2 = geoDistMeters(pts[i], pts[k]) + geoDistMeters(pts[i + 1], pts[k + 1]);
+        if (d2 < d1 - 10) { // 10 meter improvement threshold
+          const reversedSub = pts.slice(i + 1, k + 1).reverse();
+          pts = [...pts.slice(0, i + 1), ...reversedSub, ...pts.slice(k + 1)];
+          improved = true;
+          break;
+        }
+      }
+      if (improved) break;
+    }
+  }
+  return pts;
 };
 
 export default function EtmsRouteMakingMap({
@@ -261,9 +357,12 @@ export default function EtmsRouteMakingMap({
         setAvoidanceZones((prev) => [...prev, newZone]);
         setAvoidanceMode(false);
       } else if (drawRouteModeRef.current) {
-        // Add clicked point as waypoint
+        // Smart Waypoint Insertion: Reshuffle and insert at geographically shortest detour (no criss-cross)
         const wp = [Number(e.latlng.lat.toFixed(6)), Number(e.latlng.lng.toFixed(6))];
-        setCustomWaypoints((prev) => [...prev, wp]);
+        setCustomWaypoints((prev) => {
+          const inserted = insertWaypointOptimally(prev, wp);
+          return uncrossWaypoints2Opt(inserted);
+        });
       }
     };
 
@@ -370,7 +469,7 @@ export default function EtmsRouteMakingMap({
         setCustomWaypoints((prev) => {
           const next = [...prev];
           next[idx] = [Number(newPos.lat.toFixed(6)), Number(newPos.lng.toFixed(6))];
-          return next;
+          return uncrossWaypoints2Opt(next);
         });
       });
     });
@@ -465,11 +564,38 @@ export default function EtmsRouteMakingMap({
     const isDrop = (corridor.direction || "logout").toLowerCase() === "logout";
 
     // 2. Plot Stops & Make Them Draggable for Location Fine-Tuning
-    const validStopCoords = [];
-    stops.forEach((s, idx) => {
+    // Prevent overlapping markers when multiple stops share identical coordinates by applying a micro radial offset
+    const coordCounts = {};
+    stops.forEach((s) => {
       const lat = Number(s.lat);
       const lng = Number(s.lng);
       if (!lat || !lng || Number.isNaN(lat) || Number.isNaN(lng)) return;
+      const key = `${lat.toFixed(5)},${lng.toFixed(5)}`;
+      coordCounts[key] = (coordCounts[key] || 0) + 1;
+    });
+
+    const coordIndices = {};
+    const validStopCoords = [];
+
+    stops.forEach((s, idx) => {
+      const rawLat = Number(s.lat);
+      const rawLng = Number(s.lng);
+      if (!rawLat || !rawLng || Number.isNaN(rawLat) || Number.isNaN(rawLng)) return;
+
+      const key = `${rawLat.toFixed(5)},${rawLng.toFixed(5)}`;
+      const totalDupes = coordCounts[key] || 1;
+      const dupeIndex = coordIndices[key] || 0;
+      coordIndices[key] = dupeIndex + 1;
+
+      // If multiple stops share exact same coords, fan them out by ~45m radially so every stop number is clearly visible!
+      let lat = rawLat;
+      let lng = rawLng;
+      if (totalDupes > 1) {
+        const angle = (2 * Math.PI * dupeIndex) / totalDupes;
+        const radiusDeg = 0.00045; // ~45 meters offset
+        lat = rawLat + radiusDeg * Math.cos(angle);
+        lng = rawLng + (radiusDeg * Math.sin(angle)) / Math.cos((rawLat * Math.PI) / 180);
+      }
 
       validStopCoords.push([lat, lng]);
       const isSelected = selectedStopId === s.id;
@@ -859,6 +985,55 @@ export default function EtmsRouteMakingMap({
           <span>✏️</span>
           <span>{drawRouteMode ? "Drawing Active..." : "Pencil: Draw Route"}</span>
         </button>
+
+        {/* PENCIL: Apply Custom Route button — appears only when user has drawn ≥ 2 waypoints */}
+        {drawRouteMode && customWaypoints.length >= 2 && (
+          <button
+            type="button"
+            onClick={handleFinishCustomDrawing}
+            style={{
+              border: "1.5px solid #22c55e",
+              background: "#16a34a",
+              backdropFilter: "blur(8px)",
+              color: "#ffffff",
+              fontSize: 10.5,
+              fontWeight: 700,
+              padding: "5px 12px",
+              borderRadius: 6,
+              cursor: "pointer",
+              boxShadow: "0 4px 14px rgba(0,0,0,0.25)",
+              display: "flex",
+              alignItems: "center",
+              gap: 5,
+              animation: "pulse 1.5s ease-in-out infinite",
+            }}
+            title={`Apply custom drawn route (${customWaypoints.length} waypoints) to corridor`}
+          >
+            <span>✓</span>
+            <span>Apply Route ({customWaypoints.length} pts)</span>
+          </button>
+        )}
+
+        {/* PENCIL: Discard / Cancel drawing */}
+        {drawRouteMode && customWaypoints.length > 0 && (
+          <button
+            type="button"
+            onClick={() => { setDrawRouteMode(false); setCustomWaypoints([]); }}
+            style={{
+              border: "1px solid rgba(239,68,68,0.5)",
+              background: "rgba(239,68,68,0.15)",
+              backdropFilter: "blur(8px)",
+              color: "#f87171",
+              fontSize: 10.5,
+              fontWeight: 700,
+              padding: "5px 10px",
+              borderRadius: 6,
+              cursor: "pointer",
+            }}
+          >
+            ✕ Discard
+          </button>
+        )}
 
         {/* 2. AVOIDANCE / DANGER ZONE TOOL */}
         <button

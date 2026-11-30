@@ -246,6 +246,58 @@ export default function RoutePlanningLedger({
                 }}
               >
                 <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, flex: 1, flexWrap: "wrap" }}>
+                  {/* Dynamic Multi-Round Rotation Pill */}
+                  {r.round_number && (
+                    <span
+                      style={{
+                        fontSize: 9.5,
+                        fontWeight: 800,
+                        padding: "1px 6px",
+                        borderRadius: 3,
+                        background: r.round_number === 1 ? "#ecfdf5" : r.round_number === 2 ? "#eff6ff" : "#fef3c7",
+                        color: r.round_number === 1 ? "#065f46" : r.round_number === 2 ? "#1e40af" : "#92400e",
+                        border: `1px solid ${r.round_number === 1 ? "#a7f3d0" : r.round_number === 2 ? "#bfdbfe" : "#fde68a"}`,
+                        whiteSpace: "nowrap",
+                      }}
+                      title={`Driver Duty Compliant: ${r.cab_rotation_label} (Max 3 rounds / 8h daily limit enforced)`}
+                    >
+                      Round {r.round_number} / 3
+                    </span>
+                  )}
+                  {r.is_market_adhoc && (
+                    <span
+                      style={{
+                        fontSize: 9.5,
+                        fontWeight: 800,
+                        padding: "1px 6px",
+                        borderRadius: 3,
+                        background: "#fef2f2",
+                        color: "#b91c1c",
+                        border: "1px solid #fca5a5",
+                        whiteSpace: "nowrap",
+                      }}
+                      title={r.market_adhoc_reason || "Driver duty hours / active garage vehicles exhausted. Market Spot Cab required."}
+                    >
+                      ⚠️ Market Spot Cab Needed
+                    </span>
+                  )}
+                  {r.isolated_feeder_warning && (
+                    <span
+                      style={{
+                        fontSize: 9,
+                        fontWeight: 750,
+                        padding: "1px 5px",
+                        borderRadius: 3,
+                        background: "#fffbeb",
+                        color: "#b45309",
+                        border: "1px solid #fde68a",
+                        whiteSpace: "nowrap",
+                      }}
+                      title={r.isolated_feeder_warning.message}
+                    >
+                      ⚡ 1-Pax Small Feeder
+                    </span>
+                  )}
                   <span
                     style={{
                       fontFamily: "inherit",
@@ -264,7 +316,7 @@ export default function RoutePlanningLedger({
                     title={`Required Vehicle Fleet Category: ${r.vehicle_class || "8-Seater MPV"}`}
                   >
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M5 17h14v-5l-2-6H7L5 12v5z"/><circle cx="7.5" cy="17.5" r="1.5"/><circle cx="16.5" cy="17.5" r="1.5"/></svg>
-                    <span>{r.vehicle_class || `${cap}-Seater Fleet Cab`}</span>
+                    <span>{r.suggested_vehicle?.registration_number ? `${r.suggested_vehicle.registration_number} (${cap}S)` : (r.vehicle_class || `${cap}-Seater Fleet Cab`)}</span>
                   </span>
                   <span style={{ color: "var(--text-3)" }}>·</span>
                   <span style={{ color: "var(--text-2)", fontWeight: 600, fontSize: 11, whiteSpace: "nowrap" }}>

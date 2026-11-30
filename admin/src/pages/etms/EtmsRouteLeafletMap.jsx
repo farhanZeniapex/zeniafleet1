@@ -577,12 +577,37 @@ export default function EtmsRouteLeafletMap({
       }
 
       // D. Sequential Stop Markers (Numbered 1, 2, 3...)
+      // Calculate micro-offset for identical coordinates so multiple stops in same building/locality don't hide each other
+      const coordCounts = {};
+      stops.forEach((s) => {
+        if (!s.lat || !s.lng || s.kind === "site_drop" || s.kind === "site_pickup") return;
+        const key = `${Number(s.lat).toFixed(5)},${Number(s.lng).toFixed(5)}`;
+        coordCounts[key] = (coordCounts[key] || 0) + 1;
+      });
+
+      const coordIndices = {};
       let passSeq = 0;
       stops.forEach((s) => {
         if (!s.lat || !s.lng) return;
         if (s.kind === "site_drop" || s.kind === "site_pickup") return; // Hub is drawn separately
         passSeq++;
         const displaySeq = passSeq;
+
+        const rawLat = Number(s.lat);
+        const rawLng = Number(s.lng);
+        const key = `${rawLat.toFixed(5)},${rawLng.toFixed(5)}`;
+        const totalDupes = coordCounts[key] || 1;
+        const dupeIndex = coordIndices[key] || 0;
+        coordIndices[key] = dupeIndex + 1;
+
+        let lat = rawLat;
+        let lng = rawLng;
+        if (totalDupes > 1) {
+          const angle = (2 * Math.PI * dupeIndex) / totalDupes;
+          const radiusDeg = 0.00045; // ~45 meters offset so stop numbers don't overlap
+          lat = rawLat + radiusDeg * Math.cos(angle);
+          lng = rawLng + (radiusDeg * Math.sin(angle)) / Math.cos((rawLat * Math.PI) / 180);
+        }
 
         const isHovered = hoveredStop?.employee_id === s.employee_id;
         const isFemale = s.is_female || s.gender === "F";
@@ -616,7 +641,7 @@ export default function EtmsRouteLeafletMap({
           iconAnchor: [13, 13],
         });
 
-        const stopMarker = L.marker([Number(s.lat), Number(s.lng)], {
+        const stopMarker = L.marker([lat, lng], {
           icon: stopIcon,
           zIndexOffset: isHovered ? 2000 : isSelected ? 800 : 300,
         }).addTo(layerGroup);
@@ -717,6 +742,92 @@ export default function EtmsRouteLeafletMap({
           .addTo(layerGroup);
 
         clusterMarker.on("click", () => onSelectRoute(rIdx));
+      }
+
+      // F. LIVE CAR / FLEET VEHICLE MARKER ON ROUTE CORRIDOR
+      // Display small prominent vehicle icon along with cab label & plate on the active or corridor route
+      if (orderedStops.length >= 2) {
+        // Position car at mid-point along the route flow (or close to start of trip)
+        let carPt;
+        let carBearing = 0;
+        if (finalPoints && finalPoints.length >= 2) {
+          const midIdx = Math.floor(finalPoints.length * 0.35); // 35% along the route
+          carPt = finalPoints[midIdx];
+          const nextPt = finalPoints[Math.min(midIdx + 1, finalPoints.length - 1)];
+          carBearing = calculateBearing(carPt[0], carPt[1], nextPt[0], nextPt[1]);
+        } else {
+          carPt = getInterpolatedPoint(orderedStops[0].lat, orderedStops[0].lng, orderedStops[1].lat, orderedStops[1].lng, 0.4);
+          carBearing = calculateBearing(orderedStops[0].lat, orderedStops[0].lng, orderedStops[1].lat, orderedStops[1].lng);
+        }
+
+        const vehReg = route.suggested_vehicle?.registration_number || "";
+        const vehBrand = route.suggested_vehicle?.brand_model || (route.seats_capacity >= 8 ? "8S MPV" : route.seats_capacity === 7 ? "7S MUV" : "6S Cab");
+        // Extract Car Code if present in route_name e.g. [Car A23]
+        const carCodeMatch = (route.route_name || "").match(/\[(Car\s+A\d+)\]/i);
+        const carCode = carCodeMatch ? carCodeMatch[1] : (vehReg || `Cab #${rIdx + 1}`);
+
+        const carIcon = L.divIcon({
+          className: "etms-leaflet-car-marker",
+          html: `
+            <div style="
+              display: inline-flex;
+              align-items: center;
+              gap: 4px;
+              background: #0f172a;
+              color: #ffffff;
+              padding: 2.5px 7px 2.5px 5px;
+              border-radius: 20px;
+              border: 1.5px solid ${routeColor};
+              box-shadow: 0 3px 10px rgba(0,0,0,0.4);
+              cursor: pointer;
+              transform: translate(-50%, -50%);
+              white-space: nowrap;
+              font-family: system-ui, -apple-system, sans-serif;
+            ">
+              <div style="
+                width: 18px;
+                height: 18px;
+                border-radius: 50%;
+                background: ${routeColor};
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                flex-shrink: 0;
+              ">
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2" />
+                  <circle cx="7" cy="17" r="2" />
+                  <path d="M9 17h6" />
+                  <circle cx="17" cy="17" r="2" />
+                </svg>
+              </div>
+              <span style="font-weight: 800; font-size: 10px; letter-spacing: 0.02em;">${carCode}</span>
+            </div>
+          `,
+          iconSize: [80, 26],
+          iconAnchor: [40, 13],
+        });
+
+        const carMarker = L.marker(carPt, {
+          icon: carIcon,
+          zIndexOffset: isSelected ? 1500 : 500,
+        }).addTo(layerGroup);
+
+        carMarker.bindTooltip(
+          `
+          <div style="font-family: inherit; font-size: 11px; line-height: 1.4; padding: 2px;">
+            <div style="font-weight: 800; color: #0f172a; font-size: 12px; margin-bottom: 2px;">
+              🚕 ${carCode} · ${vehBrand}
+            </div>
+            <div style="color: #64748b; font-size: 10.5px;">Plate: <strong>${vehReg || "Assigned"}</strong></div>
+            <div style="color: ${routeColor}; font-weight: 700; margin-top: 3px;">${route.route_name}</div>
+            <div style="color: #0284c7; font-size: 10px; margin-top: 2px;">Driver: ${route.suggested_driver?.name || "Assigned Chauffeur"}</div>
+          </div>
+          `,
+          { direction: "top", offset: [0, -12] }
+        );
+
+        carMarker.on("click", () => onSelectRoute(rIdx));
       }
     });
 
@@ -1108,6 +1219,15 @@ export default function EtmsRouteLeafletMap({
         <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
           <span style={{ width: 7, height: 7, borderRadius: "50%", background: "#a855f7", display: "inline-block" }}></span>
           Escort Protected
+        </span>
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#2563eb" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2" />
+            <circle cx="7" cy="17" r="2" />
+            <path d="M9 17h6" />
+            <circle cx="17" cy="17" r="2" />
+          </svg>
+          Assigned Cab Flow
         </span>
       </div>
     </div>

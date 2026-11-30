@@ -20,6 +20,7 @@ const etmsRouter = require("../services/etms-router");
 const invoiceNo = require("../services/invoice-no");
 const distance = require("../services/distance");
 const tenantCfg = require("../services/tenant-config");
+const etmsWs = require("../services/etms-ws");
 
 /** Run a shared etms-ops function and translate OpError -> HTTP. */
 async function runOp(res, fn) {
@@ -801,46 +802,37 @@ router.post("/employees/import", async (req, res) => {
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i] || {};
       const numStr = String(i + 1).padStart(2, "0");
-      let empCode = (r.emp_code || "").toString().trim();
-      if (!empCode || empCode.toLowerCase() === "auto") {
-        empCode = `EMP-${numStr}`;
-      }
-      let empName = (r.name || "").toString().trim();
-      if (!empName) {
-        empName = `${custPrefix}-${numStr}`;
-      }
-      const codeKey = empCode.toUpperCase();
-      if (seen.has(codeKey)) { errors.push({ row: i + 1, emp_code: empCode, error: `duplicate emp_code in this file (first seen on row ${seen.get(codeKey)})` }); continue; }
-      seen.set(codeKey, i + 1);
-      // Mobile number is optional at import, but validated if provided
-      let phoneValue = null;
-      const rawPhone = (r.phone == null ? "" : String(r.phone)).trim();
-      if (rawPhone) {
-        const ph = normalisePhone(rawPhone);
-        if (ph.ok && ph.value) {
-          phoneValue = ph.value;
-        } else {
-          // If phone is given but has formatting issues, preserve digits
-          const cleaned = rawPhone.replace(/\D/g, "");
-          phoneValue = cleaned.length >= 10 ? cleaned.slice(-10) : rawPhone;
-        }
-      }
-      if (r.site_id && !b.site_id) {
-        const site = await models.etms_sites.findOne({ where: sc(req, { id: Number(r.site_id) || 0, customer_id: b.customer_id }) });
-        if (!site) { errors.push({ row: i + 1, emp_code: String(r.emp_code), error: "site_id not found for this client" }); continue; }
-      }
+
       // Smart Auto-Normalization of Landmark 1 & Landmark 2 into pickup_point & home_address
-      const lm1 = r["landmark 1"] || r.landmark_1 || r.landmark1 || "";
-      const lm2 = r["landmark 2"] || r.landmark_2 || r.landmark2 || "";
+      const lm1 = (r["landmark 1"] || r.landmark_1 || r.landmark1 || "").toString().trim();
+      const lm2 = (r["landmark 2"] || r.landmark_2 || r.landmark2 || r.area || "").toString().trim();
       const fullLm = [lm1, lm2].filter(Boolean).join(", ");
-      const finalHomeAddr = r.home_address || fullLm || null;
-      let pickup = r.pickup_point || lm1 || fullLm || null;
+      const finalHomeAddr = (r.home_address || fullLm || lm1 || "").trim() || null;
+      let pickup = (r.pickup_point || lm1 || fullLm || "").trim() || null;
 
       // Validation Gate: Routing AI strictly requires at least one physical safe-spot / landmark
       if (!finalHomeAddr && !pickup) {
-        errors.push({ row: i + 1, emp_code: empCode, error: "Missing pickup landmark or home address (safe-spot mandatory for AI routing)" });
+        errors.push({ row: i + 1, emp_code: r.emp_code || `Row-${i+1}`, error: "Missing pickup landmark or home address (safe-spot mandatory for AI routing)" });
         continue;
       }
+
+      // Smart Area Key from Landmark 2 or Landmark 1 for Smart Auto-Emp Code & Name
+      const areaTag = (lm2 || lm1 || "AREA")
+        .replace(/[^a-zA-Z0-9]/g, "")
+        .toUpperCase()
+        .slice(0, 10) || "RIDER";
+
+      let empCode = (r.emp_code || "").toString().trim();
+      if (!empCode || empCode.toLowerCase() === "auto") {
+        empCode = `EMP-${areaTag}-${numStr}`;
+      }
+      let empName = (r.name || "").toString().trim();
+      if (!empName) {
+        empName = lm1 ? `${lm1} Rider` : `${custPrefix}-${areaTag}-${numStr}`;
+      }
+      const codeKey = empCode.toUpperCase();
+
+      const phoneValue = (r.phone || r.mobile || r.contact || "").toString().trim() || null;
 
       // Smart branch site resolution from text if site_id not explicit (or overridden)
       let siteIdToUse = b.override_branch && b.site_id ? b.site_id : (r.site_id || null);
@@ -985,6 +977,10 @@ router.post("/employees/import", async (req, res) => {
           special_need: isMedical,
           vip: isVip,
           night_eligible: (r.gender || "U").toUpperCase().slice(0, 1) === "F",
+          vehicle_type: r.vehicle_type || r["vehicle type"] || r.vehicle || null,
+          planned_pickup: r.planned_pickup || r["planned pickup time"] || r.planned_pickup_time || null,
+          planned_drop: r.planned_drop || r["planned drop time"] || r.planned_drop_time || null,
+          landmark_2: lm2 || null,
         },
         emergency_contact: r.emergency_phone ? {
           name: r.emergency_name || "Emergency Contact",
@@ -1491,10 +1487,10 @@ router.post("/routes/optimize", async (req, res) => {
     await assertSite(req, b.site_id, b.customer_id);
 
     if (b.shift_id === "all") {
-      // Full-Day Multi-Shift Master Optimizer (User Request)
+      // Full-Day Multi-Shift Master Optimizer with SMART MULTI-ROUND ROTATION ENGINE
       const allShifts = await models.etms_shifts.findAll({
         where: { tenant_id: req.tenantId, site_id: Number(b.site_id) },
-        order: [["logout_time", "ASC"], ["login_time", "ASC"]]
+        order: [["logout_time", "ASC"], ["login_time", "ASC"]],
       });
       const combinedRoutes = [];
       let totalEmp = 0;
@@ -1502,12 +1498,60 @@ router.post("/routes/optimize", async (req, res) => {
       let totalDuration = 0;
       const combinedOverflow = [];
       const combinedCrossBranch = [];
-      const dirUsedVehicles = { login: new Set(), logout: new Set() };
-      const dirUsedDrivers = { login: new Set(), logout: new Set() };
+
+      // Smart Garage Inventory & Multi-Trip Cab Tracker
+      const garageStock = b.fleet_inventory && typeof b.fleet_inventory === "object" ? b.fleet_inventory : null;
+      const fleetMixAllowed = Array.isArray(b.fleet_mix) && b.fleet_mix.length > 0 ? b.fleet_mix.map(Number) : null;
+
+      // Available active garage vehicles - STRICTLY FILTER BY USER'S GARAGE INVENTORY IF PROVIDED
+      let garageVehicles = await models.fleet_vehicles.findAll({
+        where: { tenant_id: req.tenantId, status: 1 },
+        order: [["seats", "DESC"], ["id", "ASC"]],
+        raw: true,
+      });
+
+      // If user specified exact garage stock (e.g. 6S: 5, 7S: 6, 8S: 8, 4S: 0, 12S: 0),
+      // strictly limit the physical cabs pool to those EXACT counts!
+      if (garageStock && typeof garageStock === "object") {
+        const selectedCabs = [];
+        const stockRemaining = { ...garageStock };
+        // First match vehicles by matching seats
+        for (const v of garageVehicles) {
+          const s = v.seats || 6;
+          if ((stockRemaining[s] || 0) > 0) {
+            selectedCabs.push(v);
+            stockRemaining[s]--;
+          }
+        }
+        garageVehicles = selectedCabs;
+      }
+
+      // Cab rotation state: tracks when each vehicle becomes free at Hub, total cumulative duty minutes, and trips
+      // STRICT DRIVER SAFETY COMPLIANCE:
+      // Max 3 Rounds per Driver/Vehicle per day | Max 8 Hours (480 mins) cumulative duty | Min 20 mins rest between rounds
+      const MAX_ROUNDS_PER_DRIVER = 3;
+      const MAX_DUTY_MINS_PER_DRIVER = 480; // 8 hours max driving duty
+      const REST_BUFFER_MINS = 20; // 20 mins mandatory rest & turnaround between rounds
+
+      const cabSchedule = new Map();
+      garageVehicles.forEach((v, idx) => {
+        cabSchedule.set(v.id, {
+          id: v.id,
+          label: `Car A${idx + 1} (${v.registration_number})`,
+          seats: v.seats || 6,
+          availableAtMin: 0,
+          tripCount: 0,
+          totalDutyMins: 0,
+          vehicle: v,
+        });
+      });
 
       const directionsToRun = b.direction === "all" ? ["login", "logout"] : [b.direction || "login"];
       const now = new Date();
       const todayStr = now.toISOString().slice(0, 10);
+
+      // Total garage deficit tracking across all shifts
+      let aggregateDeficit = { total_cabs_short: 0, total_seats_short: 0, shortage_details: [] };
 
       for (const sh of allShifts) {
         for (const dir of directionsToRun) {
@@ -1517,15 +1561,13 @@ router.post("/routes/optimize", async (req, res) => {
             const [h, m] = shiftTime.split(":").map(Number);
             const shiftDt = new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, m, 0);
             if (now.getTime() > shiftDt.getTime()) {
-              // Shift departure has passed today, skip this expired leg
               continue;
             }
           }
 
-          // Persistent vehicle & driver pool per direction (prevents concurrent double-booking across shifts)
-          const currentDir = dir === "login" ? "login" : "logout";
-          const legUsedVehicleIds = dirUsedVehicles[currentDir];
-          const legUsedDriverIds = dirUsedDrivers[currentDir];
+          const shiftTimeStr = dir === "login" ? (sh.login_time || "09:00:00") : (sh.logout_time || "18:00:00");
+          const [shH, shM] = String(shiftTimeStr).split(":").map(Number);
+          const shiftStartMin = (shH || 0) * 60 + (shM || 0);
 
           try {
             const subPlan = await etmsRouter.optimizeRoutes({
@@ -1537,26 +1579,139 @@ router.post("/routes/optimize", async (req, res) => {
               direction: dir,
               maxSeatsPerCab: b.max_seats === "auto" ? "auto" : (Number(b.max_seats) || 4),
               allowSmallCabs: !!b.allow_small_cabs,
-              fleetMix: Array.isArray(b.fleet_mix) && b.fleet_mix.length > 0 ? b.fleet_mix.map(Number) : null,
-              fleetInventory: b.fleet_inventory && typeof b.fleet_inventory === "object" ? b.fleet_inventory : null,
-              usedVehicleIds: legUsedVehicleIds,
-              usedDriverIds: legUsedDriverIds,
+              fleetMix: fleetMixAllowed,
+              fleetInventory: garageStock,
             });
+
             if (subPlan?.overflow_employees?.length) {
               combinedOverflow.push(...subPlan.overflow_employees);
             }
             if (subPlan?.cross_branch_opportunities?.length) {
               combinedCrossBranch.push(...subPlan.cross_branch_opportunities);
             }
+
+            if (subPlan?.garage_deficit) {
+              aggregateDeficit.total_cabs_short += subPlan.garage_deficit.total_cabs_short || 0;
+              aggregateDeficit.total_seats_short += subPlan.garage_deficit.total_seats_short || 0;
+              (subPlan.garage_deficit.shortage_details || []).forEach((d) => {
+                const existing = aggregateDeficit.shortage_details.find((x) => x.capacity === d.capacity);
+                if (existing) {
+                  existing.needed += d.needed;
+                  existing.shortage += d.shortage;
+                } else {
+                  aggregateDeficit.shortage_details.push({ ...d });
+                }
+              });
+            }
+
             if (subPlan && subPlan.routes && subPlan.routes.length > 0) {
-              subPlan.routes.forEach((r) => {
+              // DYNAMIC MULTI-ROUND CAB ROTATION ASSIGNMENT
+              for (const r of subPlan.routes) {
+                // Count actual employee stops (exclude hub site_pickup / site_drop)
+                const empStops = (r.stops || []).filter(
+                  (s) => s.kind !== "site_pickup" && s.kind !== "site_drop"
+                );
+                const paxCount = empStops.length || r.seats_assigned || (r.employee_ids || []).length || 4;
+                const reqCap = r.seats_capacity || 6;
+                const routeDuration = r.est_duration_mins || 45;
+                const turnaroundBuffer = REST_BUFFER_MINS; // 20 mins mandatory rest & turnaround to hub
+
+                // Find candidate cabs that are:
+                // 1. Physically free at Hub by shiftStartMin
+                // 2. Fits passenger count (seats >= paxCount)
+                // 3. Driver Safety Limit: tripCount < MAX_ROUNDS_PER_DRIVER (Max 3 rounds)
+                // 4. Driver Safety Limit: totalDutyMins + routeDuration <= MAX_DUTY_MINS_PER_DRIVER (Max 8 hrs)
+                const allCabs = Array.from(cabSchedule.values());
+                let candidates = allCabs.filter(
+                  (c) =>
+                    c.availableAtMin <= shiftStartMin &&
+                    c.seats >= paxCount &&
+                    c.tripCount < MAX_ROUNDS_PER_DRIVER &&
+                    c.totalDutyMins + routeDuration <= MAX_DUTY_MINS_PER_DRIVER
+                );
+
+                // CAPACITY-FIRST RIGHT-SIZING & FLEET ROTATION:
+                // 1. Tightly match seat capacity so a 7-passenger route gets a 7S cab instead of wasting an 8S cab!
+                // 2. Among matching capacities, prioritize already active cabs (tripCount > 0) to maximize multi-round utilization.
+                candidates.sort((a, b) => {
+                  const aSeatDiff = a.seats - paxCount;
+                  const bSeatDiff = b.seats - paxCount;
+                  // If one vehicle is an exact capacity fit (diff === 0) and the other is bigger, pick exact fit first!
+                  if (aSeatDiff !== bSeatDiff) {
+                    if (aSeatDiff === 0) return -1;
+                    if (bSeatDiff === 0) return 1;
+                    // Otherwise smaller excess seats first
+                    if (Math.abs(aSeatDiff) !== Math.abs(bSeatDiff)) return aSeatDiff - bSeatDiff;
+                  }
+                  // Next prioritize cabs already on the road (active rotation)
+                  const aHasRun = a.tripCount > 0 ? 1 : 0;
+                  const bHasRun = b.tripCount > 0 ? 1 : 0;
+                  if (aHasRun !== bHasRun) return bHasRun - aHasRun;
+                  // Keep workload balanced across the active fleet
+                  return b.tripCount - a.tripCount;
+                });
+
+                let assignedCab = candidates[0] || null;
+                let isMarketAdHoc = false;
+                let marketAdHocReason = "";
+
+                // If NO garage cab is physically free at this shift time (all garage cabs still on previous trip),
+                // OR all garage cabs have completed their legal maximum 3 rounds / 8 hours duty:
+                // DO NOT overwork drivers! Mark it as "Market Spot Cab Needed (Driver Duty Limit Reached)"
+                if (!assignedCab) {
+                  isMarketAdHoc = true;
+                  aggregateDeficit.total_cabs_short += 1;
+                  aggregateDeficit.total_seats_short += reqCap;
+
+                  // Determine why garage cab was not assigned:
+                  const busyCabs = allCabs.filter((c) => c.availableAtMin > shiftStartMin);
+                  const dutyExhaustedCabs = allCabs.filter(
+                    (c) => c.tripCount >= MAX_ROUNDS_PER_DRIVER || c.totalDutyMins >= MAX_DUTY_MINS_PER_DRIVER
+                  );
+                  if (dutyExhaustedCabs.length > 0 && busyCabs.length + dutyExhaustedCabs.length >= allCabs.length) {
+                    marketAdHocReason = `Garage driver duty limit reached (Max 3 rounds / 8h duty completed). Spot cab required.`;
+                  } else {
+                    marketAdHocReason = `Active garage cabs currently executing concurrent trips on road. Spot cab required.`;
+                  }
+                } else {
+                  assignedCab.tripCount += 1;
+                  assignedCab.totalDutyMins += routeDuration + turnaroundBuffer;
+                  assignedCab.availableAtMin = shiftStartMin + routeDuration + turnaroundBuffer;
+
+                  r.round_number = assignedCab.tripCount;
+                  r.cab_rotation_label = `${assignedCab.label} · Round ${assignedCab.tripCount}`;
+                  r.suggested_vehicle = {
+                    id: assignedCab.id,
+                    registration_number: assignedCab.vehicle.registration_number,
+                    brand_model: assignedCab.vehicle.brand_model,
+                    seats: assignedCab.seats,
+                  };
+                  r.driver_duty_info = {
+                    rounds_completed: assignedCab.tripCount,
+                    max_rounds: MAX_ROUNDS_PER_DRIVER,
+                    cumulative_duty_mins: assignedCab.totalDutyMins,
+                    max_duty_mins: MAX_DUTY_MINS_PER_DRIVER,
+                    rest_buffer_mins: turnaroundBuffer,
+                  };
+                }
+
+                // Dedicated Warning if ONLY 1 or 2 passengers on this route
+                if (paxCount <= 2) {
+                  r.isolated_feeder_warning = {
+                    pax_count: paxCount,
+                    message: `Isolated Feeder Route: Only ${paxCount} passenger(s). Dedicated small cab assigned to prevent capacity wastage.`,
+                  };
+                }
+                r.is_market_adhoc = isMarketAdHoc;
+                r.market_adhoc_reason = marketAdHocReason;
+
                 r.shift_id = sh.id;
                 r.shift_code = sh.code;
                 r.shift_name = sh.name;
                 r.direction = dir;
                 r.route_index = combinedRoutes.length + 1;
                 combinedRoutes.push(r);
-              });
+              }
               totalEmp += subPlan.summary?.total_employees || 0;
               totalKm += subPlan.summary?.total_distance_km || 0;
               totalDuration += subPlan.summary?.total_duration_mins || 0;
@@ -2322,6 +2477,12 @@ router.post("/trips/:id/stops/reorder", async (req, res) => {
         { model: models.drivers },
       ],
     });
+    // Push live stop-sequence update to Driver Mobile App immediately
+    etmsWs.broadcastEvent(req.tenantId, "trip_updated", {
+      trip_id: trip.id,
+      kind: "stops_reordered",
+      message: `Stop sequence updated for Trip #${trip.id}`,
+    });
     ok(res, { trip: full });
   } catch (e) { failE(res, e); }
 });
@@ -2343,6 +2504,12 @@ router.patch("/trips/:id/geometry", async (req, res) => {
       trip.updated_at = new Date();
       await trip.save();
     }
+    // Push custom route geometry to Driver Mobile App immediately
+    etmsWs.broadcastEvent(req.tenantId, "trip_updated", {
+      trip_id: trip.id,
+      kind: "geometry_updated",
+      message: `Custom route geometry updated for Trip #${trip.id}`,
+    });
     ok(res, { trip, geometry: coords });
   } catch (e) { failE(res, e); }
 });
@@ -2620,6 +2787,14 @@ router.patch("/trips/stops/:stopId/location", async (req, res) => {
       trip.updated_at = new Date();
       await trip.save();
     }
+
+    // Push stop location change to Driver Mobile App immediately
+    etmsWs.broadcastEvent(req.tenantId, "trip_updated", {
+      trip_id: stop.trip_id,
+      kind: "stop_location_updated",
+      stop_id: stop.id,
+      is_permanent: !!(req.body || {}).is_permanent,
+    });
 
     ok(res, { stop });
   } catch (e) { failE(res, e); }
@@ -3012,7 +3187,15 @@ router.post("/allocation/auto-allocate", async (req, res) => {
 /** Dispatch: generate a per-stop boarding OTP and open the run for the driver. */
 router.post("/trips/:id/dispatch", async (req, res) => {
   const r = await runOp(res, () => ops.dispatchTrip({ tenantId: req.tenantId, tripId: Number(req.params.id), actor: adminActor(req) }));
-  if (r) ok(res, r);
+  if (r) {
+    // Push dispatch event to Driver Mobile App immediately — driver sees updated run sheet without needing to refresh
+    etmsWs.broadcastEvent(req.tenantId, "trip_dispatched", {
+      trip_id: Number(req.params.id),
+      kind: "dispatched",
+      message: `Trip #${req.params.id} dispatched — route sheet updated on Driver Cockpit`,
+    });
+    ok(res, r);
+  }
 });
 
 /** Driver Mobile Cockpit API (PWA Run Sheet) */

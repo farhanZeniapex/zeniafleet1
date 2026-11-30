@@ -6,6 +6,7 @@ import { api } from "../../api.js";
 import { useAsync, Modal } from "../../components/bits.jsx";
 import { useCustomer } from "./_shared.jsx";
 import EtmsRouteMakingMap from "./EtmsRouteMakingMap.jsx";
+import { useEtmsWebSocket } from "./useEtmsWebSocket.js";
 import "./etms.css";
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -86,6 +87,7 @@ export default function EtmsRouteMaking() {
   const [insertStopModalOpen, setInsertStopModalOpen] = useState(false);
   const [assignCabModalOpen, setAssignCabModalOpen] = useState(false);
   const [newCorridorModalOpen, setNewCorridorModalOpen] = useState(false);
+  const [capacityLockModal, setCapacityLockModal] = useState(null); // { emp, corridor, targetSeq }
   const [newCorridorForm, setNewCorridorForm] = useState({ name: "", direction: "all" });
   const [assignForm, setAssignForm] = useState({ vehicle_id: "", driver_id: "" });
   const [newStopForm, setNewStopForm] = useState({
@@ -104,6 +106,18 @@ export default function EtmsRouteMaking() {
     setToastMsg(msg);
     setTimeout(() => setToastMsg(""), 4500);
   };
+
+  // Live WebSocket sync — Driver Mobile App gets instant push on every route change
+  // No polling needed; the hook auto-reconnects on drop.
+  const { wsConnected } = useEtmsWebSocket({
+    enabled: true,
+    onEvent: (msg) => {
+      // If another dispatcher or the system updates a trip, reload immediately
+      if (msg?.type === "trip_updated" || msg?.type === "trip_dispatched") {
+        tripsQ.reload();
+      }
+    },
+  });
 
   // Data queries
   const sitesQ = useAsync(
@@ -474,12 +488,24 @@ export default function EtmsRouteMaking() {
   };
 
   // Drag-and-Drop Handler: Adding Unassigned Employee into Active Corridor
-  const handleAddEmployeeToCorridor = async (emp, targetCorridorId = activeCorridor?.id, seqPos = null) => {
+  const handleAddEmployeeToCorridor = async (emp, targetCorridorId = activeCorridor?.id, seqPos = null, forceOverride = false) => {
     if (!targetCorridorId || !emp) return;
     const targetCorridor = corridors.find((c) => c.id === targetCorridorId);
-    if (targetCorridor && targetCorridor.seats_filled >= (targetCorridor.seats_total || 6)) {
-      showToast(`⚠️ Warning: Vehicle is already at full capacity (${targetCorridor.seats_total || 6} seats). Adding ${emp.name} will exceed seat limit!`);
+    const maxCapacity = targetCorridor?.seats_total || 4;
+    const currentFilled = targetCorridor?.seats_filled || targetCorridor?.stops?.length || 0;
+
+    // Smart Dynamic Seat Lock: Prevent accidental overload unless explicitly confirmed
+    if (!forceOverride && currentFilled >= maxCapacity) {
+      setCapacityLockModal({
+        emp,
+        corridor: targetCorridor,
+        seqPos,
+        currentFilled,
+        maxCapacity,
+      });
+      return;
     }
+
     setBusyAction(true);
     try {
       const res = await api(`/etms/trips/${targetCorridorId}/stops/insert`, {
@@ -525,8 +551,12 @@ export default function EtmsRouteMaking() {
         method: "POST",
         body: { stop_ids: stopIds },
       });
-      tripsQ.reload();
-      showToast("AI TSP Sequence Optimization applied: KM & Travel Time minimized.");
+      await tripsQ.reload();
+      // Calculate updated route stats after re-sequencing
+      const updatedCorridor = (tripsQ.data?.trips || []).find((t) => t.id === activeCorridor.id);
+      const newKm = updatedCorridor?.distance_km || activeCorridor.distance_km;
+      const newMins = updatedCorridor?.duration_mins || activeCorridor.duration_mins;
+      showToast(`✓ AI TSP Applied: Stops reordered for shortest road path. Route: ${newKm} km · ~${newMins} min`);
     } catch (e) {
       showToast(e.message || "Optimization failed.");
     } finally {
@@ -1938,6 +1968,114 @@ export default function EtmsRouteMaking() {
                     </div>
                   </div>
 
+                  {/* 1. Live KM, Est. Time & Approx Cab Cost Counter */}
+                  {(() => {
+                    const km = Number(activeCorridor.distance_km || 0);
+                    const mins = Number(activeCorridor.duration_mins || 0);
+                    const seats = activeCorridor.seats_total || 4;
+                    const baseFare = seats >= 12 ? 500 : seats >= 6 ? 350 : 250;
+                    const perKmRate = seats >= 12 ? 30 : seats >= 6 ? 22 : 16;
+                    const extraKm = Math.max(0, km - 10);
+                    const approxCost = Math.round(baseFare + extraKm * perKmRate);
+
+                    return (
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          padding: "6px 10px",
+                          background: "#ffffff",
+                          border: "1px solid #e2e8f0",
+                          borderRadius: 6,
+                          marginBottom: 6,
+                          boxShadow: "0 1px 2px rgba(0,0,0,0.02)",
+                        }}
+                      >
+                        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                          <div>
+                            <span style={{ fontSize: 8.5, color: "#64748b", textTransform: "uppercase", fontWeight: 700 }}>Total Run:</span>
+                            <div style={{ fontSize: 11.5, fontWeight: 800, color: "#0f172a" }}>
+                              {km.toFixed(1)} km
+                            </div>
+                          </div>
+                          <div style={{ width: 1, height: 18, background: "#e2e8f0" }} />
+                          <div>
+                            <span style={{ fontSize: 8.5, color: "#64748b", textTransform: "uppercase", fontWeight: 700 }}>Est. Time:</span>
+                            <div style={{ fontSize: 11.5, fontWeight: 800, color: mins > 90 ? "#b45309" : "#0f172a" }}>
+                              ~{mins} mins
+                            </div>
+                          </div>
+                        </div>
+
+                        <div style={{ textAlign: "right" }}>
+                          <span style={{ fontSize: 8.5, color: "#64748b", textTransform: "uppercase", fontWeight: 700 }}>Est. Cab Cost:</span>
+                          <div style={{ fontSize: 12, fontWeight: 900, color: "#059669" }}>
+                            ₹{approxCost}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  {/* 2. Mandatory Female Security Escort Banner (POSH Compliance for Night Shifts / Female Alone) */}
+                  {(() => {
+                    const stops = activeCorridor.stops || [];
+                    const isLogout = (activeCorridor.direction || "logout").toLowerCase() === "logout";
+                    const isLogin = (activeCorridor.direction || "login").toLowerCase() === "login";
+                    const firstStop = stops[0];
+                    const lastStop = stops[stops.length - 1];
+                    const isFirstFemale = isLogin && firstStop && (firstStop.is_female || firstStop.gender === "F");
+                    const isLastFemale = isLogout && lastStop && (lastStop.is_female || lastStop.gender === "F");
+                    const needsEscort = (isFirstFemale || isLastFemale) && !activeCorridor.escort_id;
+
+                    if (!needsEscort) return null;
+
+                    return (
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          padding: "6px 10px",
+                          background: "#fff1f2",
+                          border: "1px solid #fecdd3",
+                          borderRadius: 6,
+                          marginBottom: 6,
+                          color: "#be123c",
+                        }}
+                      >
+                        <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+                          <span style={{ fontSize: 14 }}>🛡️</span>
+                          <div style={{ fontSize: 10, lineHeight: 1.3 }}>
+                            <strong>POSH Women Safety Alert:</strong>
+                            <div style={{ color: "#9f1239", fontSize: 9 }}>
+                              {isLastFemale ? `Female drop is last (${lastStop.passenger_name})` : `Female pickup is first (${firstStop.passenger_name})`} · Security Escort Mandated
+                            </div>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setRightTab("alerts")}
+                          style={{
+                            border: "1px solid #be123c",
+                            background: "#be123c",
+                            color: "#ffffff",
+                            fontSize: 9.5,
+                            fontWeight: 800,
+                            padding: "3px 8px",
+                            borderRadius: 4,
+                            cursor: "pointer",
+                            whiteSpace: "nowrap",
+                            flexShrink: 0,
+                          }}
+                        >
+                          Resolve ➔
+                        </button>
+                      </div>
+                    );
+                  })()}
+
                   {/* RIGHT PANEL 2-SECTION TABS (Matching Left Panel Tabs!) */}
                   {(() => {
                     const isOverloaded = activeCorridor.seats_filled > (activeCorridor.seats_total || 4);
@@ -3041,6 +3179,88 @@ export default function EtmsRouteMaking() {
               <button type="button" className="etms-btn etms-btn--primary" disabled={busyAction} onClick={handleInsertStop}>
                 {busyAction ? "Inserting..." : "Insert Stop"}
               </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {/* 5. Smart Dynamic Seat Lock / Capacity Overload Modal */}
+      {capacityLockModal && (
+        <Modal
+          title={`Cab Capacity Lock: ${capacityLockModal.corridor?.name || "Route"}`}
+          onClose={() => setCapacityLockModal(null)}
+          actions={
+            <div style={{ display: "flex", gap: 8 }}>
+              <button
+                type="button"
+                className="etms-btn etms-btn--ghost"
+                onClick={() => setCapacityLockModal(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="etms-btn"
+                style={{ background: "#ea580c", color: "#ffffff", borderColor: "#ea580c" }}
+                onClick={() => {
+                  const targetEmp = capacityLockModal.emp;
+                  const targetCorridorId = capacityLockModal.corridor?.id;
+                  const targetSeq = capacityLockModal.seqPos;
+                  setCapacityLockModal(null);
+                  // Open switch cab dialog to upgrade directly
+                  setAssignForm({
+                    vehicle_id: capacityLockModal.corridor?.vehicle?.id || "",
+                    driver_id: capacityLockModal.corridor?.driver?.id || "",
+                  });
+                  setAssignCabModalOpen(true);
+                  showToast("Upgrade this cab to 6S / 7S / 8S to accommodate additional passengers.");
+                }}
+              >
+                ⚡ Upgrade Cab Size ➔
+              </button>
+              <button
+                type="button"
+                className="etms-btn"
+                style={{ background: "#0f172a", color: "#ffffff", borderColor: "#0f172a" }}
+                onClick={() => {
+                  const targetEmp = capacityLockModal.emp;
+                  const targetCorridorId = capacityLockModal.corridor?.id;
+                  const targetSeq = capacityLockModal.seqPos;
+                  setCapacityLockModal(null);
+                  handleAddEmployeeToCorridor(targetEmp, targetCorridorId, targetSeq, true);
+                }}
+              >
+                Force Add Anyway
+              </button>
+            </div>
+          }
+        >
+          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, background: "#fff7ed", border: "1px solid #fed7aa", borderRadius: 6, padding: "10px 12px", color: "#c2410c" }}>
+              <span style={{ fontSize: 22 }}>⚠️</span>
+              <div style={{ fontSize: 11.5, lineHeight: 1.4 }}>
+                <strong>Cab is already at 100% capacity ({capacityLockModal.currentFilled} of {capacityLockModal.maxCapacity} seats filled)!</strong>
+                <div>Adding <strong>{capacityLockModal.emp?.name}</strong> will overload the vehicle beyond legal seating compliance.</div>
+              </div>
+            </div>
+
+            <div style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 6, padding: "10px 12px", fontSize: 11 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 5 }}>
+                <span style={{ color: "#64748b" }}>Current Vehicle:</span>
+                <strong>{capacityLockModal.corridor?.vehicle?.registration_number || "Unallocated"} ({capacityLockModal.corridor?.vehicle?.brand_model || "Fleet Cab"})</strong>
+              </div>
+              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 5 }}>
+                <span style={{ color: "#64748b" }}>Seat Capacity:</span>
+                <strong style={{ color: "#dc2626" }}>{capacityLockModal.maxCapacity} Seater (All {capacityLockModal.currentFilled} Seats Allocated)</strong>
+              </div>
+              <div style={{ display: "flex", justifyContent: "space-between" }}>
+                <span style={{ color: "#64748b" }}>Passenger to Add:</span>
+                <strong>{capacityLockModal.emp?.name} ({capacityLockModal.emp?.emp_code || `EMP-${capacityLockModal.emp?.id}`})</strong>
+              </div>
+            </div>
+
+            <div style={{ fontSize: 10.5, color: "#64748b", lineHeight: 1.4 }}>
+              💡 <strong>Recommended Action:</strong> Click <strong>"Upgrade Cab Size"</strong> to switch this corridor to an available 6-Seater SUV or 7-Seater MUV from your standby garage.
             </div>
           </div>
         </Modal>
