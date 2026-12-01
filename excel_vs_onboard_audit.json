@@ -1,0 +1,993 @@
+{
+  "totalExcelRows": 369,
+  "totalOnboardedEmployees": 369,
+  "totalAssignedTripStops": 369,
+  "matchedExactlyByArea": 369,
+  "unmatchedOrDummy": 0,
+  "areasList": [
+    {
+      "name": "Sargasan",
+      "count": 21,
+      "sampleLandmark1": "Shikshapatri Skypark",
+      "lat": 23.1857,
+      "lng": 72.6183,
+      "isGeocoded": true
+    },
+    {
+      "name": "Chandkheda",
+      "count": 16,
+      "sampleLandmark1": "Manavnagar Society",
+      "lat": 23.109,
+      "lng": 72.583,
+      "isGeocoded": true
+    },
+    {
+      "name": "Randesan",
+      "count": 16,
+      "sampleLandmark1": "Satyamev Riviera",
+      "lat": 23.169,
+      "lng": 72.645,
+      "isGeocoded": true
+    },
+    {
+      "name": "Vavol",
+      "count": 16,
+      "sampleLandmark1": "Maruti Icon",
+      "lat": 23.225,
+      "lng": 72.615,
+      "isGeocoded": true
+    },
+    {
+      "name": "Gota",
+      "count": 11,
+      "sampleLandmark1": "Solitaire Vista 2",
+      "lat": 23.088,
+      "lng": 72.536,
+      "isGeocoded": true
+    },
+    {
+      "name": "Pethapur",
+      "count": 11,
+      "sampleLandmark1": "Siddheshvari Ploting",
+      "lat": 23.265,
+      "lng": 72.675,
+      "isGeocoded": true
+    },
+    {
+      "name": "Kudasan",
+      "count": 10,
+      "sampleLandmark1": "Shukan Eye Society",
+      "lat": 23.178,
+      "lng": 72.6288,
+      "isGeocoded": true
+    },
+    {
+      "name": "Sarkhej",
+      "count": 9,
+      "sampleLandmark1": "Vrajdham Apartment",
+      "lat": 22.985,
+      "lng": 72.505,
+      "isGeocoded": true
+    },
+    {
+      "name": "Kalol",
+      "count": 9,
+      "sampleLandmark1": "Al Aman Residence",
+      "lat": 23.238,
+      "lng": 72.498,
+      "isGeocoded": true
+    },
+    {
+      "name": "Nana Chiloda",
+      "count": 8,
+      "sampleLandmark1": "Radhe Residency",
+      "lat": 23.135,
+      "lng": 72.665,
+      "isGeocoded": true
+    },
+    {
+      "name": "Nava Naroda",
+      "count": 8,
+      "sampleLandmark1": "Divyajivan City",
+      "lat": 23.075,
+      "lng": 72.655,
+      "isGeocoded": true
+    },
+    {
+      "name": "Nikol",
+      "count": 6,
+      "sampleLandmark1": "Nilkanth Residency",
+      "lat": 23.045,
+      "lng": 72.665,
+      "isGeocoded": true
+    },
+    {
+      "name": "Bapunagar",
+      "count": 6,
+      "sampleLandmark1": "Gujarat Housing Board",
+      "lat": 23.038,
+      "lng": 72.625,
+      "isGeocoded": true
+    },
+    {
+      "name": "Naroda",
+      "count": 6,
+      "sampleLandmark1": "Pleasant Residency",
+      "lat": 23.065,
+      "lng": 72.645,
+      "isGeocoded": true
+    },
+    {
+      "name": "Maninagar",
+      "count": 6,
+      "sampleLandmark1": "Krishna Apartment",
+      "lat": 22.998,
+      "lng": 72.602,
+      "isGeocoded": true
+    },
+    {
+      "name": "Raysan",
+      "count": 6,
+      "sampleLandmark1": "Aniket Regime",
+      "lat": 23.155,
+      "lng": 72.658,
+      "isGeocoded": true
+    },
+    {
+      "name": "Kubernagar",
+      "count": 6,
+      "sampleLandmark1": "Chharanagar",
+      "lat": 23.065,
+      "lng": 72.62,
+      "isGeocoded": true
+    },
+    {
+      "name": "Adalaj",
+      "count": 6,
+      "sampleLandmark1": "ATPL Trimandir",
+      "lat": 23.1672,
+      "lng": 72.5838,
+      "isGeocoded": true
+    },
+    {
+      "name": "Sabarmati",
+      "count": 6,
+      "sampleLandmark1": "Sigma Nest",
+      "lat": 23.075,
+      "lng": 72.585,
+      "isGeocoded": true
+    },
+    {
+      "name": "Bopal",
+      "count": 5,
+      "sampleLandmark1": "Bhavya Park",
+      "lat": 23.033,
+      "lng": 72.464,
+      "isGeocoded": true
+    },
+    {
+      "name": "Vatva",
+      "count": 5,
+      "sampleLandmark1": "Upatyaka Society",
+      "lat": 22.965,
+      "lng": 72.625,
+      "isGeocoded": true
+    },
+    {
+      "name": "Nava Vadaj",
+      "count": 4,
+      "sampleLandmark1": "Umiya Park Society",
+      "lat": 23.068,
+      "lng": 72.568,
+      "isGeocoded": true
+    },
+    {
+      "name": "Sughad",
+      "count": 4,
+      "sampleLandmark1": "Shree Balaji Agora",
+      "lat": 23.135,
+      "lng": 72.61,
+      "isGeocoded": true
+    },
+    {
+      "name": "Hansol",
+      "count": 4,
+      "sampleLandmark1": "Maruti Residency",
+      "lat": 23.078,
+      "lng": 72.618,
+      "isGeocoded": true
+    },
+    {
+      "name": "South Bopal",
+      "count": 4,
+      "sampleLandmark1": "Kadamb Society",
+      "lat": 23.024,
+      "lng": 72.455,
+      "isGeocoded": true
+    },
+    {
+      "name": "Hathijan",
+      "count": 4,
+      "sampleLandmark1": "Pushpak City",
+      "lat": 22.955,
+      "lng": 72.665,
+      "isGeocoded": true
+    },
+    {
+      "name": "Sardarnagar",
+      "count": 4,
+      "sampleLandmark1": "Shil Residency",
+      "lat": 23.078,
+      "lng": 72.628,
+      "isGeocoded": true
+    },
+    {
+      "name": "New Ranip",
+      "count": 4,
+      "sampleLandmark1": "Ratnadeep Avenue",
+      "lat": 23.09,
+      "lng": 72.56,
+      "isGeocoded": true
+    },
+    {
+      "name": "Sector 27",
+      "count": 3,
+      "sampleLandmark1": "Ekta Colony",
+      "lat": 23.251,
+      "lng": 72.662,
+      "isGeocoded": true
+    },
+    {
+      "name": "Sector 2B",
+      "count": 3,
+      "sampleLandmark1": "Gandhinagar",
+      "lat": 23.219,
+      "lng": 72.635,
+      "isGeocoded": true
+    },
+    {
+      "name": "Juhapura",
+      "count": 3,
+      "sampleLandmark1": "Sanklitnagar",
+      "lat": 22.995,
+      "lng": 72.525,
+      "isGeocoded": true
+    },
+    {
+      "name": "Sector 4B",
+      "count": 3,
+      "sampleLandmark1": "Hanuman Temple",
+      "lat": 23.234,
+      "lng": 72.64,
+      "isGeocoded": true
+    },
+    {
+      "name": "Jodhpur",
+      "count": 3,
+      "sampleLandmark1": "Parth Tenament",
+      "lat": 23.018,
+      "lng": 72.515,
+      "isGeocoded": true
+    },
+    {
+      "name": "Shahibaug",
+      "count": 3,
+      "sampleLandmark1": "Satva 7",
+      "lat": 23.058,
+      "lng": 72.592,
+      "isGeocoded": true
+    },
+    {
+      "name": "Sector 4A",
+      "count": 3,
+      "sampleLandmark1": "Shanidev Temple",
+      "lat": 23.232,
+      "lng": 72.638,
+      "isGeocoded": true
+    },
+    {
+      "name": "Sector 3C",
+      "count": 3,
+      "sampleLandmark1": "Gandhinagar",
+      "lat": 23.228,
+      "lng": 72.642,
+      "isGeocoded": true
+    },
+    {
+      "name": "Tragad",
+      "count": 3,
+      "sampleLandmark1": "Jagadamba Homes",
+      "lat": 23.118,
+      "lng": 72.551,
+      "isGeocoded": true
+    },
+    {
+      "name": "Zundal",
+      "count": 3,
+      "sampleLandmark1": "Capstone Zuri",
+      "lat": 23.125,
+      "lng": 72.565,
+      "isGeocoded": true
+    },
+    {
+      "name": "Chandlodiya",
+      "count": 3,
+      "sampleLandmark1": "Rajiv Nagar",
+      "lat": 23.075,
+      "lng": 72.545,
+      "isGeocoded": true
+    },
+    {
+      "name": "Motera",
+      "count": 3,
+      "sampleLandmark1": "Suryam Hope Town Bungalows",
+      "lat": 23.102,
+      "lng": 72.597,
+      "isGeocoded": true
+    },
+    {
+      "name": "Vejalpur",
+      "count": 3,
+      "sampleLandmark1": "Chamunda Nagar Society",
+      "lat": 23.005,
+      "lng": 72.518,
+      "isGeocoded": true
+    },
+    {
+      "name": "Ghatlodiya",
+      "count": 3,
+      "sampleLandmark1": "Maruti Apartment",
+      "lat": 23.069,
+      "lng": 72.542,
+      "isGeocoded": true
+    },
+    {
+      "name": "Amraiwadi",
+      "count": 3,
+      "sampleLandmark1": "Hariom Shiv Shankar Society",
+      "lat": 22.998,
+      "lng": 72.625,
+      "isGeocoded": true
+    },
+    {
+      "name": "Sector 25",
+      "count": 2,
+      "sampleLandmark1": "Suryanarayan Society",
+      "lat": 23.245,
+      "lng": 72.652,
+      "isGeocoded": true
+    },
+    {
+      "name": "Sector 29",
+      "count": 2,
+      "sampleLandmark1": "Gandhinagar",
+      "lat": 23.255,
+      "lng": 72.668,
+      "isGeocoded": true
+    },
+    {
+      "name": "Shela",
+      "count": 2,
+      "sampleLandmark1": "Swati Chrysenta",
+      "lat": 23.018,
+      "lng": 72.449,
+      "isGeocoded": true
+    },
+    {
+      "name": "Odhav",
+      "count": 2,
+      "sampleLandmark1": "Kusum Hospital Compound",
+      "lat": 23.025,
+      "lng": 72.66,
+      "isGeocoded": true
+    },
+    {
+      "name": "Saijpur Bogha",
+      "count": 2,
+      "sampleLandmark1": "Hare Krishna Apartment",
+      "lat": 23.055,
+      "lng": 72.615,
+      "isGeocoded": true
+    },
+    {
+      "name": "Dolarana Vasna",
+      "count": 2,
+      "sampleLandmark1": "Kripa House",
+      "lat": 23.235,
+      "lng": 72.695,
+      "isGeocoded": true
+    },
+    {
+      "name": "Usmanpura",
+      "count": 2,
+      "sampleLandmark1": "Welcome Hotel",
+      "lat": 23.048,
+      "lng": 72.571,
+      "isGeocoded": true
+    },
+    {
+      "name": "Vasna",
+      "count": 2,
+      "sampleLandmark1": "Sadanand Society",
+      "lat": 23.001,
+      "lng": 72.551,
+      "isGeocoded": true
+    },
+    {
+      "name": "Gomtipur",
+      "count": 2,
+      "sampleLandmark1": "Ranchhod Parag Chawl",
+      "lat": 23.018,
+      "lng": 72.615,
+      "isGeocoded": true
+    },
+    {
+      "name": "Sector 3",
+      "count": 2,
+      "sampleLandmark1": "Gandhinagar",
+      "lat": 23.225,
+      "lng": 72.635,
+      "isGeocoded": true
+    },
+    {
+      "name": "Randheja",
+      "count": 2,
+      "sampleLandmark1": "Pramukhnagar",
+      "lat": 23.295,
+      "lng": 72.67,
+      "isGeocoded": true
+    },
+    {
+      "name": "Sector 28",
+      "count": 2,
+      "sampleLandmark1": "GEB Chokdi",
+      "lat": 23.2505,
+      "lng": 72.6601,
+      "isGeocoded": true
+    },
+    {
+      "name": "Meghaninagar",
+      "count": 2,
+      "sampleLandmark1": "Gujarat Housing Board",
+      "lat": 23.061,
+      "lng": 72.612,
+      "isGeocoded": true
+    },
+    {
+      "name": "Raikhad",
+      "count": 2,
+      "sampleLandmark1": "Shaista Flats",
+      "lat": 23.021,
+      "lng": 72.581,
+      "isGeocoded": true
+    },
+    {
+      "name": "Sector 1",
+      "count": 2,
+      "sampleLandmark1": "Divyapath Hostel",
+      "lat": 23.212,
+      "lng": 72.635,
+      "isGeocoded": true
+    },
+    {
+      "name": "Palaj",
+      "count": 2,
+      "sampleLandmark1": "Mukhivas",
+      "lat": 23.212,
+      "lng": 72.685,
+      "isGeocoded": true
+    },
+    {
+      "name": "Krishnanagar",
+      "count": 2,
+      "sampleLandmark1": "Madhuvan Glory",
+      "lat": 23.058,
+      "lng": 72.648,
+      "isGeocoded": true
+    },
+    {
+      "name": "Sector 26",
+      "count": 2,
+      "sampleLandmark1": "New Green City",
+      "lat": 23.248,
+      "lng": 72.658,
+      "isGeocoded": true
+    },
+    {
+      "name": "Fatehwadi",
+      "count": 2,
+      "sampleLandmark1": "Yusha Park",
+      "lat": 22.968,
+      "lng": 72.512,
+      "isGeocoded": true
+    },
+    {
+      "name": "Kotarpur",
+      "count": 2,
+      "sampleLandmark1": "Shyam Flat",
+      "lat": 23.085,
+      "lng": 72.635,
+      "isGeocoded": true
+    },
+    {
+      "name": "Ghodasar",
+      "count": 2,
+      "sampleLandmark1": "Avalon Courtyard 1",
+      "lat": 22.98,
+      "lng": 72.61,
+      "isGeocoded": true
+    },
+    {
+      "name": "Jagatpur",
+      "count": 2,
+      "sampleLandmark1": "Godrej Garden City",
+      "lat": 23.105,
+      "lng": 72.545,
+      "isGeocoded": true
+    },
+    {
+      "name": "Panchvati",
+      "count": 2,
+      "sampleLandmark1": "Kalol",
+      "lat": 23.238,
+      "lng": 72.498,
+      "isGeocoded": true
+    },
+    {
+      "name": "Bhadaj",
+      "count": 1,
+      "sampleLandmark1": "Akshaj Caladium",
+      "lat": 23.08,
+      "lng": 72.485,
+      "isGeocoded": true
+    },
+    {
+      "name": "Ognaj",
+      "count": 1,
+      "sampleLandmark1": "Brahmani Nagar Society",
+      "lat": 23.085,
+      "lng": 72.495,
+      "isGeocoded": true
+    },
+    {
+      "name": "Mota Chiloda",
+      "count": 1,
+      "sampleLandmark1": "Pramukh Orchid Society",
+      "lat": 23.175,
+      "lng": 72.675,
+      "isGeocoded": true
+    },
+    {
+      "name": "Ramol",
+      "count": 1,
+      "sampleLandmark1": "Nasim Park",
+      "lat": 22.982,
+      "lng": 72.651,
+      "isGeocoded": true
+    },
+    {
+      "name": "Ahmedabad",
+      "count": 1,
+      "sampleLandmark1": "Ahmedabad",
+      "lat": 23.0225,
+      "lng": 72.5714,
+      "isGeocoded": true
+    },
+    {
+      "name": "Chanakyapuri",
+      "count": 1,
+      "sampleLandmark1": "Sukan",
+      "lat": 23.078,
+      "lng": 72.538,
+      "isGeocoded": true
+    },
+    {
+      "name": "Memnagar",
+      "count": 1,
+      "sampleLandmark1": "Chandralok Society",
+      "lat": 23.051,
+      "lng": 72.538,
+      "isGeocoded": true
+    },
+    {
+      "name": "Keshavnagar",
+      "count": 1,
+      "sampleLandmark1": "RTO Circle",
+      "lat": 23.058,
+      "lng": 72.575,
+      "isGeocoded": true
+    },
+    {
+      "name": "Asarwa",
+      "count": 1,
+      "sampleLandmark1": "Shahibaug Society",
+      "lat": 23.048,
+      "lng": 72.608,
+      "isGeocoded": true
+    },
+    {
+      "name": "Nobel Nagar",
+      "count": 1,
+      "sampleLandmark1": "Ozone Glitter",
+      "lat": 23.082,
+      "lng": 72.638,
+      "isGeocoded": true
+    },
+    {
+      "name": "Viratnagar",
+      "count": 1,
+      "sampleLandmark1": "Divya Prabha Society",
+      "lat": 23.032,
+      "lng": 72.648,
+      "isGeocoded": true
+    },
+    {
+      "name": "Sector 20",
+      "count": 1,
+      "sampleLandmark1": "Gandhinagar",
+      "lat": 23.225,
+      "lng": 72.642,
+      "isGeocoded": true
+    },
+    {
+      "name": "Narol",
+      "count": 1,
+      "sampleLandmark1": "Star Residency",
+      "lat": 22.965,
+      "lng": 72.589,
+      "isGeocoded": true
+    },
+    {
+      "name": "Science City",
+      "count": 1,
+      "sampleLandmark1": "Aurum Sky",
+      "lat": 23.078,
+      "lng": 72.502,
+      "isGeocoded": true
+    },
+    {
+      "name": "Godhavi",
+      "count": 1,
+      "sampleLandmark1": "Ratnatrayi Apartment",
+      "lat": 23.025,
+      "lng": 72.418,
+      "isGeocoded": true
+    },
+    {
+      "name": "Sector 12B",
+      "count": 1,
+      "sampleLandmark1": "Gandhinagar",
+      "lat": 23.228,
+      "lng": 72.648,
+      "isGeocoded": true
+    },
+    {
+      "name": "Sector 5A",
+      "count": 1,
+      "sampleLandmark1": "Gandhinagar",
+      "lat": 23.238,
+      "lng": 72.645,
+      "isGeocoded": true
+    },
+    {
+      "name": "Sector 2C",
+      "count": 1,
+      "sampleLandmark1": "Maudhi Hall",
+      "lat": 23.221,
+      "lng": 72.638,
+      "isGeocoded": true
+    },
+    {
+      "name": "Sector 2A",
+      "count": 1,
+      "sampleLandmark1": "Gandhinagar",
+      "lat": 23.218,
+      "lng": 72.632,
+      "isGeocoded": true
+    },
+    {
+      "name": "Makarba",
+      "count": 1,
+      "sampleLandmark1": "Savvy Strata",
+      "lat": 22.985,
+      "lng": 72.498,
+      "isGeocoded": true
+    },
+    {
+      "name": "Vijay Nagar",
+      "count": 1,
+      "sampleLandmark1": "Chehar Nagar",
+      "lat": 23.072,
+      "lng": 72.555,
+      "isGeocoded": true
+    },
+    {
+      "name": "Navrangpura",
+      "count": 1,
+      "sampleLandmark1": "Hinglaj Homes",
+      "lat": 23.037,
+      "lng": 72.562,
+      "isGeocoded": true
+    },
+    {
+      "name": "Naranpura",
+      "count": 1,
+      "sampleLandmark1": "Mitramilan Society",
+      "lat": 23.055,
+      "lng": 72.558,
+      "isGeocoded": true
+    },
+    {
+      "name": "Shilaj",
+      "count": 1,
+      "sampleLandmark1": "Kaveri Soham Vivanta",
+      "lat": 23.058,
+      "lng": 72.472,
+      "isGeocoded": true
+    },
+    {
+      "name": "Prahladnagar",
+      "count": 1,
+      "sampleLandmark1": "Vrindavan Society",
+      "lat": 23.0125,
+      "lng": 72.5085,
+      "isGeocoded": true
+    },
+    {
+      "name": "Aditya Apartment",
+      "count": 1,
+      "sampleLandmark1": "Aditya Apartment",
+      "lat": 23.125,
+      "lng": 72.565,
+      "isGeocoded": true
+    },
+    {
+      "name": "Khodiyar",
+      "count": 1,
+      "sampleLandmark1": "Trident Elanzza",
+      "lat": 23.152,
+      "lng": 72.562,
+      "isGeocoded": true
+    },
+    {
+      "name": "Lekawada",
+      "count": 1,
+      "sampleLandmark1": "Shiv Adesh Society",
+      "lat": 23.282,
+      "lng": 72.688,
+      "isGeocoded": true
+    },
+    {
+      "name": "Sector 3B",
+      "count": 1,
+      "sampleLandmark1": "Gandhinagar",
+      "lat": 23.227,
+      "lng": 72.64,
+      "isGeocoded": true
+    },
+    {
+      "name": "Sector 24",
+      "count": 1,
+      "sampleLandmark1": "Sahyog Apartment",
+      "lat": 23.2421,
+      "lng": 72.6438,
+      "isGeocoded": true
+    },
+    {
+      "name": "Sector 3A",
+      "count": 1,
+      "sampleLandmark1": "Shree Swastik Hotel & PG",
+      "lat": 23.226,
+      "lng": 72.638,
+      "isGeocoded": true
+    },
+    {
+      "name": "Koba",
+      "count": 1,
+      "sampleLandmark1": "Raj Labdhi Heritage",
+      "lat": 23.148,
+      "lng": 72.632,
+      "isGeocoded": true
+    },
+    {
+      "name": "Akhbarnagar",
+      "count": 1,
+      "sampleLandmark1": "Shivam Apartment",
+      "lat": 23.064,
+      "lng": 72.562,
+      "isGeocoded": true
+    },
+    {
+      "name": "Chiloda",
+      "count": 1,
+      "sampleLandmark1": "CRPF Campus",
+      "lat": 23.175,
+      "lng": 72.675,
+      "isGeocoded": true
+    },
+    {
+      "name": "Sector 7B",
+      "count": 1,
+      "sampleLandmark1": "Parimal Apartment",
+      "lat": 23.2189,
+      "lng": 72.6505,
+      "isGeocoded": true
+    },
+    {
+      "name": "Sector 8",
+      "count": 1,
+      "sampleLandmark1": "Gandhinagar",
+      "lat": 23.222,
+      "lng": 72.655,
+      "isGeocoded": true
+    },
+    {
+      "name": "Hirawadi",
+      "count": 1,
+      "sampleLandmark1": "Umang Tenements",
+      "lat": 23.061,
+      "lng": 72.651,
+      "isGeocoded": true
+    },
+    {
+      "name": "Sector 6A",
+      "count": 1,
+      "sampleLandmark1": "Gandhinagar",
+      "lat": 23.242,
+      "lng": 72.652,
+      "isGeocoded": true
+    },
+    {
+      "name": "Girdharnagar",
+      "count": 1,
+      "sampleLandmark1": "Manjushree Mill Compound",
+      "lat": 23.052,
+      "lng": 72.605,
+      "isGeocoded": true
+    },
+    {
+      "name": "K K Nagar",
+      "count": 1,
+      "sampleLandmark1": "Ahmedabad",
+      "lat": 23.075,
+      "lng": 72.548,
+      "isGeocoded": true
+    },
+    {
+      "name": "Shyamal",
+      "count": 1,
+      "sampleLandmark1": "Silp Siddhi Apartment",
+      "lat": 23.016,
+      "lng": 72.527,
+      "isGeocoded": true
+    },
+    {
+      "name": "Aatrey Ivaan",
+      "count": 1,
+      "sampleLandmark1": "Aatrey Ivaan",
+      "lat": 23.135,
+      "lng": 72.665,
+      "isGeocoded": true
+    },
+    {
+      "name": "Airport Road",
+      "count": 1,
+      "sampleLandmark1": "Sunshine Residency",
+      "lat": 23.072,
+      "lng": 72.631,
+      "isGeocoded": true
+    },
+    {
+      "name": "Moti Shiholi",
+      "count": 1,
+      "sampleLandmark1": "Dev Green",
+      "lat": 23.285,
+      "lng": 72.755,
+      "isGeocoded": true
+    },
+    {
+      "name": "Gayatrinagar",
+      "count": 1,
+      "sampleLandmark1": "Like A Homes PG",
+      "lat": 23.115,
+      "lng": 72.588,
+      "isGeocoded": true
+    },
+    {
+      "name": "Paldi",
+      "count": 1,
+      "sampleLandmark1": "Student House",
+      "lat": 23.013,
+      "lng": 72.565,
+      "isGeocoded": true
+    },
+    {
+      "name": "Vrajnagri",
+      "count": 1,
+      "sampleLandmark1": "Vrajnagri",
+      "lat": 23.055,
+      "lng": 72.515,
+      "isGeocoded": true
+    },
+    {
+      "name": "New Maninagar",
+      "count": 1,
+      "sampleLandmark1": "Srinand City 6",
+      "lat": 22.978,
+      "lng": 72.615,
+      "isGeocoded": true
+    },
+    {
+      "name": "Niol",
+      "count": 1,
+      "sampleLandmark1": "Shyam Villa 3",
+      "lat": 23.038,
+      "lng": 72.665,
+      "isGeocoded": true
+    },
+    {
+      "name": "Thaltej",
+      "count": 1,
+      "sampleLandmark1": "Pavan Apartments",
+      "lat": 23.051,
+      "lng": 72.512,
+      "isGeocoded": true
+    },
+    {
+      "name": "Kalind Apartment",
+      "count": 1,
+      "sampleLandmark1": "Kalind Apartment",
+      "lat": 22.998,
+      "lng": 72.602,
+      "isGeocoded": true
+    },
+    {
+      "name": "Malabar County",
+      "count": 1,
+      "sampleLandmark1": "Malabar County",
+      "lat": 23.112,
+      "lng": 72.548,
+      "isGeocoded": true
+    },
+    {
+      "name": "Isanpur",
+      "count": 1,
+      "sampleLandmark1": "Alok Apartment",
+      "lat": 22.975,
+      "lng": 72.595,
+      "isGeocoded": true
+    },
+    {
+      "name": "Koteshwar",
+      "count": 1,
+      "sampleLandmark1": "Sankalp Green",
+      "lat": 23.108,
+      "lng": 72.605,
+      "isGeocoded": true
+    },
+    {
+      "name": "Anandnagar",
+      "count": 1,
+      "sampleLandmark1": "Ahmedabad",
+      "lat": 23.018,
+      "lng": 72.518,
+      "isGeocoded": true
+    },
+    {
+      "name": "Ranip",
+      "count": 1,
+      "sampleLandmark1": "Anant Sky",
+      "lat": 23.078,
+      "lng": 72.565,
+      "isGeocoded": true
+    },
+    {
+      "name": "Sohail Park",
+      "count": 1,
+      "sampleLandmark1": "Sohail Park",
+      "lat": 23.065,
+      "lng": 72.565,
+      "isGeocoded": true
+    }
+  ]
+}

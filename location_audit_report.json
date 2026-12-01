@@ -1,0 +1,875 @@
+{
+  "totalExcelRows": 369,
+  "totalEmployeesOnboarded": 369,
+  "totalTripStopsInRoutes": 369,
+  "exactMatchCount": 369,
+  "hubFallbackCount": 0,
+  "zeroCount": 0,
+  "exactMatchPercentage": "100.00%",
+  "fallbackPercentage": "0.00%",
+  "fallbackItemsCount": 0,
+  "fallbackItems": [],
+  "topAreas": [
+    {
+      "area": "Sargasan",
+      "total": 21,
+      "exact": 21,
+      "fallback": 0,
+      "sampleCoords": "[23.1857, 72.6183]"
+    },
+    {
+      "area": "Chandkheda",
+      "total": 16,
+      "exact": 16,
+      "fallback": 0,
+      "sampleCoords": "[23.1090, 72.5830]"
+    },
+    {
+      "area": "Randesan",
+      "total": 16,
+      "exact": 16,
+      "fallback": 0,
+      "sampleCoords": "[23.1690, 72.6450]"
+    },
+    {
+      "area": "Vavol",
+      "total": 16,
+      "exact": 16,
+      "fallback": 0,
+      "sampleCoords": "[23.2250, 72.6150]"
+    },
+    {
+      "area": "Gota",
+      "total": 11,
+      "exact": 11,
+      "fallback": 0,
+      "sampleCoords": "[23.0880, 72.5360]"
+    },
+    {
+      "area": "Pethapur",
+      "total": 11,
+      "exact": 11,
+      "fallback": 0,
+      "sampleCoords": "[23.2650, 72.6750]"
+    },
+    {
+      "area": "Kudasan",
+      "total": 10,
+      "exact": 10,
+      "fallback": 0,
+      "sampleCoords": "[23.1780, 72.6288]"
+    },
+    {
+      "area": "Sarkhej",
+      "total": 9,
+      "exact": 9,
+      "fallback": 0,
+      "sampleCoords": "[22.9850, 72.5050]"
+    },
+    {
+      "area": "Kalol",
+      "total": 9,
+      "exact": 9,
+      "fallback": 0,
+      "sampleCoords": "[23.2380, 72.4980]"
+    },
+    {
+      "area": "Nana Chiloda",
+      "total": 8,
+      "exact": 8,
+      "fallback": 0,
+      "sampleCoords": "[23.1350, 72.6650]"
+    },
+    {
+      "area": "Nava Naroda",
+      "total": 8,
+      "exact": 8,
+      "fallback": 0,
+      "sampleCoords": "[23.0750, 72.6550]"
+    },
+    {
+      "area": "Nikol",
+      "total": 6,
+      "exact": 6,
+      "fallback": 0,
+      "sampleCoords": "[23.0450, 72.6650]"
+    },
+    {
+      "area": "Bapunagar",
+      "total": 6,
+      "exact": 6,
+      "fallback": 0,
+      "sampleCoords": "[23.0380, 72.6250]"
+    },
+    {
+      "area": "Naroda",
+      "total": 6,
+      "exact": 6,
+      "fallback": 0,
+      "sampleCoords": "[23.0650, 72.6450]"
+    },
+    {
+      "area": "Maninagar",
+      "total": 6,
+      "exact": 6,
+      "fallback": 0,
+      "sampleCoords": "[22.9980, 72.6020]"
+    },
+    {
+      "area": "Raysan",
+      "total": 6,
+      "exact": 6,
+      "fallback": 0,
+      "sampleCoords": "[23.1550, 72.6580]"
+    },
+    {
+      "area": "Kubernagar",
+      "total": 6,
+      "exact": 6,
+      "fallback": 0,
+      "sampleCoords": "[23.0650, 72.6200]"
+    },
+    {
+      "area": "Adalaj",
+      "total": 6,
+      "exact": 6,
+      "fallback": 0,
+      "sampleCoords": "[23.1672, 72.5838]"
+    },
+    {
+      "area": "Sabarmati",
+      "total": 6,
+      "exact": 6,
+      "fallback": 0,
+      "sampleCoords": "[23.0750, 72.5850]"
+    },
+    {
+      "area": "Bopal",
+      "total": 5,
+      "exact": 5,
+      "fallback": 0,
+      "sampleCoords": "[23.0330, 72.4640]"
+    },
+    {
+      "area": "Vatva",
+      "total": 5,
+      "exact": 5,
+      "fallback": 0,
+      "sampleCoords": "[22.9650, 72.6250]"
+    },
+    {
+      "area": "Nava Vadaj",
+      "total": 4,
+      "exact": 4,
+      "fallback": 0,
+      "sampleCoords": "[23.0680, 72.5680]"
+    },
+    {
+      "area": "Sughad",
+      "total": 4,
+      "exact": 4,
+      "fallback": 0,
+      "sampleCoords": "[23.1350, 72.6100]"
+    },
+    {
+      "area": "Hansol",
+      "total": 4,
+      "exact": 4,
+      "fallback": 0,
+      "sampleCoords": "[23.0780, 72.6180]"
+    },
+    {
+      "area": "South Bopal",
+      "total": 4,
+      "exact": 4,
+      "fallback": 0,
+      "sampleCoords": "[23.0240, 72.4550]"
+    },
+    {
+      "area": "Hathijan",
+      "total": 4,
+      "exact": 4,
+      "fallback": 0,
+      "sampleCoords": "[22.9550, 72.6650]"
+    },
+    {
+      "area": "Sardarnagar",
+      "total": 4,
+      "exact": 4,
+      "fallback": 0,
+      "sampleCoords": "[23.0780, 72.6280]"
+    },
+    {
+      "area": "New Ranip",
+      "total": 4,
+      "exact": 4,
+      "fallback": 0,
+      "sampleCoords": "[23.0900, 72.5600]"
+    },
+    {
+      "area": "Sector 27",
+      "total": 3,
+      "exact": 3,
+      "fallback": 0,
+      "sampleCoords": "[23.2510, 72.6620]"
+    },
+    {
+      "area": "Sector 2B",
+      "total": 3,
+      "exact": 3,
+      "fallback": 0,
+      "sampleCoords": "[23.2190, 72.6350]"
+    },
+    {
+      "area": "Juhapura",
+      "total": 3,
+      "exact": 3,
+      "fallback": 0,
+      "sampleCoords": "[22.9950, 72.5250]"
+    },
+    {
+      "area": "Sector 4B",
+      "total": 3,
+      "exact": 3,
+      "fallback": 0,
+      "sampleCoords": "[23.2340, 72.6400]"
+    },
+    {
+      "area": "Jodhpur",
+      "total": 3,
+      "exact": 3,
+      "fallback": 0,
+      "sampleCoords": "[23.0180, 72.5150]"
+    },
+    {
+      "area": "Shahibaug",
+      "total": 3,
+      "exact": 3,
+      "fallback": 0,
+      "sampleCoords": "[23.0580, 72.5920]"
+    },
+    {
+      "area": "Sector 4A",
+      "total": 3,
+      "exact": 3,
+      "fallback": 0,
+      "sampleCoords": "[23.2320, 72.6380]"
+    },
+    {
+      "area": "Sector 3C",
+      "total": 3,
+      "exact": 3,
+      "fallback": 0,
+      "sampleCoords": "[23.2280, 72.6420]"
+    },
+    {
+      "area": "Tragad",
+      "total": 3,
+      "exact": 3,
+      "fallback": 0,
+      "sampleCoords": "[23.1180, 72.5510]"
+    },
+    {
+      "area": "Zundal",
+      "total": 3,
+      "exact": 3,
+      "fallback": 0,
+      "sampleCoords": "[23.1250, 72.5650]"
+    },
+    {
+      "area": "Chandlodiya",
+      "total": 3,
+      "exact": 3,
+      "fallback": 0,
+      "sampleCoords": "[23.0750, 72.5450]"
+    },
+    {
+      "area": "Motera",
+      "total": 3,
+      "exact": 3,
+      "fallback": 0,
+      "sampleCoords": "[23.1020, 72.5970]"
+    },
+    {
+      "area": "Vejalpur",
+      "total": 3,
+      "exact": 3,
+      "fallback": 0,
+      "sampleCoords": "[23.0050, 72.5180]"
+    },
+    {
+      "area": "Ghatlodiya",
+      "total": 3,
+      "exact": 3,
+      "fallback": 0,
+      "sampleCoords": "[23.0690, 72.5420]"
+    },
+    {
+      "area": "Amraiwadi",
+      "total": 3,
+      "exact": 3,
+      "fallback": 0,
+      "sampleCoords": "[22.9980, 72.6250]"
+    },
+    {
+      "area": "Sector 25",
+      "total": 2,
+      "exact": 2,
+      "fallback": 0,
+      "sampleCoords": "[23.2450, 72.6520]"
+    },
+    {
+      "area": "Sector 29",
+      "total": 2,
+      "exact": 2,
+      "fallback": 0,
+      "sampleCoords": "[23.2550, 72.6680]"
+    },
+    {
+      "area": "Shela",
+      "total": 2,
+      "exact": 2,
+      "fallback": 0,
+      "sampleCoords": "[23.0180, 72.4490]"
+    },
+    {
+      "area": "Odhav",
+      "total": 2,
+      "exact": 2,
+      "fallback": 0,
+      "sampleCoords": "[23.0250, 72.6600]"
+    },
+    {
+      "area": "Saijpur Bogha",
+      "total": 2,
+      "exact": 2,
+      "fallback": 0,
+      "sampleCoords": "[23.0550, 72.6150]"
+    },
+    {
+      "area": "Dolarana Vasna",
+      "total": 2,
+      "exact": 2,
+      "fallback": 0,
+      "sampleCoords": "[23.2350, 72.6950]"
+    },
+    {
+      "area": "Usmanpura",
+      "total": 2,
+      "exact": 2,
+      "fallback": 0,
+      "sampleCoords": "[23.0480, 72.5710]"
+    },
+    {
+      "area": "Vasna",
+      "total": 2,
+      "exact": 2,
+      "fallback": 0,
+      "sampleCoords": "[23.0010, 72.5510]"
+    },
+    {
+      "area": "Gomtipur",
+      "total": 2,
+      "exact": 2,
+      "fallback": 0,
+      "sampleCoords": "[23.0180, 72.6150]"
+    },
+    {
+      "area": "Sector 3",
+      "total": 2,
+      "exact": 2,
+      "fallback": 0,
+      "sampleCoords": "[23.2250, 72.6350]"
+    },
+    {
+      "area": "Randheja",
+      "total": 2,
+      "exact": 2,
+      "fallback": 0,
+      "sampleCoords": "[23.2950, 72.6700]"
+    },
+    {
+      "area": "Sector 28",
+      "total": 2,
+      "exact": 2,
+      "fallback": 0,
+      "sampleCoords": "[23.2505, 72.6601]"
+    },
+    {
+      "area": "Meghaninagar",
+      "total": 2,
+      "exact": 2,
+      "fallback": 0,
+      "sampleCoords": "[23.0610, 72.6120]"
+    },
+    {
+      "area": "Raikhad",
+      "total": 2,
+      "exact": 2,
+      "fallback": 0,
+      "sampleCoords": "[23.0210, 72.5810]"
+    },
+    {
+      "area": "Sector 1",
+      "total": 2,
+      "exact": 2,
+      "fallback": 0,
+      "sampleCoords": "[23.2120, 72.6350]"
+    },
+    {
+      "area": "Palaj",
+      "total": 2,
+      "exact": 2,
+      "fallback": 0,
+      "sampleCoords": "[23.2120, 72.6850]"
+    },
+    {
+      "area": "Krishnanagar",
+      "total": 2,
+      "exact": 2,
+      "fallback": 0,
+      "sampleCoords": "[23.0580, 72.6480]"
+    },
+    {
+      "area": "Sector 26",
+      "total": 2,
+      "exact": 2,
+      "fallback": 0,
+      "sampleCoords": "[23.2480, 72.6580]"
+    },
+    {
+      "area": "Fatehwadi",
+      "total": 2,
+      "exact": 2,
+      "fallback": 0,
+      "sampleCoords": "[22.9680, 72.5120]"
+    },
+    {
+      "area": "Kotarpur",
+      "total": 2,
+      "exact": 2,
+      "fallback": 0,
+      "sampleCoords": "[23.0850, 72.6350]"
+    },
+    {
+      "area": "Ghodasar",
+      "total": 2,
+      "exact": 2,
+      "fallback": 0,
+      "sampleCoords": "[22.9800, 72.6100]"
+    },
+    {
+      "area": "Jagatpur",
+      "total": 2,
+      "exact": 2,
+      "fallback": 0,
+      "sampleCoords": "[23.1050, 72.5450]"
+    },
+    {
+      "area": "Panchvati",
+      "total": 2,
+      "exact": 2,
+      "fallback": 0,
+      "sampleCoords": "[23.2380, 72.4980]"
+    },
+    {
+      "area": "Bhadaj",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[23.0800, 72.4850]"
+    },
+    {
+      "area": "Ognaj",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[23.0850, 72.4950]"
+    },
+    {
+      "area": "Mota Chiloda",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[23.1750, 72.6750]"
+    },
+    {
+      "area": "Ramol",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[22.9820, 72.6510]"
+    },
+    {
+      "area": "Ahmedabad",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[23.0225, 72.5714]"
+    },
+    {
+      "area": "Chanakyapuri",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[23.0780, 72.5380]"
+    },
+    {
+      "area": "Memnagar",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[23.0510, 72.5380]"
+    },
+    {
+      "area": "Keshavnagar",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[23.0580, 72.5750]"
+    },
+    {
+      "area": "Asarwa",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[23.0480, 72.6080]"
+    },
+    {
+      "area": "Nobel Nagar",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[23.0820, 72.6380]"
+    },
+    {
+      "area": "Viratnagar",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[23.0320, 72.6480]"
+    },
+    {
+      "area": "Sector 20",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[23.2250, 72.6420]"
+    },
+    {
+      "area": "Narol",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[22.9650, 72.5890]"
+    },
+    {
+      "area": "Science City",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[23.0780, 72.5020]"
+    },
+    {
+      "area": "Godhavi",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[23.0250, 72.4180]"
+    },
+    {
+      "area": "Sector 12B",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[23.2280, 72.6480]"
+    },
+    {
+      "area": "Sector 5A",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[23.2380, 72.6450]"
+    },
+    {
+      "area": "Sector 2C",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[23.2210, 72.6380]"
+    },
+    {
+      "area": "Sector 2A",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[23.2180, 72.6320]"
+    },
+    {
+      "area": "Makarba",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[22.9850, 72.4980]"
+    },
+    {
+      "area": "Vijay Nagar",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[23.0720, 72.5550]"
+    },
+    {
+      "area": "Navrangpura",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[23.0370, 72.5620]"
+    },
+    {
+      "area": "Naranpura",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[23.0550, 72.5580]"
+    },
+    {
+      "area": "Shilaj",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[23.0580, 72.4720]"
+    },
+    {
+      "area": "Prahladnagar",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[23.0125, 72.5085]"
+    },
+    {
+      "area": "Aditya Apartment",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[23.1250, 72.5650]"
+    },
+    {
+      "area": "Khodiyar",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[23.1520, 72.5620]"
+    },
+    {
+      "area": "Lekawada",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[23.2820, 72.6880]"
+    },
+    {
+      "area": "Sector 3B",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[23.2270, 72.6400]"
+    },
+    {
+      "area": "Sector 24",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[23.2421, 72.6438]"
+    },
+    {
+      "area": "Sector 3A",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[23.2260, 72.6380]"
+    },
+    {
+      "area": "Koba",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[23.1480, 72.6320]"
+    },
+    {
+      "area": "Akhbarnagar",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[23.0640, 72.5620]"
+    },
+    {
+      "area": "Chiloda",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[23.1750, 72.6750]"
+    },
+    {
+      "area": "Sector 7B",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[23.2189, 72.6505]"
+    },
+    {
+      "area": "Sector 8",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[23.2220, 72.6550]"
+    },
+    {
+      "area": "Hirawadi",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[23.0610, 72.6510]"
+    },
+    {
+      "area": "Sector 6A",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[23.2420, 72.6520]"
+    },
+    {
+      "area": "Girdharnagar",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[23.0520, 72.6050]"
+    },
+    {
+      "area": "K K Nagar",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[23.0750, 72.5480]"
+    },
+    {
+      "area": "Shyamal",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[23.0160, 72.5270]"
+    },
+    {
+      "area": "Aatrey Ivaan",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[23.1350, 72.6650]"
+    },
+    {
+      "area": "Airport Road",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[23.0720, 72.6310]"
+    },
+    {
+      "area": "Moti Shiholi",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[23.2850, 72.7550]"
+    },
+    {
+      "area": "Gayatrinagar",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[23.1150, 72.5880]"
+    },
+    {
+      "area": "Paldi",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[23.0130, 72.5650]"
+    },
+    {
+      "area": "Vrajnagri",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[23.0550, 72.5150]"
+    },
+    {
+      "area": "New Maninagar",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[22.9780, 72.6150]"
+    },
+    {
+      "area": "Niol",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[23.0380, 72.6650]"
+    },
+    {
+      "area": "Thaltej",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[23.0510, 72.5120]"
+    },
+    {
+      "area": "Kalind Apartment",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[22.9980, 72.6020]"
+    },
+    {
+      "area": "Malabar County",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[23.1120, 72.5480]"
+    },
+    {
+      "area": "Isanpur",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[22.9750, 72.5950]"
+    },
+    {
+      "area": "Koteshwar",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[23.1080, 72.6050]"
+    },
+    {
+      "area": "Anandnagar",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[23.0180, 72.5180]"
+    },
+    {
+      "area": "Ranip",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[23.0780, 72.5650]"
+    },
+    {
+      "area": "Sohail Park",
+      "total": 1,
+      "exact": 1,
+      "fallback": 0,
+      "sampleCoords": "[23.0650, 72.5650]"
+    }
+  ]
+}

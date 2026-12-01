@@ -29,7 +29,7 @@ module.exports = (sequelize, DataTypes) => {
     updated_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
   }, {
     indexes: [
-      { unique: true, fields: ["tenant_id", "employee_id", "ride_date", "direction", "shift_id"] },
+      { unique: true, name: "ux_etms_rosters_tenant_emp_date_dir", fields: ["tenant_id", "employee_id", "ride_date", "direction"] },
       { fields: ["tenant_id", "site_id", "ride_date"] },
       { fields: ["tenant_id", "trip_id"] },
     ],

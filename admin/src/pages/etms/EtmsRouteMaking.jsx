@@ -1,11 +1,16 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, Suspense, lazy } from "react";
 import { createPortal } from "react-dom";
 import { useSearchParams } from "react-router-dom";
 import * as XLSX from "xlsx";
 import { api } from "../../api.js";
 import { useAsync, Modal } from "../../components/bits.jsx";
 import { useCustomer } from "./_shared.jsx";
-import EtmsRouteMakingMap from "./EtmsRouteMakingMap.jsx";
+const EtmsRouteMakingMapLazy = lazy(() => import("./EtmsRouteMakingMap.jsx"));
+const EtmsRouteMakingMap = (props) => (
+  <Suspense fallback={<div style={{ height: 320, display: "grid", placeItems: "center", color: "var(--text-3)", fontSize: 12 }}>Loading map…</div>}>
+    <EtmsRouteMakingMapLazy {...props} />
+  </Suspense>
+);
 import { useEtmsWebSocket } from "./useEtmsWebSocket.js";
 import "./etms.css";
 

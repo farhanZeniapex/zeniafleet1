@@ -133,6 +133,11 @@ router.post("/sites", async (req, res) => {
   try {
     const b = req.body || {};
     if (!b.customer_id || !b.name) return fail(res, 400, "customer_id and name are required");
+    const latNum = Number(b.lat);
+    const lngNum = Number(b.lng);
+    if (!Number.isFinite(latNum) || !Number.isFinite(lngNum) || latNum === 0 || lngNum === 0) {
+      return fail(res, 400, "Valid non-zero site coordinates (lat and lng) are required.");
+    }
     await assertCustomer(req, b.customer_id); // QA-2026-11 E02
     if (b.geofence_radius_m != null && !(Number(b.geofence_radius_m) > 0)) return fail(res, 400, "geofence_radius_m must be a positive number of metres");
     const row = await models.etms_sites.create({
@@ -1157,20 +1162,31 @@ router.post("/roster", async (req, res) => {
     await assertCustomer(req, b.customer_id);
     await assertSite(req, b.site_id, b.customer_id);
     const emp = await assertEmployee(req, b.employee_id, b.customer_id);
+    if (emp.active === 0 || emp.active === false) {
+      return fail(res, 400, `Employee ${emp.name} is inactive and cannot be rostered.`);
+    }
     const shift = await assertShift(req, b.shift_id);
     // QA-2026-11 E05: ride_date is the shift date; a cross-midnight logout leg runs the next day
     const rideDate = legDate(shift, b.direction, b.ride_date);
-    // QA-2026-11 E11: one roster line per employee + date + direction (any shift)
-    const other = await models.etms_rosters.findOne({ where: sc(req, { employee_id: emp.id, ride_date: rideDate, direction: b.direction, shift_id: { [Op.ne]: shift.id }, status: { [Op.ne]: "cancelled" } }) });
-    if (other) return res.status(409).json({ ok: false, code: "ALREADY_ROSTERED", message: `${emp.name} is already rostered for ${b.direction} on ${rideDate} (line ${other.id}). Cancel that line first.` });
-    const [row] = await models.etms_rosters.findOrCreate({
-      where: sc(req, { employee_id: emp.id, ride_date: rideDate, direction: b.direction, shift_id: shift.id }),
-      defaults: {
-        tenant_id: req.tenantId, customer_id: b.customer_id, site_id: b.site_id,
-        employee_id: emp.id, shift_id: shift.id, ride_date: rideDate,
-        direction: b.direction, pickup_point: b.pickup_point || null,
-        source: b.source || "adhoc", cutoff_at: b.cutoff_at || null,
-      },
+    // Check approved leave / week-off before scheduling
+    const onLeave = await suppressedOn(req, rideDate, [emp.id]);
+    if (onLeave.has(emp.id)) {
+      return res.status(409).json({ ok: false, code: "ON_LEAVE", message: `${emp.name} is on approved leave/non-travel on ${rideDate}.` });
+    }
+    const [row] = await sequelize.transaction(async (t) => {
+      return models.etms_rosters.upsert({
+        tenant_id: req.tenantId,
+        customer_id: b.customer_id,
+        site_id: b.site_id,
+        employee_id: emp.id,
+        shift_id: shift.id,
+        ride_date: rideDate,
+        direction: b.direction,
+        pickup_point: b.pickup_point || null,
+        source: b.source || "adhoc",
+        cutoff_at: b.cutoff_at || null,
+        updated_at: new Date(),
+      }, { transaction: t });
     });
     ok(res, { roster_line: row, ...(rideDate !== String(b.ride_date) ? { ride_date_note: "Shift crosses midnight: the logout leg runs on " + rideDate } : {}) });
   } catch (e) { failE(res, e); }
@@ -1193,37 +1209,39 @@ router.post("/roster/generate", async (req, res) => {
     await assertCustomer(req, b.customer_id);
     await assertSite(req, b.site_id, b.customer_id);
     const shift = await assertShift(req, b.shift_id);
-    const empRows = await models.etms_employees.findAll({ where: sc(req, { id: { [Op.in]: b.employee_ids.map(Number).filter(Number.isFinite) }, customer_id: b.customer_id }), attributes: ["id", "pickup_point", "home_address"] });
+    const empRows = await models.etms_employees.findAll({ where: sc(req, { id: { [Op.in]: b.employee_ids.map(Number).filter(Number.isFinite) }, customer_id: b.customer_id, active: 1 }), attributes: ["id", "pickup_point", "home_address"] });
     const empMap = new Map(empRows.map((e) => [e.id, e]));
     const known = new Set(empRows.map((e) => e.id));
     const unknown = b.employee_ids.filter((x) => !known.has(Number(x)));
-    if (unknown.length) return fail(res, 400, `Employee(s) not found for this client: ${unknown.join(", ")}`);
+    if (unknown.length) return fail(res, 400, `Active employee(s) not found for this client: ${unknown.join(", ")}`);
     b.employee_ids = b.employee_ids.map(Number);
     const weekdays = Array.isArray(b.weekdays) ? new Set(b.weekdays.map(Number)) : null;
     const dates = eachDate(b.from, b.to);
     let created = 0, suppressed = 0, existing = 0, conflicts = 0;
-    for (const d of dates) {
-      if (weekdays && !weekdays.has(new Date(d + "T00:00:00Z").getUTCDay())) continue;
-      const onLeave = await suppressedOn(req, d, b.employee_ids);
-      for (const empId of b.employee_ids) {
-        if (onLeave.has(empId)) { suppressed++; continue; }
-        const rd = legDate(shift, b.direction, d); // QA-2026-11 E05
-        // QA-2026-11 E11: skip when the employee already rides this date + direction on another shift
-        const other = await models.etms_rosters.findOne({ where: sc(req, { employee_id: empId, ride_date: rd, direction: b.direction, shift_id: { [Op.ne]: shift.id }, status: { [Op.ne]: "cancelled" } }), attributes: ["id"] });
-        if (other) { conflicts++; continue; }
-        const empObj = empMap.get(empId);
-        const [, was] = await models.etms_rosters.findOrCreate({
-          where: sc(req, { employee_id: empId, ride_date: rd, direction: b.direction, shift_id: shift.id }),
-          defaults: {
-            tenant_id: req.tenantId, customer_id: b.customer_id, site_id: b.site_id,
-            employee_id: empId, shift_id: shift.id, ride_date: rd, direction: b.direction,
+    await sequelize.transaction(async (t) => {
+      for (const d of dates) {
+        if (weekdays && !weekdays.has(new Date(d + "T00:00:00Z").getUTCDay())) continue;
+        const onLeave = await suppressedOn(req, d, b.employee_ids);
+        for (const empId of b.employee_ids) {
+          if (onLeave.has(empId)) { suppressed++; continue; }
+          const rd = legDate(shift, b.direction, d); // QA-2026-11 E05
+          const empObj = empMap.get(empId);
+          const [, was] = await models.etms_rosters.upsert({
+            tenant_id: req.tenantId,
+            customer_id: b.customer_id,
+            site_id: b.site_id,
+            employee_id: empId,
+            shift_id: shift.id,
+            ride_date: rd,
+            direction: b.direction,
             pickup_point: empObj?.pickup_point || empObj?.home_address || null,
             source: "recurring",
-          },
-        });
-        if (was) created++; else existing++;
+            updated_at: new Date(),
+          }, { transaction: t });
+          if (was) created++; else existing++;
+        }
       }
-    }
+    });
     await audit(req, "roster", null, "generate", null, { from: b.from, to: b.to, created, suppressed, existing, conflicts });
     ok(res, { created, suppressed, existing, conflicts, crosses_midnight: crossesMidnight(shift) });
   } catch (e) { failE(res, e); }
@@ -1720,7 +1738,10 @@ router.post("/routes/optimize", async (req, res) => {
         }
       }
 
-      const site = await models.etms_sites.findByPk(Number(b.site_id));
+      const site = await models.etms_sites.findOne({ where: sc(req, { id: Number(b.site_id) }) });
+      if (!site || !Number(site.lat) || !Number(site.lng)) {
+        return fail(res, 400, "Site coordinates (lat/lng) are missing. Please configure site location before generating routes.");
+      }
       return ok(res, {
         ok: true,
         summary: {
@@ -1731,11 +1752,11 @@ router.post("/routes/optimize", async (req, res) => {
           shifts_count: allShifts.length,
         },
         site: {
-          id: site?.id,
-          name: site?.name || "Corporate Hub",
-          address: site?.address,
-          lat: Number(site?.lat) || 23.1857,
-          lng: Number(site?.lng) || 72.6183,
+          id: site.id,
+          name: site.name || "Corporate Hub",
+          address: site.address,
+          lat: Number(site.lat),
+          lng: Number(site.lng),
         },
         shift: { id: "all", code: "ALL-SHIFTS", name: "All Day Shifts (Master Plan)" },
         ride_date: b.ride_date,
@@ -1907,8 +1928,8 @@ router.post("/routes/import-schedule", async (req, res) => {
       const geocoded = await resolveAddressToCoords(fullAddress);
       if (geocoded) geocodedCount++;
 
-      const lat = geocoded?.lat || (Number(site.lat) || 23.1857);
-      const lng = geocoded?.lng || (Number(site.lng) || 72.6183);
+      const lat = geocoded?.lat ?? (site.lat != null ? Number(site.lat) : null);
+      const lng = geocoded?.lng ?? (site.lng != null ? Number(site.lng) : null);
 
       const empCode = `EMP-SCH-${String(i + 1).padStart(4, "0")}`;
       const empName = lm1 ? `${lm1} Passenger` : `Passenger #${i + 1} (${lm2 || "ETMS"})`;
@@ -2573,7 +2594,7 @@ router.delete("/trips/stops/:stopId", async (req, res) => {
       await remaining[i].save();
     }
     // Re-snap route geometry
-    const trip = await models.etms_trips.findByPk(tripId);
+    const trip = await models.etms_trips.findOne({ where: sc(req, { id: tripId }) });
     if (trip) {
       const pts = remaining.filter((s) => s.lat && s.lng).map((s) => [Number(s.lat), Number(s.lng)]);
       const site = await models.etms_sites.findOne({ where: { tenant_id: req.tenantId, id: trip.site_id } });
@@ -2650,8 +2671,8 @@ router.post("/trips/:id/stops/insert", async (req, res) => {
     let targetSeq = Number(b.seq) || null;
     if (!targetSeq && currentStops.length > 0 && lat && lng) {
       const site = await models.etms_sites.findOne({ where: { tenant_id: req.tenantId, id: trip.site_id } });
-      const hubLat = site?.lat ? Number(site.lat) : 23.185768;
-      const hubLng = site?.lng ? Number(site.lng) : 72.618352;
+      const hubLat = site?.lat ? Number(site.lat) : null;
+      const hubLng = site?.lng ? Number(site.lng) : null;
       const isDrop = (trip.direction || "logout").toLowerCase() === "logout";
 
       const dist = (p1, p2) => Math.hypot(p1[0] - p2[0], p1[1] - p2[1]);
@@ -2766,7 +2787,7 @@ router.patch("/trips/stops/:stopId/location", async (req, res) => {
     }
 
     // Re-snap corridor road geometry for the trip
-    const trip = await models.etms_trips.findByPk(stop.trip_id);
+    const trip = await models.etms_trips.findOne({ where: sc(req, { id: stop.trip_id }) });
     if (trip) {
       const refreshedStops = await models.etms_trip_stops.findAll({
         where: sc(req, { trip_id: trip.id }),
@@ -3380,7 +3401,7 @@ router.get("/commute/my-ride", async (req, res) => {
     }) : null;
 
     let gpsLat = lastPing?.lat ? Number(lastPing.lat) : (stop?.lat ? Number(stop.lat) - 0.005 : 23.195);
-    let gpsLng = lastPing?.lng ? Number(lastPing.lng) : (stop?.lng ? Number(stop.lng) - 0.005 : 72.618);
+    let gpsLng = lastPing?.lng ? Number(lastPing.lng) : (stop?.lng ? Number(stop.lng) - 0.005 : null);
     let gpsSpeed = 0;
     if (lastPing) {
       const ageSec = Math.max(0, Math.round((Date.now() - new Date(lastPing.recorded_at).getTime()) / 1000));
@@ -4228,8 +4249,8 @@ async function getLiveCorridors(req) {
 
       const polyline = stops.filter((s) => s.lat && s.lng).map((s) => [Number(s.lat), Number(s.lng)]);
       const isLogout = (t.direction || 'logout').toLowerCase() === 'logout';
-      const hubLat = t.etms_site?.lat ? Number(t.etms_site.lat) : 23.185768;
-      const hubLng = t.etms_site?.lng ? Number(t.etms_site.lng) : 72.618352;
+      const hubLat = t.etms_site?.lat ? Number(t.etms_site.lat) : null;
+      const hubLng = t.etms_site?.lng ? Number(t.etms_site.lng) : null;
 
       let snappedPolyline = null;
       if (t.planned_geometry) {
@@ -4327,7 +4348,7 @@ async function getLiveCorridors(req) {
         site_name: t.etms_site?.name || 'Main Campus',
         site_address: t.etms_site?.address || t.customer?.address || 'Capitol Icon, Sargasan, Gandhinagar',
         hub_lat: t.etms_site?.lat ? Number(t.etms_site.lat) : 23.1950,
-        hub_lng: t.etms_site?.lng ? Number(t.etms_site.lng) : 72.6100,
+        hub_lng: t.etms_site?.lng ? Number(t.etms_site.lng) : null,
         shift_id: t.shift_id,
         shift_code: t.etms_shift?.code || 'GEN-0900',
         shift_name: t.etms_shift?.name || 'General Shift',
@@ -4432,14 +4453,14 @@ router.get('/tower/live', async (req, res) => {
       id: site.id,
       customer_id: site.customer_id,
       name: site.name,
-      lat: Number(site.lat) || 23.1857,
-      lng: Number(site.lng) || 72.6183,
+      lat: site.lat != null ? Number(site.lat) : null,
+      lng: site.lng != null ? Number(site.lng) : null,
       geofence_radius_m: Number(site.geofence_radius_m) || 200,
       city: site.address || 'Capitol Icon, Sargasan, Gandhinagar',
     } : {
       name: "ZeniaHr - Capitol Icon Campus",
-      lat: 23.1857,
-      lng: 72.6183,
+      lat: null,
+      lng: null,
       geofence_radius_m: 200,
       city: "Capitol Icon, Sargasan, Gandhinagar",
     };
@@ -5559,6 +5580,51 @@ router.get("/analytics/scorecard", async (req, res) => {
   } catch (e) {
     failE(res, e);
   }
+});
+
+/**
+ * P2: Automated Stale Trip Auto-Closure Sweep
+ * Marks trips stuck in `allocated` or `in_progress` past `ride_date < TODAY()` (or > 4h past shift)
+ * as `auto_closed` so vehicles are freed for upcoming shifts.
+ */
+router.post("/maintenance/close-stale-trips", async (req, res) => {
+  try {
+    const cutoffDate = new Date(Date.now() - 4 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const [staleTrips] = await sequelize.query(
+      `SELECT id FROM etms_trips
+       WHERE tenant_id = ? AND status IN ('allocated', 'in_progress') AND ride_date < ?`,
+      { replacements: [req.tenantId, cutoffDate] }
+    );
+    const ids = staleTrips.map((t) => t.id);
+    if (ids.length > 0) {
+      await sequelize.transaction(async (t) => {
+        await models.etms_trips.update(
+          { status: "auto_closed", updated_at: new Date() },
+          { where: { id: { [Op.in]: ids }, tenant_id: req.tenantId }, transaction: t }
+        );
+      });
+      await audit(req, "trip_maintenance", null, "auto_close_stale", null, { count: ids.length, ids });
+    }
+    ok(res, { closed_count: ids.length, trip_ids: ids });
+  } catch (e) { failE(res, e); }
+});
+
+/**
+ * P2: Reconcile an `auto_closed` trip (approve & mark `completed` for billing)
+ */
+router.post("/trips/:id/reconcile-auto-closed", async (req, res) => {
+  try {
+    const trip = await models.etms_trips.findOne({ where: sc(req, { id: Number(req.params.id) }) });
+    if (!trip) return fail(res, 404, "Trip not found");
+    if (trip.status !== "auto_closed") {
+      return fail(res, 400, `Only auto_closed trips can be reconciled (current status: ${trip.status})`);
+    }
+    trip.status = "completed";
+    trip.updated_at = new Date();
+    await trip.save();
+    await audit(req, "trip", trip.id, "reconcile_auto_closed", { status: "auto_closed" }, { status: "completed" });
+    ok(res, { trip });
+  } catch (e) { failE(res, e); }
 });
 
 module.exports = router;

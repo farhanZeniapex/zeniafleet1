@@ -216,30 +216,6 @@ export default function RoutePlanningInspector({
 
         {/* Right: View Switchers · Map Mode · Corridor Action */}
         <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", flexShrink: 0 }}>
-          <button
-            type="button"
-            onClick={() => setIsDockCollapsed((prev) => !prev)}
-            style={{
-              height: 24,
-              padding: "0 8px",
-              fontSize: 10.5,
-              fontWeight: 700,
-              borderRadius: 4,
-              border: "1px solid var(--line)",
-              background: "var(--surface)",
-              color: "var(--text-1)",
-              cursor: "pointer",
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 4,
-            }}
-            title="Toggle Sequential Stop Dock"
-          >
-            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-              {isDockCollapsed ? <polyline points="18 15 12 9 6 15" /> : <polyline points="6 9 12 15 18 9" />}
-            </svg>
-            <span>{isDockCollapsed ? "Show Stops" : "Hide Stops"}</span>
-          </button>
 
           {/* View Mode */}
           <div style={{ display: "inline-flex", background: "var(--surface-2)", borderRadius: 5, padding: 1.5, border: "1px solid var(--line)" }}>

@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { useState, useEffect, useMemo, useRef, Suspense, lazy } from "react";
 import { api } from "../../api.js";
 import { Modal, useAsync } from "../../components/bits.jsx";
 import { statusPill, VehicleBadge, fmtPhone, EscortPill, OtpBadge } from "./_shared.jsx";
@@ -21,7 +21,12 @@ import {
   SvgFlag,
   SvgMap,
 } from "./components/DispatcherIcons.jsx";
-import EtmsDriverLeafletMap from "./EtmsDriverLeafletMap.jsx";
+const EtmsDriverLeafletMapLazy = lazy(() => import("./EtmsDriverLeafletMap.jsx"));
+const EtmsDriverLeafletMap = (props) => (
+  <Suspense fallback={<div style={{ height: 220, display: "grid", placeItems: "center", color: "var(--text-3)", fontSize: 12 }}>Loading map…</div>}>
+    <EtmsDriverLeafletMapLazy {...props} />
+  </Suspense>
+);
 import { enqueueGpsPing, flushGpsQueue, getOfflineQueueCount } from "./etmsOfflineQueue.js";
 import "./etms.css";
 

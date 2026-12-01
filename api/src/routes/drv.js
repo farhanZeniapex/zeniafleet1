@@ -21,6 +21,25 @@ async function run(res, fn) {
     fail(res, 500, e.message);
   }
 }
+
+// Idempotency cache for offline driver sync retries (bounded LRU, 24h TTL)
+const _idempCache = new Map();
+const IDEMP_TTL_MS = 24 * 60 * 60 * 1000;
+async function withIdempotency(req, fn) {
+  const key = req.headers["x-idempotency-key"] || req.body?.idempotencyKey;
+  if (!key) return fn();
+  const cacheKey = `${req.tenantId}:${req.driverId || 0}:${key}`;
+  const hit = _idempCache.get(cacheKey);
+  if (hit && Date.now() - hit.at < IDEMP_TTL_MS) {
+    return { ...hit.result, idempotent_replay: true };
+  }
+  const result = await fn();
+  if (_idempCache.size >= 5000) {
+    _idempCache.delete(_idempCache.keys().next().value);
+  }
+  _idempCache.set(cacheKey, { result, at: Date.now() });
+  return result;
+}
 // QA-2026-11 P2: a non-numeric id in the path is a 400, never a database error
 router.param("id", (req, res, next, v) => (/^\d+$/.test(String(v)) ? next() : res.status(400).json({ ok: false, code: "BAD_ID", message: "The id in the address is not valid" })));
 const actor = (req) => ({ kind: "driver", id: req.driverId });
@@ -81,21 +100,21 @@ router.get("/trips/:id/manifest", (req, res) => run(res, async () => {
   return { trip, stops: stops.map((x) => { const j = x.toJSON(); j.otp_issued = !!j.otp_code; delete j.otp_code; return j; }) };
 }));
 
-router.post("/trips/:id/start", (req, res) => run(res, async () => {
+router.post("/trips/:id/start", (req, res) => run(res, () => withIdempotency(req, async () => {
   await ownTrip(req, req.params.id);
   const b = req.body || {};
   const trip = await ops.startTrip({ tenantId: req.tenantId, tripId: Number(req.params.id), actor: actor(req), lat: b.lat, lng: b.lng });
   return { trip };
-}));
+})));
 
-router.post("/stops/:id/board", (req, res) => run(res, async () => {
+router.post("/stops/:id/board", (req, res) => run(res, () => withIdempotency(req, async () => {
   await ownStop(req, req.params.id);
   const b = req.body || {};
   const stop = await ops.boardStop({ tenantId: req.tenantId, stopId: Number(req.params.id), otp: b.otp, lat: b.lat, lng: b.lng, actor: actor(req) });
   return { stop };
-}));
+})));
 
-router.post("/stops/:id/no-show", (req, res) => run(res, async () => {
+router.post("/stops/:id/no-show", (req, res) => run(res, () => withIdempotency(req, async () => {
   await ownStop(req, req.params.id);
   const b = req.body || {};
   return ops.noShowStop({
@@ -107,22 +126,24 @@ router.post("/stops/:id/no-show", (req, res) => run(res, async () => {
     photo_url: b.photo_url || null,
     actor: actor(req),
   });
-}));
+})));
 
-router.post("/trips/:id/end", (req, res) => run(res, async () => {
+router.post("/trips/:id/end", (req, res) => run(res, () => withIdempotency(req, async () => {
   await ownTrip(req, req.params.id);
   const b = req.body || {};
   const trip = await ops.endTrip({ tenantId: req.tenantId, tripId: Number(req.params.id), distance_km: b.distance_km, reason: b.reason, pending_action: b.pending_action, actor: actor(req) });
   return { trip };
-}));
+})));
 
-router.post("/gps", (req, res) => run(res, async () => {
+router.post("/gps", (req, res) => run(res, () => withIdempotency(req, async () => {
   const b = req.body || {};
   const list = Array.isArray(b) ? b : (Array.isArray(b.pings) ? b.pings : (b.trip_id ? [b] : []));
+  // Process in chronological sequenceNumber order
+  list.sort((a, b) => (Number(a.sequenceNumber) || 0) - (Number(b.sequenceNumber) || 0));
   // stamp the authenticated driver on every ping
   const pings = list.map((p) => ({ ...p, driver_id: req.driverId }));
   return ops.ingestGps({ tenantId: req.tenantId, pings });
-}));
+})));
 
 router.post("/panic", (req, res) => run(res, async () => {
   const b = req.body || {};

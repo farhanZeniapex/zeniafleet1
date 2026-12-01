@@ -6,6 +6,7 @@ import { api } from "../../api.js";
 import { Modal, useAsync } from "../../components/bits.jsx";
 import { useCustomer, CustomerBar, g } from "./_shared.jsx";
 import { classifyShift, ShiftIcon, EtmsShiftDropdown } from "./components/shiftUtils.jsx";
+import { useDebouncedValue } from "./hooks/useDebouncedValue.js";
 import "./etms.css";
 
 const mapsHref = (lat, lng) => `https://www.google.com/maps?q=${lat},${lng}`;
@@ -83,6 +84,7 @@ const IconUsers = () => (
 export default function EtmsEmployees() {
   const cust = useCustomer();
   const [q, setQ] = useState("");
+  const debouncedQ = useDebouncedValue(q, 300);
   const [deptFilter, setDeptFilter] = useState("all");
   const [genderFilter, setGenderFilter] = useState("all");
   const [geoFilter, setGeoFilter] = useState("all"); // 'all' | 'geocoded' | 'missing'

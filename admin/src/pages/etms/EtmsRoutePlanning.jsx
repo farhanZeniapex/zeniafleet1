@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { useState, useEffect, useMemo, useRef, Suspense, lazy } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import * as XLSX from "xlsx";
 import { api } from "../../api.js";
@@ -24,8 +24,14 @@ import {
 } from "./components/DispatcherIcons.jsx";
 import RoutePlanningLedger from "./components/RoutePlanningLedger.jsx";
 import RoutePlanningInspector from "./components/RoutePlanningInspector.jsx";
-import RouteExportStudio from "./components/RouteExportStudio.jsx";
-import DayDemandMatrixModal from "./components/DayDemandMatrixModal.jsx";
+const RouteExportStudioLazy = lazy(() => import("./components/RouteExportStudio.jsx"));
+const RouteExportStudio = (props) => (
+  <Suspense fallback={null}><RouteExportStudioLazy {...props} /></Suspense>
+);
+const DayDemandMatrixModalLazy = lazy(() => import("./components/DayDemandMatrixModal.jsx"));
+const DayDemandMatrixModal = (props) => (
+  <Suspense fallback={null}><DayDemandMatrixModalLazy {...props} /></Suspense>
+);
 import { formatShiftLabel, EtmsShiftDropdown } from "./components/shiftUtils.jsx";
 import "./etms.css";
 

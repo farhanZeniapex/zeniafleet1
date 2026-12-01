@@ -1,5 +1,6 @@
 import React, { useMemo } from "react";
 import { VehicleBadge, EscortPill, fmtPhone, cleanCorridorName } from "../_shared.jsx";
+import { validateSeatCapacity } from "../services/routeEngine.js";
 import {
   SvgCar,
   SvgUser,
@@ -110,8 +111,7 @@ export default function RoutePlanningLedger({
           const hasEscort = (r.stops || []).some((s) => s.gender === "F" || s.is_female) || r.safety_alert;
           const assignedCount = r.seats_assigned || (r.stops || []).length;
           const cap = r.seats_capacity || 4;
-          const isOvercapacity = assignedCount > cap;
-          const isLowOccupancy = !isOvercapacity && (assignedCount / cap) < 0.5;
+          const { isOvercapacity, isLowOccupancy } = validateSeatCapacity(assignedCount, cap);
 
           return (
             <div
@@ -428,35 +428,7 @@ export default function RoutePlanningLedger({
                       />
                       <span>{r.trip_status || "Allocated"}</span>
                     </span>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onApproveRoute(r);
-                      }}
-                      disabled={committing}
-                      style={{
-                        height: 22,
-                        padding: "0 8px",
-                        fontSize: 10.5,
-                        fontWeight: 700,
-                        background: "rgba(234, 88, 12, 0.08)",
-                        color: "var(--brand, #ea580c)",
-                        border: "1px solid rgba(234, 88, 12, 0.35)",
-                        borderRadius: 4,
-                        cursor: "pointer",
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: 3,
-                        transition: "all 0.12s ease",
-                      }}
-                      title="Approve this corridor and send to Cab Allocation Desk"
-                    >
-                      <SvgCheck size={10} color="var(--brand, #ea580c)" />
-                      <span>Approve →</span>
-                    </button>
-                  )}
+                  ) : null}
                 </div>
               </div>
             </div>
@@ -684,32 +656,7 @@ export default function RoutePlanningLedger({
                       <SvgCheck size={11} color="currentColor" />
                       <span>{r.trip_status || "Allocated"}</span>
                     </span>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => onApproveRoute(r)}
-                      disabled={committing}
-                      style={{
-                        height: 24,
-                        padding: "0 10px",
-                        fontSize: 11,
-                        fontWeight: 700,
-                        background: "rgba(234, 88, 12, 0.08)",
-                        color: "var(--brand, #ea580c)",
-                        border: "1px solid rgba(234, 88, 12, 0.35)",
-                        borderRadius: 4,
-                        cursor: "pointer",
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: 4,
-                        transition: "all 0.12s ease",
-                      }}
-                      title="Approve corridor and send to Cab Allocation Desk"
-                    >
-                      <SvgCheck size={11} color="var(--brand, #ea580c)" />
-                      <span>Approve →</span>
-                    </button>
-                  )}
+                  ) : null}
                 </td>
               </tr>
             );
