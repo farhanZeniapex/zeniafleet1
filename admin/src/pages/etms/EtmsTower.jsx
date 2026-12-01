@@ -435,56 +435,60 @@ export default function EtmsTower() {
             360° TV Wall
           </button>
 
-          <button
-            type="button"
-            className="btn small ghost"
-            style={{ fontSize: 11, fontWeight: 650, height: 28, display: "inline-flex", alignItems: "center", gap: 4 }}
-            onClick={runSimPulse}
-            disabled={!!simulating}
-            title="Sync & refresh live vehicle positions from GPS radar"
-          >
-            <SvgBolt size={11} color="var(--brand)" />
-            <span>{simulating === "pulse" ? "Syncing…" : "Sync GPS"}</span>
-          </button>
+          {import.meta.env.VITE_ETMS_TEST_TOOLS === "true" && (
+            <>
+              <button
+                type="button"
+                className="btn small ghost"
+                style={{ fontSize: 11, fontWeight: 650, height: 28, display: "inline-flex", alignItems: "center", gap: 4 }}
+                onClick={runSimPulse}
+                disabled={!!simulating}
+                title="Sync & refresh live vehicle positions from GPS radar"
+              >
+                <SvgBolt size={11} color="var(--brand)" />
+                <span>{simulating === "pulse" ? "Syncing…" : "Sync GPS"}</span>
+              </button>
 
-          <button
-            type="button"
-            className="btn small ghost"
-            style={{ fontSize: 11, fontWeight: 650, height: 28 }}
-            onClick={() => runSimAlert("overspeed")}
-            disabled={!!simulating}
-            title="Simulate overspeed alert (>80 km/h)"
-          >
-            Test Overspeed
-          </button>
+              <button
+                type="button"
+                className="btn small ghost"
+                style={{ fontSize: 11, fontWeight: 650, height: 28 }}
+                onClick={() => runSimAlert("overspeed")}
+                disabled={!!simulating}
+                title="Simulate overspeed alert (>80 km/h)"
+              >
+                Test Overspeed
+              </button>
 
-          <button
-            type="button"
-            className="btn small ghost"
-            style={{ fontSize: 11, fontWeight: 650, height: 28 }}
-            onClick={() => runSimAlert("halt")}
-            disabled={!!simulating}
-            title="Simulate unscheduled halt alert (>5 mins)"
-          >
-            Test Halt
-          </button>
+              <button
+                type="button"
+                className="btn small ghost"
+                style={{ fontSize: 11, fontWeight: 650, height: 28 }}
+                onClick={() => runSimAlert("halt")}
+                disabled={!!simulating}
+                title="Simulate unscheduled halt alert (>5 mins)"
+              >
+                Test Halt
+              </button>
 
-          <button
-            type="button"
-            className="btn small"
-            onClick={handleToggleRainMode}
-            style={{
-              fontSize: 11,
-              fontWeight: 700,
-              height: 28,
-              background: rainMode ? "#0284c7" : "var(--surface-2)",
-              color: rainMode ? "#ffffff" : "var(--text-1)",
-              border: rainMode ? "1px solid #0284c7" : "1px solid var(--line)",
-            }}
-            title="Toggle Monsoon / Rain Delay Mode (+15m buffer across all routes)"
-          >
-            {rainMode ? "Rain Mode Active (+15m)" : "Rain Mode"}
-          </button>
+              <button
+                type="button"
+                className="btn small"
+                onClick={handleToggleRainMode}
+                style={{
+                  fontSize: 11,
+                  fontWeight: 700,
+                  height: 28,
+                  background: rainMode ? "#0284c7" : "var(--surface-2)",
+                  color: rainMode ? "#ffffff" : "var(--text-1)",
+                  border: rainMode ? "1px solid #0284c7" : "1px solid var(--line)",
+                }}
+                title="Toggle Monsoon / Rain Delay Mode (+15m buffer across all routes)"
+              >
+                {rainMode ? "Rain Mode Active (+15m)" : "Rain Mode"}
+              </button>
+            </>
+          )}
 
           <button
             type="button"

@@ -184,20 +184,12 @@ export default function EtmsRouteLeafletMap({
     const isFs = !!(document.fullscreenElement || document.webkitFullscreenElement);
     if (!isFs) {
       try {
-        if (el.requestFullscreen) {
-          await el.requestFullscreen();
-        } else if (el.webkitRequestFullscreen) {
-          await el.webkitRequestFullscreen();
-        }
+        // In-window modal fullscreen only (no OS fullscreen)
       } catch (err) {}
       setIsFullscreen(true);
     } else {
       try {
-        if (document.exitFullscreen) {
-          await document.exitFullscreen();
-        } else if (document.webkitExitFullscreen) {
-          await document.webkitExitFullscreen();
-        }
+        // In-window modal exit
       } catch (err) {}
       setIsFullscreen(false);
     }
@@ -486,7 +478,7 @@ export default function EtmsRouteLeafletMap({
         L.polyline(finalPoints, {
           color: routeColor,
           weight: isSelected ? 10 : 6,
-          opacity: isSelected ? 0.35 : 0.15,
+          opacity: isSelected ? 0.35 : 0.06,
           lineCap: "round",
           lineJoin: "round",
           interactive: false,
@@ -497,8 +489,8 @@ export default function EtmsRouteLeafletMap({
         const polyline = L.polyline(finalPoints, {
           renderer: svgRenderer,
           color: routeColor,
-          weight: isSelected ? 5.5 : 3.5,
-          opacity: isSelected ? 0.95 : 0.65,
+          weight: isSelected ? 5.5 : 2.5,
+          opacity: isSelected ? 0.95 : 0.18,
           dashArray: "8, 14",
           className: isSelected ? "zf-tv-flow-line-fast" : "zf-tv-flow-line",
           lineCap: "round",
@@ -734,6 +726,7 @@ export default function EtmsRouteLeafletMap({
           iconAnchor: [90, 13],
         });
 
+        if (!isSelected && routes.length > 8) return;
         const clusterMarker = L.marker([badgeLat, cLng], { icon: clusterIcon, zIndexOffset: isSelected ? 350 : 150 })
           .bindTooltip(
             `<strong>${route.route_name}</strong><br/>Geographic Cluster: ${(clusterRadiusM / 1000).toFixed(1)} km radius<br/>Pickups: ${passengerStops.length} Employees<br/>Click to inspect corridor`,
@@ -808,6 +801,7 @@ export default function EtmsRouteLeafletMap({
           iconAnchor: [40, 13],
         });
 
+        if (!isSelected && routes.length > 8) return;
         const carMarker = L.marker(carPt, {
           icon: carIcon,
           zIndexOffset: isSelected ? 1500 : 500,
@@ -855,15 +849,15 @@ export default function EtmsRouteLeafletMap({
       className={`etms-route-map-wrapper ${isFullscreen ? "is-fullscreen" : ""}`}
       style={{
         position: isFullscreen ? "fixed" : "relative",
-        top: isFullscreen ? 0 : undefined,
-        left: isFullscreen ? 0 : undefined,
-        right: isFullscreen ? 0 : undefined,
-        bottom: isFullscreen ? 0 : undefined,
-        width: isFullscreen ? "100vw" : "100%",
+        top: isFullscreen ? 12 : undefined,
+        left: isFullscreen ? 12 : undefined,
+        right: isFullscreen ? 12 : undefined,
+        bottom: isFullscreen ? 12 : undefined,
+        width: isFullscreen ? "calc(100vw - 24px)" : "100%",
         maxWidth: "100%",
-        height: isFullscreen ? "100vh" : undefined,
+        height: isFullscreen ? "calc(100vh - 24px)" : undefined,
         zIndex: isFullscreen ? 2147483647 : 1,
-        borderRadius: isFullscreen ? 0 : 12,
+        borderRadius: 12,
         overflow: "hidden",
         border: isFullscreen ? "none" : "1px solid var(--line)",
         background: "#0f172a",
@@ -1178,7 +1172,7 @@ export default function EtmsRouteLeafletMap({
         ref={mapContainerRef}
         style={{
           width: "100%",
-          height: isFullscreen ? "100vh" : 390,
+          height: isFullscreen ? "calc(100vh - 24px)" : 390,
           background: "#e2e8f0",
         }}
       />

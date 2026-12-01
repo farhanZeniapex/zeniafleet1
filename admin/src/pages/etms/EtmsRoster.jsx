@@ -866,30 +866,6 @@ export default function EtmsRoster() {
                 ))
               )}
             </select>
-            <button
-              type="button"
-              onClick={() => setSiteOpen(true)}
-              className="btn small"
-              style={{
-                height: 32,
-                padding: "0 10px",
-                fontSize: 11.5,
-                fontWeight: 650,
-                borderRadius: 6,
-                background: "var(--surface)",
-                border: "1px solid var(--line)",
-                color: "var(--brand, #0284c7)",
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 4,
-                cursor: "pointer",
-                whiteSpace: "nowrap",
-              }}
-              title="Register new office campus"
-            >
-              <span style={{ fontWeight: 800 }}>+</span>
-              <span>New Campus</span>
-            </button>
           </div>
         </div>
 

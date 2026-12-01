@@ -537,7 +537,8 @@ async function optimizeRoutes({
       }
     });
 
-    if (totalCabsShort > 0) {
+    const totalAvailableCabs = Object.values(originalGarageCounts).reduce((a, b) => a + b, 0);
+    if (totalCabsShort > 0 && totalAvailableCabs < clusters.length) {
       garageDeficit = {
         total_cabs_short: totalCabsShort,
         total_seats_short: totalSeatsShort,

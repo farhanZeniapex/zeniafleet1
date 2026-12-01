@@ -915,20 +915,24 @@ export default function RouteExportStudio({
         <div
           className="no-print"
           style={{
-            width: 340,
-            minWidth: 320,
-            maxWidth: 360,
+            width: 290,
+            minWidth: 270,
+            maxWidth: 300,
             background: "var(--surface)",
             borderRight: "1px solid var(--line)",
-            padding: 16,
+            padding: 10,
             display: "flex",
             flexDirection: "column",
-            gap: 14,
+            gap: 8,
             overflowY: "auto",
+            position: "sticky",
+            top: 56,
+            maxHeight: "calc(100vh - 64px)",
+            alignSelf: "flex-start",
           }}
         >
           {/* Section 1: Company & Branch Scope */}
-          <div style={{ background: "var(--surface-2, rgba(0,0,0,0.02))", border: "1px solid var(--line)", borderRadius: 8, padding: 12 }}>
+          <div style={{ background: "var(--surface-2, rgba(0,0,0,0.02))", border: "1px solid var(--line)", borderRadius: 8, padding: 8 }}>
             <div style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.05em", color: "var(--text-3)", marginBottom: 8, display: "flex", alignItems: "center", gap: 5 }}>
               <SvgBuilding size={13} color="var(--brand)" /> 1. Company & Branch Scope
             </div>
@@ -983,7 +987,7 @@ export default function RouteExportStudio({
           </div>
 
           {/* Section 2: Timeline & Direction */}
-          <div style={{ background: "var(--surface-2, rgba(0,0,0,0.02))", border: "1px solid var(--line)", borderRadius: 8, padding: 12 }}>
+          <div style={{ background: "var(--surface-2, rgba(0,0,0,0.02))", border: "1px solid var(--line)", borderRadius: 8, padding: 8 }}>
             <div style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.05em", color: "var(--text-3)", marginBottom: 8, display: "flex", alignItems: "center", gap: 5 }}>
               <SvgClock size={13} color="var(--brand)" /> 2. Timeline & Shift
             </div>
@@ -1043,7 +1047,7 @@ export default function RouteExportStudio({
           </div>
 
           {/* Section 3: Granular Route Multi-Select */}
-          <div style={{ background: "var(--surface-2, rgba(0,0,0,0.02))", border: "1px solid var(--line)", borderRadius: 8, padding: 12 }}>
+          <div style={{ background: "var(--surface-2, rgba(0,0,0,0.02))", border: "1px solid var(--line)", borderRadius: 8, padding: 8 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
               <div style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.05em", color: "var(--text-3)", display: "flex", alignItems: "center", gap: 5 }}>
                 <SvgPin size={13} color="var(--brand)" /> 3. Route Selection
@@ -1177,7 +1181,7 @@ export default function RouteExportStudio({
           </div>
 
           {/* Section 4: Included Columns Checklist */}
-          <div style={{ background: "var(--surface-2, rgba(0,0,0,0.02))", border: "1px solid var(--line)", borderRadius: 8, padding: 12 }}>
+          <div style={{ background: "var(--surface-2, rgba(0,0,0,0.02))", border: "1px solid var(--line)", borderRadius: 8, padding: 8 }}>
             <div style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.05em", color: "var(--text-3)", marginBottom: 8 }}>
               4. Included Columns & Data
             </div>
@@ -1215,7 +1219,7 @@ export default function RouteExportStudio({
           </div>
 
           {/* Section 5: Export Actions */}
-          <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: "auto" }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 4 }}>
             <button
               type="button"
               onClick={handleExportExcel}

@@ -1769,6 +1769,16 @@ export default function EtmsRoutePlanning() {
                   </option>
                 ))}
               </select>
+              {!cust.customers.length && (
+                <button
+                  type="button"
+                  className="btn small"
+                  onClick={() => navigate("/corporate/clients")}
+                  style={{ height: 28, fontSize: 11, fontWeight: 700, padding: "0 10px", background: "#191922", color: "#fff", border: "none", borderRadius: 5, cursor: "pointer" }}
+                >
+                  + Register Corporate Client
+                </button>
+              )}
             </div>
 
             {/* Campus / Facility */}
@@ -3237,14 +3247,14 @@ export default function EtmsRoutePlanning() {
               </div>
 
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "center" }}>
-                {date !== "2026-12-11" && (
+                {!cust.customers.length && (
                   <button
                     type="button"
                     className="btn small"
-                    style={{ fontSize: 11.5, fontWeight: 700, borderRadius: 6, border: "1px solid var(--brand, #ea580c)", background: "rgba(234, 88, 12, 0.08)", color: "var(--brand, #ea580c)", cursor: "pointer" }}
-                    onClick={() => setDate("2026-12-11")}
+                    style={{ fontSize: 11.5, fontWeight: 700, borderRadius: 6, border: "none", background: "#191922", color: "#ffffff", cursor: "pointer", padding: "0 12px" }}
+                    onClick={() => navigate("/corporate/clients")}
                   >
-                    📅 Switch to 11 Dec 2026 (738 Riders & Active Trips)
+                    + Register Corporate Client / Campus
                   </button>
                 )}
                 <button
@@ -3280,7 +3290,8 @@ export default function EtmsRoutePlanning() {
       {/* 4. OPTIMIZED VRP PLAN RESULTS (HIGH-DENSITY CONSOLE) */}
       {activePlan && viewMode !== "roster" && (
         <>
-          {/* FLEET INVENTORY SHORTAGE WARNING BANNER */}
+          <div style={{ display: "flex", gap: 8, alignItems: "flex-start", marginBottom: 6, flexWrap: "wrap" }}>
+{/* FLEET INVENTORY SHORTAGE WARNING BANNER */}
           {(activePlan.garage_deficit || activePlan.summary?.fleet_sourcing?.garage_deficit) && (
             (() => {
               const def = activePlan.garage_deficit || activePlan.summary?.fleet_sourcing?.garage_deficit;
@@ -3290,8 +3301,8 @@ export default function EtmsRoutePlanning() {
                     background: "rgba(220, 38, 38, 0.08)",
                     border: "1.5px solid #dc2626",
                     borderRadius: 8,
-                    padding: "10px 14px",
-                    marginBottom: 12,
+                    padding: "4px 10px",
+                    marginBottom: 0, flex: 1, minWidth: 280,
                     display: "flex",
                     justifyContent: "space-between",
                     alignItems: "center",
@@ -3300,20 +3311,12 @@ export default function EtmsRoutePlanning() {
                   }}
                 >
                   <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
-                    <span style={{ fontSize: 20, marginTop: -2 }}>⚠️</span>
+                    <span style={{ fontSize: 13 }}>⚠️</span>
                     <div>
                       <div style={{ fontSize: 13, fontWeight: 750, color: "#991b1b", display: "flex", alignItems: "center", gap: 6 }}>
-                        <span>Garage Inventory Shortage: {def.total_cabs_short} Cabs Deficit ({def.total_seats_short} Seats Needed)</span>
-                        <span style={{ fontSize: 10, background: "#dc2626", color: "#fff", padding: "1px 6px", borderRadius: 4, fontWeight: 700 }}>DEFICIT ALERT</span>
+                        <span>{def.total_cabs_short} Cabs Deficit ({def.total_seats_short} Seats)</span>
                       </div>
-                      <div style={{ fontSize: 11.5, color: "#7f1d1d", marginTop: 3 }}>
-                        Active route demand exceeds available garage inventory &amp; 3-round driver duty limits. Add vehicles in Fleet Mix &amp; Stock or dispatch Market Spot Cabs.
-                        {def.shortage_details?.length > 0 && (
-                          <span style={{ marginLeft: 6, fontWeight: 600 }}>
-                            Shortfall: {def.shortage_details.map((s) => `${s.shortage}x ${s.label} (Need: ${s.needed}, Have: ${s.available})`).join(" · ")}
-                          </span>
-                        )}
-                      </div>
+                      
                     </div>
                   </div>
 
@@ -3351,13 +3354,13 @@ export default function EtmsRoutePlanning() {
 
           {/* OVERFLOW POOL SMART ALERT BOX (Zero Clutter, Clean Table on Expand) */}
           {activePlan.overflow_employees?.length > 0 && (
-            <div style={{ marginBottom: 10 }}>
+            <div style={{ marginBottom: 0, flex: 1, minWidth: 280 }}>
               <div
                 style={{
                   background: "rgba(217, 119, 6, 0.08)",
                   border: "1px solid rgba(217, 119, 6, 0.3)",
                   borderRadius: 6,
-                  padding: "6px 12px",
+                  padding: "4px 10px",
                   display: "flex",
                   justifyContent: "space-between",
                   alignItems: "center",
@@ -3369,11 +3372,9 @@ export default function EtmsRoutePlanning() {
                 <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11.5, overflow: "hidden", textOverflow: "ellipsis" }}>
                   <span style={{ fontSize: 13 }}>⚠️</span>
                   <strong style={{ color: "#b45309" }}>
-                    Routing Demand Alert: {activePlan.overflow_employees.length} Unassigned Outlier{activePlan.overflow_employees.length > 1 ? "s" : ""}
+                    {activePlan.overflow_employees.length} Unassigned Outlier{activePlan.overflow_employees.length > 1 ? "s" : ""}
                   </strong>
-                  <span style={{ color: "var(--text-3)", fontSize: 11, overflow: "hidden", textOverflow: "ellipsis" }}>
-                    · Active corridors reached max capacity. Dedicated feeder cab or market dispatch recommended to prevent detour delay.
-                  </span>
+                  
                 </div>
 
                 <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
@@ -3438,7 +3439,8 @@ export default function EtmsRoutePlanning() {
                 </div>
               </div>
 
-              {/* Collapsible Smart Drawer Table for Outlier Employees */}
+              
+          {/* Collapsible Smart Drawer Table for Outlier Employees */}
               {showOverflowDrawer && (
                 <div
                   style={{
@@ -3485,12 +3487,14 @@ export default function EtmsRoutePlanning() {
                           </td>
                         </tr>
                       ))}
+
                     </tbody>
                   </table>
                 </div>
               )}
             </div>
           )}
+          </div>
 
           {activePlan.cross_branch_opportunities?.length > 0 && (
             <div style={{ background: "rgba(2, 132, 199, 0.08)", border: "1px solid rgba(2, 132, 199, 0.3)", borderRadius: 8, padding: "8px 14px", marginBottom: 10, fontSize: 11.5, color: "#0369a1", fontWeight: 600 }}>
