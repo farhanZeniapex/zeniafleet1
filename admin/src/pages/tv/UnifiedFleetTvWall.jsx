@@ -174,7 +174,8 @@ export default function UnifiedFleetTvWall() {
   const [mapTheme, setMapTheme] = useState("dark_noc"); // "dark_noc" | "satellite" | "street"
 
   // Commute Direction & Cluster Circle Visibility Controls
-  const [showCircles, setShowCircles] = useState(true);
+  const [showCircles, setShowCircles] = useState(false);
+  const [showAllRoutes, setShowAllRoutes] = useState(false);
   const [dismissedAlarmIds, setDismissedAlarmIds] = useState(() => new Set());
   const [tickerDismissed, setTickerDismissed] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(false);
@@ -435,6 +436,8 @@ export default function UnifiedFleetTvWall() {
       const hubLng = Number(siteObj?.lng) || 72.6178;
       let hasNew = false;
 
+      const pendingTrips = [];
+
       for (const c of corporateVehicles) {
         if (!c.trip_id) continue;
         const cacheKey = `${c.trip_id}-${c.direction}`;
@@ -461,24 +464,36 @@ export default function UnifiedFleetTvWall() {
         const cHubLng = Number(cSite?.lng) || hubLng;
 
         if (stopCoords.length > 0) {
-          // Flow direction:
-          // Logout (Drop): Hub -> Stop 1 -> Stop 2 -> ... -> Stop N
-          // Login (Pickup): Stop 1 -> Stop 2 -> ... -> Stop N -> Hub
           const waypoints = (c.direction || "logout") === "logout"
             ? [[cHubLat, cHubLng], ...stopCoords]
             : [...stopCoords, [cHubLat, cHubLng]];
-
-          const snapped = await getSnappedRoadRoute(waypoints);
-          if (snapped && snapped.length > 2) {
-            routeCacheRef.current[cacheKey] = snapped;
-            routeCacheRef.current[c.trip_id] = snapped;
-            hasNew = true;
-          }
+          pendingTrips.push({ trip_id: c.trip_id, cacheKey, waypoints });
         }
       }
 
       if (isMounted && hasNew) {
         setSnappedRoutes({ ...routeCacheRef.current });
+      }
+
+      // Fetch OSRM road-snapped routes in small batches and update map progressively
+      const BATCH_SIZE = 4;
+      for (let i = 0; i < pendingTrips.length; i += BATCH_SIZE) {
+        if (!isMounted) break;
+        const batch = pendingTrips.slice(i, i + BATCH_SIZE);
+        let batchUpdated = false;
+        await Promise.all(
+          batch.map(async (item) => {
+            const snapped = await getSnappedRoadRoute(item.waypoints);
+            if (snapped && snapped.length > 2) {
+              routeCacheRef.current[item.cacheKey] = snapped;
+              routeCacheRef.current[item.trip_id] = snapped;
+              batchUpdated = true;
+            }
+          })
+        );
+        if (isMounted && batchUpdated) {
+          setSnappedRoutes({ ...routeCacheRef.current });
+        }
       }
     };
 
@@ -881,6 +896,7 @@ export default function UnifiedFleetTvWall() {
 
         const palette = c.palette || TV_ROUTE_PALETTE[cIdx % TV_ROUTE_PALETTE.length];
         const isSelected = selectedVehicleId === c.id;
+        if (!showAllRoutes && !isSelected) return;
         const hasSelection = !!selectedVehicleId;
         const isDimmed = hasSelection && !isSelected;
 
@@ -1238,7 +1254,7 @@ export default function UnifiedFleetTvWall() {
         hasFittedRef.current = true;
       } catch (_) {}
     }
-  }, [filteredVehicles, corporateVehicles, activeFilter, clientFilter, allCompanySites, selectedVehicleId, snappedRoutes, showCircles, effectiveDirection]);
+  }, [filteredVehicles, corporateVehicles, activeFilter, clientFilter, allCompanySites, selectedVehicleId, snappedRoutes, showCircles, showAllRoutes, effectiveDirection]);
 
   // Manual corporate client switch handler (Zoom/Fly ONLY on explicit user click, never on 15s background poll)
   const handleClientFilterChange = (newClientId) => {
@@ -2480,6 +2496,29 @@ export default function UnifiedFleetTvWall() {
                 </button>
               ))}
             </div>
+
+            <button
+              type="button"
+              onClick={() => setShowAllRoutes((prev) => !prev)}
+              title="Toggle between Selected Cab Route Only (Clean NOC) and All Routes"
+              style={{
+                background: showAllRoutes ? "rgba(2, 132, 199, 0.25)" : "rgba(8, 12, 22, 0.9)",
+                color: showAllRoutes ? "#38bdf8" : "#e2e8f0",
+                border: showAllRoutes ? "1px solid rgba(56, 189, 248, 0.5)" : "1px solid rgba(255,255,255,0.14)",
+                borderRadius: 6,
+                padding: "5px 10px",
+                fontSize: 10.5,
+                fontWeight: 700,
+                cursor: "pointer",
+                backdropFilter: "blur(8px)",
+                display: "flex",
+                alignItems: "center",
+                gap: 5,
+              }}
+            >
+              <span>🛣️</span>
+              <span>{showAllRoutes ? "Routes: ALL" : "Routes: Selected"}</span>
+            </button>
 
             <button
               type="button"

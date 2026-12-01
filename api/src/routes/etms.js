@@ -1743,6 +1743,7 @@ router.post("/routes/optimize", async (req, res) => {
         routes: combinedRoutes,
         overflow_employees: combinedOverflow,
         cross_branch_opportunities: combinedCrossBranch,
+        garage_deficit: aggregateDeficit.total_cabs_short > 0 ? aggregateDeficit : null,
       });
     }
 

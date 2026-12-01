@@ -160,13 +160,31 @@ export default function EtmsRoutePlanning() {
     try { localStorage.setItem("etms_active_direction", newDir); } catch (_) {}
   };
 
-  const [maxSeats, setMaxSeats] = useState("auto");
+  const savedFleetCfg = (() => {
+    try {
+      const raw = localStorage.getItem("etms_fleet_config_v1");
+      return raw ? JSON.parse(raw) : null;
+    } catch { return null; }
+  })();
+
+  const [maxSeats, setMaxSeats] = useState(() => savedFleetCfg?.maxSeats || "auto");
   const [showFleetModal, setShowFleetModal] = useState(false);
   const [fleetMode, setFleetMode] = useState("mix"); // "mix" (allowed sizes) | "inventory" (exact stock count)
-  const [fleetMix, setFleetMix] = useState([12, 8, 4]); // default 12S, 8S, 4S
-  const [customSeaters, setCustomSeaters] = useState([4, 6, 7, 8, 12]); // available seater choices
+  const [fleetMix, setFleetMix] = useState(() => Array.isArray(savedFleetCfg?.fleetMix) ? savedFleetCfg.fleetMix : [12, 8, 4]);
+  const [customSeaters, setCustomSeaters] = useState(() => Array.isArray(savedFleetCfg?.customSeaters) ? savedFleetCfg.customSeaters : [4, 6, 7, 8, 12]);
   const [newSeaterInput, setNewSeaterInput] = useState("");
-  const [fleetInventory, setFleetInventory] = useState({ 12: 2, 8: 3, 7: 4, 6: 4, 4: 5 }); // available cabs per capacity
+  const [fleetInventory, setFleetInventory] = useState(() => (savedFleetCfg?.fleetInventory && typeof savedFleetCfg.fleetInventory === "object") ? savedFleetCfg.fleetInventory : { 12: 2, 8: 3, 7: 4, 6: 4, 4: 5 });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("etms_fleet_config_v1", JSON.stringify({
+        maxSeats,
+        fleetMix,
+        customSeaters,
+        fleetInventory,
+      }));
+    } catch {}
+  }, [maxSeats, fleetMix, customSeaters, fleetInventory]);
   const [showOverflowDrawer, setShowOverflowDrawer] = useState(false); // Collapsible smart alert for spillover demand
   const dateInputRef = useRef(null);
   const [showSizingCalc, setShowSizingCalc] = useState(false);
@@ -2368,30 +2386,6 @@ export default function EtmsRoutePlanning() {
             </span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              setViewMode("map");
-              setTimeout(() => window.dispatchEvent(new Event("resize")), 100);
-            }}
-            style={{
-              padding: "8px 14px",
-              fontSize: 12.5,
-              fontWeight: 700,
-              color: viewMode === "map" ? "var(--brand, #ea580c)" : "var(--text-2)",
-              background: viewMode === "map" ? "rgba(234, 88, 12, 0.08)" : "transparent",
-              border: "none",
-              borderBottom: viewMode === "map" ? "2px solid var(--brand, #ea580c)" : "2px solid transparent",
-              borderRadius: "6px 6px 0 0",
-              cursor: "pointer",
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 6,
-            }}
-          >
-            <SvgMap size={12} color="currentColor" />
-            <span>Full Map Focus</span>
-          </button>
 
           <button
             type="button"
@@ -2415,7 +2409,7 @@ export default function EtmsRoutePlanning() {
             }}
           >
             <SvgTable size={12} color="currentColor" />
-            <span>Corridor Table</span>
+            <span>Table View</span>
           </button>
 
           <button
@@ -2439,7 +2433,7 @@ export default function EtmsRoutePlanning() {
             }}
           >
             <SvgCalendar size={12} color="currentColor" />
-            <span>Unassigned Demand</span>
+            <span>Unassigned</span>
             <span
               style={{
                 fontSize: 10,
@@ -3307,7 +3301,7 @@ export default function EtmsRoutePlanning() {
                         <span style={{ fontSize: 10, background: "#dc2626", color: "#fff", padding: "1px 6px", borderRadius: 4, fontWeight: 700 }}>DEFICIT ALERT</span>
                       </div>
                       <div style={{ fontSize: 11.5, color: "#7f1d1d", marginTop: 3 }}>
-                        Aapke garage me gadiyan kam hain! Active routes demand exceeds garage stock.
+                        Active route demand exceeds available garage inventory &amp; 3-round driver duty limits. Add vehicles in Fleet Mix &amp; Stock or dispatch Market Spot Cabs.
                         {def.shortage_details?.length > 0 && (
                           <span style={{ marginLeft: 6, fontWeight: 600 }}>
                             Shortfall: {def.shortage_details.map((s) => `${s.shortage}x ${s.label} (Need: ${s.needed}, Have: ${s.available})`).join(" · ")}
@@ -4166,6 +4160,11 @@ export default function EtmsRoutePlanning() {
                 onClick={() => {
                   setShowFleetModal(false);
                   setMaxSeats("custom_mix");
+                  if (activePlan) {
+                    setTimeout(() => {
+                      handleOptimize();
+                    }, 60);
+                  }
                 }}
               >
                 Save Settings

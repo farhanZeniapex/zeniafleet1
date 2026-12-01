@@ -349,9 +349,15 @@ async function optimizeRoutes({
           }
         }
         if (!picked) {
-          // Fallback: pick smallest available capacity that can fit corridorDensity
+          // Fallback 1: pick smallest available capacity in garage that can fit corridorDensity
           const fitting = allowedCapacities.filter((c) => (invCounts[c] || 0) > 0 && c >= corridorDensity);
-          picked = fitting.length > 0 ? fitting[fitting.length - 1] : allowedCapacities[0];
+          if (fitting.length > 0) {
+            picked = fitting[fitting.length - 1];
+          } else {
+            // Fallback 2: pick largest remaining capacity in garage (e.g. 7S or 6S when 8S is exhausted)
+            const anyAvail = allowedCapacities.filter((c) => (invCounts[c] || 0) > 0);
+            picked = anyAvail.length > 0 ? anyAvail[0] : (allowedCapacities.includes(6) ? 6 : allowedCapacities[allowedCapacities.length - 1]);
+          }
         }
         if (picked) {
           targetCap = Math.min(picked, maxAllowedCapacity);
