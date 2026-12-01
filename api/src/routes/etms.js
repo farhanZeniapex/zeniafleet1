@@ -5587,7 +5587,7 @@ router.get("/analytics/scorecard", async (req, res) => {
  * Marks trips stuck in `allocated` or `in_progress` past `ride_date < TODAY()` (or > 4h past shift)
  * as `auto_closed` so vehicles are freed for upcoming shifts.
  */
-router.post("/maintenance/close-stale-trips", async (req, res) => {
+router.post("/trips/close-stale", async (req, res) => {
   try {
     const cutoffDate = new Date(Date.now() - 4 * 60 * 60 * 1000).toISOString().slice(0, 10);
     const [staleTrips] = await sequelize.query(
