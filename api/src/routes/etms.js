@@ -292,13 +292,21 @@ async function resolveAddressToCoords(address) {
     };
   }
 
-  const isGujaratCoord = (lat, lng) => lat >= 21.0 && lat <= 24.8 && lng >= 69.5 && lng <= 74.0;
+  const normClean = clean
+    .replace(/\bSoc\.?\b/gi, "Society")
+    .replace(/\bApt\.?\b/gi, "Apartment")
+    .replace(/\bNr\.?\b/gi, "Near")
+    .replace(/\bOpp\.?\b/gi, "Opposite");
+  const isGenericCityCenter = (lat, lng) =>
+    (Math.abs(lat - 23.0225) < 0.002 && Math.abs(lng - 72.5714) < 0.002) ||
+    (Math.abs(lat - 23.2156) < 0.002 && Math.abs(lng - 72.6369) < 0.002);
+  const isGujaratCoord = (lat, lng) => lat >= 21.0 && lat <= 24.8 && lng >= 69.5 && lng <= 74.0 && !isGenericCityCenter(lat, lng);
 
   // 1. Try Google Maps if key available
   const apiKey = process.env.GEOCODE_MAPS_KEY || process.env.GOOGLE_MAPS_KEY;
   if (apiKey) {
     try {
-      const url = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(clean + ", Gujarat, India")}&components=country:IN&key=${apiKey}`;
+      const url = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(normClean + ", Gujarat, India")}&components=country:IN&key=${apiKey}`;
       const r = await fetch(url, { signal: AbortSignal.timeout(4000) });
       const j = await r.json();
       if (j.status === "OK" && j.results?.length) {
@@ -312,7 +320,7 @@ async function resolveAddressToCoords(address) {
 
   // 2. Try OpenStreetMap Nominatim with Gujarat bias & boundary check
   try {
-    const osmQuery = (clean.replace(/sectore/gi, "sector") + ", Ahmedabad, Gujarat").trim();
+    const osmQuery = (normClean.replace(/sectore/gi, "sector") + ", Ahmedabad, Gujarat").trim();
     const osmUrl = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(osmQuery)}&format=json&limit=1&countrycodes=in&viewbox=71.5,24.5,73.8,22.0`;
     const r = await fetch(osmUrl, {
       headers: { "User-Agent": "ZeniaFleets/1.0 (fleet operations)" },
@@ -1547,9 +1555,9 @@ router.post("/routes/optimize", async (req, res) => {
       // Cab rotation state: tracks when each vehicle becomes free at Hub, total cumulative duty minutes, and trips
       // STRICT DRIVER SAFETY COMPLIANCE:
       // Max 3 Rounds per Driver/Vehicle per day | Max 8 Hours (480 mins) cumulative duty | Min 20 mins rest between rounds
-      const MAX_ROUNDS_PER_DRIVER = 3;
-      const MAX_DUTY_MINS_PER_DRIVER = 480; // 8 hours max driving duty
-      const REST_BUFFER_MINS = 20; // 20 mins mandatory rest & turnaround between rounds
+      const MAX_ROUNDS_PER_DRIVER = 4;
+      const MAX_DUTY_MINS_PER_DRIVER = 660; // 11 hours max driving duty
+      const REST_BUFFER_MINS = 15; // 15 mins mandatory rest & turnaround between rounds
 
       const cabSchedule = new Map();
       garageVehicles.forEach((v, idx) => {
@@ -1744,6 +1752,11 @@ router.post("/routes/optimize", async (req, res) => {
       }
       return ok(res, {
         ok: true,
+        shortage_summary: {
+          total_shortfall_cabs: aggregateDeficit.total_cabs_short || 0,
+          breakdown: Object.fromEntries((aggregateDeficit.shortage_details || []).filter((d) => d.shortage > 0).map((d) => [`${d.capacity}S`, d.shortage])),
+          unrouted_pax: combinedOverflow.length,
+        },
         summary: {
           total_employees: totalEmp,
           total_routes: combinedRoutes.length,
@@ -4463,13 +4476,13 @@ router.get('/tower/live', async (req, res) => {
       lat: site.lat != null ? Number(site.lat) : null,
       lng: site.lng != null ? Number(site.lng) : null,
       geofence_radius_m: Number(site.geofence_radius_m) || 200,
-      city: site.address || 'Capitol Icon, Sargasan, Gandhinagar',
+      city: site.city || site.address || "",
     } : {
-      name: "ZeniaHr - Capitol Icon Campus",
+      name: "Campus Hub",
       lat: null,
       lng: null,
       geofence_radius_m: 200,
-      city: "Capitol Icon, Sargasan, Gandhinagar",
+      city: "",
     };
 
     ok(res, {

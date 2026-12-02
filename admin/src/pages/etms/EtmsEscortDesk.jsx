@@ -46,7 +46,7 @@ export default function EtmsEscortDesk() {
         body: { trip_id: assignModalTrip.id, escort_id: selectedEscortId ? Number(selectedEscortId) : null },
       });
       setAssignModalTrip(null);
-      showToast("�️ Security Escort successfully assigned to nocturnal trip!");
+      showToast("Security Escort successfully assigned to nocturnal trip!");
       deskQ.reload();
     } catch (e) {
       alert(e.message || "Failed to assign escort");
@@ -71,7 +71,7 @@ export default function EtmsEscortDesk() {
       });
       setAddGuardModalOpen(false);
       setNewGuard({ name: "", phone: "", gender: "M", agency: "SIS Security Services" });
-      showToast("✅ Security Guard registered into ETMS roster!");
+      showToast("Security Guard registered into ETMS roster!");
       deskQ.reload();
     } catch (err) {
       alert(err.message || "Failed to register guard");
@@ -95,7 +95,7 @@ export default function EtmsEscortDesk() {
         },
       });
       setSignOffStop(null);
-      showToast("✅ Digital Safe-Drop Sign-off recorded with tamper-proof audit trail!");
+      showToast("Digital Safe-Drop Sign-off recorded with tamper-proof audit trail!");
       deskQ.reload();
     } catch (e) {
       alert(e.message || "Failed to sign-off safe drop");
@@ -201,14 +201,14 @@ export default function EtmsEscortDesk() {
           onClick={() => setActiveTab("trips")}
           className={`etms-tab ${activeTab === "trips" ? "active" : ""}`}
         >
-          � Nocturnal Trips &amp; Guard Allocation ({nightTrips.length})
+          Nocturnal Trips &amp; Guard Allocation ({nightTrips.length})
         </button>
 
         <button
           onClick={() => setActiveTab("guards")}
           className={`etms-tab ${activeTab === "guards" ? "active" : ""}`}
         >
-          � Security Guards Master ({escorts.length})
+          Security Guards Master ({escorts.length})
         </button>
       </div>
 
@@ -271,7 +271,7 @@ export default function EtmsEscortDesk() {
                         {t.shift?.code || "NIGHT"} ({t.direction === "login" ? "Pick-up" : "Drop"})
                       </div>
                       <div style={{ fontSize: 11, color: "#86198f", fontWeight: 600 }}>
-                        � {t.shift?.name || "Nocturnal Shift"}
+                        {t.shift?.name || "Nocturnal Shift"}
                       </div>
                     </td>
 
@@ -287,12 +287,12 @@ export default function EtmsEscortDesk() {
                     <td style={{ padding: "12px 14px" }}>
                       <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                         <span style={{ fontWeight: 800, color: t.female_count > 0 ? "#c026d3" : "var(--text-3)" }}>
-                          � {t.female_count} Female{t.female_count === 1 ? "" : "s"}
+                          {t.female_count} Female{t.female_count === 1 ? "" : "s"}
                         </span>
                       </div>
                       {t.female_first_or_last && (
                         <div style={{ fontSize: 10, background: "#fdf2f8", color: "#be185d", padding: "2px 6px", borderRadius: 4, marginTop: 4, fontWeight: 700, display: "inline-block" }}>
-                          ⚠️ First Pick / Last Drop
+                          First Pick / Last Drop
                         </div>
                       )}
                     </td>
@@ -302,14 +302,14 @@ export default function EtmsEscortDesk() {
                       {t.escort ? (
                         <div>
                           <div style={{ fontWeight: 700, color: "var(--ok)", display: "flex", alignItems: "center", gap: 4 }}>
-                            <span>�️</span>
+                            <span></span>
                             <span>{t.escort.name}</span>
                           </div>
                           <div style={{ fontSize: 11, color: "var(--text-3)" }}>Mobile: {t.escort.phone || "On File"}</div>
                         </div>
                       ) : (
                         <span style={{ color: "var(--bad)", fontWeight: 700, fontSize: 12 }}>
-                          ❌ No Escort Guard
+                          No Escort Guard
                         </span>
                       )}
                     </td>
@@ -324,7 +324,7 @@ export default function EtmsEscortDesk() {
                         background: t.is_compliant ? "var(--ok-50, rgba(30, 142, 90, 0.08))" : "var(--bad-50, rgba(217, 54, 62, 0.08))",
                         color: t.is_compliant ? "var(--ok)" : "var(--bad)",
                       }}>
-                        {t.is_compliant ? "✓ COMPLIANT" : "⚠️ ESCORT REQUIRED"}
+                        {t.is_compliant ? "✓ COMPLIANT" : "ESCORT REQUIRED"}
                       </span>
                     </td>
 
@@ -345,7 +345,7 @@ export default function EtmsEscortDesk() {
                             setSelectedEscortId(t.escort_id ? String(t.escort_id) : (escorts[0]?.id ? String(escorts[0].id) : ""));
                           }}
                         >
-                          {t.escort ? "Change Guard" : "�️ Assign Guard"}
+                          {t.escort ? "Change Guard" : "Assign Guard"}
                         </button>
 
                         {/* Sign-off button if stops available */}
@@ -358,7 +358,7 @@ export default function EtmsEscortDesk() {
                               setSignOffStop({ ...femaleStop, trip_id: t.id });
                             }}
                           >
-                            ✍️ Sign-Off Drop
+                            Sign-Off Drop
                           </button>
                         )}
                       </div>
@@ -451,13 +451,13 @@ export default function EtmsEscortDesk() {
                 <tr key={esc.id} style={{ borderBottom: "1px solid var(--surface-2)" }}>
                   <td style={{ padding: "12px 14px" }}>
                     <div style={{ fontWeight: 800, color: "var(--text-1)", display: "flex", alignItems: "center", gap: 6 }}>
-                      <span>�️</span>
+                      <span></span>
                       <span>{esc.name}</span>
                     </div>
                     <div style={{ fontSize: 11, color: "var(--text-3)" }}>Guard ID: SEC-{esc.id}-NOC</div>
                   </td>
                   <td style={{ padding: "12px 14px" }}>
-                    <span style={{ fontWeight: 600 }}>{esc.gender === "F" ? "� Female Guard" : "� Male Guard"}</span>
+                    <span style={{ fontWeight: 600 }}>{esc.gender === "F" ? "Female Guard" : "Male Guard"}</span>
                   </td>
                   <td style={{ padding: "12px 14px", fontWeight: 600 }}>
                     {esc.phone || "9825099887"}
@@ -487,7 +487,7 @@ export default function EtmsEscortDesk() {
       {/* Assign Guard Modal */}
       {assignModalTrip && (
         <Modal
-          title={`�️ Assign Security Escort to Trip #${assignModalTrip.id}`}
+          title={`Assign Security Escort to Trip #${assignModalTrip.id}`}
           onClose={() => setAssignModalTrip(null)}
           actions={
             <div style={{ display: "flex", gap: 10 }}>
@@ -626,7 +626,7 @@ export default function EtmsEscortDesk() {
       {/* Safe Drop Sign-Off Modal */}
       {signOffStop && (
         <Modal
-          title="✍️ Digital Doorstep Safe-Drop Sign-Off"
+          title="Digital Doorstep Safe-Drop Sign-Off"
           onClose={() => setSignOffStop(null)}
           actions={
             <div style={{ display: "flex", gap: 10 }}>

@@ -334,11 +334,11 @@ export default function EtmsSos() {
                           )}
                         </div>
                         <div className="sub" style={{ fontSize: 11 }}>
-                          � {s.employee?.phone || "-"}
+                          {s.employee?.phone || "-"}
                         </div>
                         {s.employee?.emergency_contact && (
                           <div style={{ fontSize: 11, color: "var(--brand)", marginTop: 2 }}>
-                            � Next-of-Kin: <strong>{s.employee.emergency_contact}</strong>
+                            Next-of-Kin: <strong>{s.employee.emergency_contact}</strong>
                           </div>
                         )}
                         {s.map_url && (
@@ -348,7 +348,7 @@ export default function EtmsSos() {
                             rel="noreferrer"
                             style={{ fontSize: 11, color: "var(--brand)", textDecoration: "underline", display: "inline-block", marginTop: 2 }}
                           >
-                            � View Live GPS Pin on Google Maps ↗
+                            View Live GPS Pin on Google Maps ↗
                           </a>
                         )}
                       </td>
@@ -501,7 +501,7 @@ export default function EtmsSos() {
                             display: "inline-block",
                           }}
                         >
-                          ⚠️ {n.risk_alert}
+                          {n.risk_alert}
                         </div>
                       )}
                     </div>
@@ -588,7 +588,7 @@ export default function EtmsSos() {
                     <tr key={esc.id}>
                       <td>#{esc.id}</td>
                       <td><strong>{esc.name}</strong></td>
-                      <td>� {esc.phone || "-"}</td>
+                      <td>{esc.phone || "-"}</td>
                       <td><span className="pill muted">{esc.gender === "F" ? "Female Guard" : "Male Guard"}</span></td>
                       <td>{esc.vendor_id ? `Agency #${esc.vendor_id}` : "Pulpit Security Services"}</td>
                       <td><span className="pill ok">Active on Roster</span></td>

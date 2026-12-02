@@ -155,8 +155,7 @@ export default function EtmsDriverLeafletMap({
             font-size: 16px;
             box-shadow: 0 3px 10px rgba(0,0,0,0.3);
           ">
-            �
-          </div>
+            </div>
           <div style="
             background: #0f172a;
             border: 1px solid #22c55e;
@@ -278,7 +277,7 @@ export default function EtmsDriverLeafletMap({
       if (isMidRoute) {
         bg = "#f59e0b";
         border = "#d97706";
-        iconText = "⚠️";
+        iconText = "";
         statusLabel = "Mid-Route Drop";
       } else if (isDropped) {
         bg = "#10b981";
@@ -346,7 +345,7 @@ export default function EtmsDriverLeafletMap({
       const m = L.marker([lat, lng], { icon: stopIcon, zIndexOffset: isCurrent ? 850 : isMidRoute ? 700 : 500 })
         .bindTooltip(
           isMidRoute
-            ? `<strong>Stop #${s.seq || idx + 1}: ${name}</strong><br/><span style="color:#d97706;font-weight:bold;">⚠️ Deboarded Mid-Route (Did not reach Campus)</span><br/>Reason: ${s.no_show_reason || "Mid-route emergency drop"}<br/>${s.point_addr || ""}`
+            ? `<strong>Stop #${s.seq || idx + 1}: ${name}</strong><br/><span style="color:#d97706;font-weight:bold;">Deboarded Mid-Route (Did not reach Campus)</span><br/>Reason: ${s.no_show_reason || "Mid-route emergency drop"}<br/>${s.point_addr || ""}`
             : `<strong>Stop #${s.seq || idx + 1}: ${name}</strong><br/>Status: ${statusLabel}<br/>${s.point_addr || ""}`,
           { direction: "top", offset: [0, -10] }
         )
@@ -371,11 +370,11 @@ export default function EtmsDriverLeafletMap({
     const speed = driverGps?.speed_kmh != null ? Math.round(Number(driverGps.speed_kmh)) : 0;
     const isMoving = speed > 0;
     const badgeBg = isMoving ? "#059669" : "#475569";
-    const badgeText = isMoving ? `${regNo} · ${speed} km/h` : `${regNo} · ⏹️ Stopped`;
+    const badgeText = isMoving ? `${regNo} · ${speed} km/h` : `${regNo} · Stopped`;
     const pulseStyle = isMoving ? "animation: pulse 1.8s infinite;" : "";
     const tooltipText = isMoving
-      ? `<strong>${driverName} (${regNo})</strong><br/>� Live Speed: ${speed} km/h`
-      : `<strong>${driverName} (${regNo})</strong><br/>⏹️ Cab Stopped (0 km/h)`;
+      ? `<strong>${driverName} (${regNo})</strong><br/>Live Speed: ${speed} km/h`
+      : `<strong>${driverName} (${regNo})</strong><br/>Cab Stopped (0 km/h)`;
 
     allBounds.push([cabLat, cabLng]);
 
@@ -396,8 +395,7 @@ export default function EtmsDriverLeafletMap({
             font-size: 18px;
             ${pulseStyle}
           ">
-            �
-          </div>
+            </div>
           <div style="
             background: ${badgeBg};
             color: #ffffff;
@@ -545,7 +543,7 @@ export default function EtmsDriverLeafletMap({
               backdropFilter: "blur(4px)",
             }}
           >
-            �️ Fit Route
+            Fit Route
           </button>
         </div>
       </div>

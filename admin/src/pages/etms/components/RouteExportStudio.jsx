@@ -378,6 +378,9 @@ export default function RouteExportStudio({
     vehicleSpecs: true,
     metrics: true,
   });
+  const [studioFilter, setStudioFilter] = useState("all");
+  const [expandAllRoutes, setExpandAllRoutes] = useState(false);
+  const [expandedRouteSet, setExpandedRouteSet] = useState(() => new Set());
 
   const [copiedToast, setCopiedToast] = useState(false);
 
@@ -524,7 +527,7 @@ export default function RouteExportStudio({
         const paxCount = stops.length || r.seats_filled || 0;
         const row = {
           "Route #": `R-${String(r.route_index || i + 1).padStart(2, "0")}`,
-          "Branch / Campus": r.branch_name || client?.name || "Corporate Campus",
+          "Branch / Campus": r.branch_name || sites.find((x) => String(x.id) === String(selectedBranchId))?.name || client?.name || "Main Campus",
           "Corridor Name": r.corridor_name || r.route_name || `Corridor #${i + 1}`,
           "Direction": (r.direction || selectedDirection || "LOGOUT").toUpperCase(),
           "Shift Time": r.shift_name || r.shift_code || "06:30 AM",
@@ -668,9 +671,9 @@ export default function RouteExportStudio({
   const handleCopyWhatsApp = () => {
     try {
       const companyTitle = client?.name || "Corporate Logistics";
-      let text = `🚖 *ZENIAFLEET ROUTE DISPATCH MANIFEST*\n`;
-      text += `🏢 *Company:* ${companyTitle}\n`;
-      text += `📅 *Date:* ${selectedDate} | *Direction:* ${(selectedDirection || "ALL").toUpperCase()}\n`;
+      let text = `*ZENIAFLEET ROUTE DISPATCH MANIFEST*\n`;
+      text += `*Company:* ${companyTitle}\n`;
+      text += `*Date:* ${selectedDate} | *Direction:* ${(selectedDirection || "ALL").toUpperCase()}\n`;
       text += `━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n`;
 
       filteredRoutes.forEach((r, i) => {
@@ -686,21 +689,21 @@ export default function RouteExportStudio({
         );
 
         text += `*ROUTE #${rNo}: ${cName.toUpperCase()}*\n`;
-        text += `📍 Campus: ${bName} | Shift: ${r.shift_name || "Morning"}\n`;
+        text += `Campus: ${bName} | Shift: ${r.shift_name || "Morning"}\n`;
         if (exportCols.vehicleSpecs) {
-          text += `🚗 Cab: ${cab} ${model ? `(${model})` : ""}\n`;
+          text += `Cab: ${cab} ${model ? `(${model})` : ""}\n`;
         }
         if (exportCols.driverInfo) {
-          text += `👤 Driver: ${driver} ${driverPhone}\n`;
+          text += `Driver: ${driver} ${driverPhone}\n`;
         }
         if (exportCols.metrics) {
-          text += `⏱️ Distance: ${r.distance_km || 0} km · ~${r.est_duration_mins || 0} mins\n`;
+          text += `Distance: ${r.distance_km || 0} km · ~${r.est_duration_mins || 0} mins\n`;
         }
-        text += `👥 Passengers (${stops.length}):\n`;
+        text += `Passengers (${stops.length}):\n`;
 
         stops.forEach((s, sIdx) => {
           const genderBadge = exportCols.escortNotes && (s.is_female || s.gender === "F") ? ` (F · Escort)` : "";
-          const phoneStr = exportCols.empPhone && s.phone ? ` 📱 ${s.phone}` : "";
+          const phoneStr = exportCols.empPhone && s.phone ? ` ${s.phone}` : "";
           const timeStr = exportCols.timings ? ` [ETA: ${s.eta || "06:00 AM"}]` : "";
           const addr = s.point_addr || s.address || "Address N/A";
 
@@ -1175,7 +1178,7 @@ export default function RouteExportStudio({
                 title="Generate / Refresh manifest data directly inside studio"
               >
                 <SvgBolt size={13} color="var(--brand)" />
-                <span>{isGenerating || optimizing ? "Generating Manifest..." : "⚡ Generate / Load Manifest"}</span>
+                <span>{isGenerating || optimizing ? "Generating Manifest..." : "Generate / Load Manifest"}</span>
               </button>
             </div>
           </div>
@@ -1344,9 +1347,9 @@ export default function RouteExportStudio({
             </div>
 
             <div style={{ background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 8, padding: "10px 14px" }}>
-              <div style={{ fontSize: 10.5, fontWeight: 700, textTransform: "uppercase", color: "var(--text-3)" }}>Cabs Deployed</div>
-              <div style={{ fontSize: 18, fontWeight: 900, color: "var(--brand)", marginTop: 2 }}>
-                {totalVehicles} Vehicles
+              <div style={{ fontSize: 10.5, fontWeight: 700, textTransform: "uppercase", color: "var(--text-3)" }}>Unique Cabs / Trips</div>
+              <div style={{ fontSize: 16, fontWeight: 900, color: "var(--brand)", marginTop: 2 }}>
+                {new Set(filteredRoutes.map((rt) => rt.suggested_vehicle?.registration_number).filter(Boolean)).size || totalVehicles} Cabs · {filteredRoutes.length} Trips
               </div>
             </div>
 
@@ -1373,6 +1376,57 @@ export default function RouteExportStudio({
           </div>
 
           {/* Render Route Manifest Cards */}
+          {filteredRoutes.length > 0 && (() => {
+            const plateFreq = {};
+            filteredRoutes.forEach((rt) => {
+              const pl = rt.suggested_vehicle?.registration_number;
+              if (pl) plateFreq[pl] = (plateFreq[pl] || 0) + 1;
+            });
+            const capAlerts = filteredRoutes.filter((rt) => (rt.stops || []).filter((st) => st.kind !== "site_pickup" && st.kind !== "site_drop").length > (rt.suggested_vehicle?.seating_capacity || 6)).length;
+            const lowPax = filteredRoutes.filter((rt) => {
+              const cnt = (rt.stops || []).filter((st) => st.kind !== "site_pickup" && st.kind !== "site_drop").length;
+              const cap = rt.suggested_vehicle?.seating_capacity || 6;
+              return cnt / cap < 0.4;
+            }).length;
+            const multiRnd = filteredRoutes.filter((rt) => plateFreq[rt.suggested_vehicle?.registration_number] > 1).length;
+            return (
+              <div className="no-print" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  {[
+                    { id: "all", label: `All (${filteredRoutes.length})` },
+                    { id: "overcap", label: `Capacity Alerts (${capAlerts})` },
+                    { id: "lowpax", label: `Low Occupancy <40% (${lowPax})` },
+                    { id: "multiround", label: `Multi-Round (${multiRnd})` },
+                  ].map((pill) => (
+                    <button
+                      key={pill.id}
+                      type="button"
+                      onClick={() => setStudioFilter(pill.id)}
+                      style={{
+                        padding: "4px 10px",
+                        fontSize: 11,
+                        fontWeight: 700,
+                        borderRadius: 14,
+                        border: studioFilter === pill.id ? "1.5px solid var(--wl-primary, var(--brand, #ea580c))" : "1px solid var(--line)",
+                        background: studioFilter === pill.id ? "rgba(234, 88, 12, 0.08)" : "var(--surface)",
+                        color: studioFilter === pill.id ? "var(--wl-primary, var(--brand, #ea580c))" : "var(--text-2)",
+                        cursor: "pointer",
+                      }}
+                    >
+                      {pill.label}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setExpandAllRoutes((prev) => !prev)}
+                  style={{ padding: "4px 10px", fontSize: 11, fontWeight: 700, borderRadius: 6, border: "1px solid var(--line)", background: "var(--surface)", color: "var(--text-1)", cursor: "pointer" }}
+                >
+                  {expandAllRoutes ? "Collapse All" : "Expand All"}
+                </button>
+              </div>
+            );
+          })()}
           {filteredRoutes.length === 0 ? (
             <div
               style={{
@@ -1388,7 +1442,7 @@ export default function RouteExportStudio({
                 No Routes Match the Selected Filters
               </div>
               <p style={{ margin: "0 auto 16px auto", maxWidth: 420, fontSize: 13 }}>
-                Click <strong>"⚡ Generate / Load Manifest"</strong> in the left sidebar to generate routes for this branch or reset the route filter.
+                Click <strong>"Generate / Load Manifest"</strong> in the left sidebar to generate routes for this branch or reset the route filter.
               </p>
               <button
                 type="button"
@@ -1403,14 +1457,14 @@ export default function RouteExportStudio({
                   fontSize: 12,
                 }}
               >
-                ⚡ Generate Live Manifest
+                Generate Live Manifest
               </button>
             </div>
           ) : (
             filteredRoutes.map((r, idx) => {
               const rNo = r.route_index || idx + 1;
               const cName = r.corridor_name || r.route_name || `Corridor #${rNo}`;
-              const branch = r.branch_name || client?.name || "Corporate Campus";
+              const branch = r.branch_name || sites.find((x) => String(x.id) === String(selectedBranchId))?.name || client?.name || "Main Campus";
               const cab = r.suggested_vehicle?.registration_number || "Unassigned Cab";
               const model = r.suggested_vehicle?.model || r.suggested_vehicle?.vehicle_type || "Standard Cab";
               const cap = r.suggested_vehicle?.seating_capacity || 6;
@@ -1474,7 +1528,7 @@ export default function RouteExportStudio({
                           color: "var(--text-2)",
                         }}
                       >
-                        🏢 {branch}
+                        {branch}
                       </span>
 
                       {femaleCount > 0 && exportCols.escortNotes && (
@@ -1622,16 +1676,26 @@ export default function RouteExportStudio({
                                   {s.eta || "06:00 AM"}
                                 </td>
                               )}
-                              <td style={{ color: "var(--text-2)", maxWidth: 220 }}>
-                                <div style={{ textOverflow: "ellipsis", overflow: "hidden", whiteSpace: "nowrap" }} title={s.point_addr || s.address}>
-                                  {s.point_addr || s.address || "-"}
-                                </div>
-                              </td>
-                              <td style={{ color: "var(--text-2)", maxWidth: 220 }}>
-                                <div style={{ textOverflow: "ellipsis", overflow: "hidden", whiteSpace: "nowrap" }} title={s.drop_addr || "Corporate Campus"}>
-                                  {s.drop_addr || "Corporate Campus"}
-                                </div>
-                              </td>
+                              {(() => {
+                                const isOut = String(r.direction || direction || "").toUpperCase().includes("OUT");
+                                const homeAddr = s.point_addr || s.address || s.drop_addr || "-";
+                                const pickupVal = isOut ? branch : homeAddr;
+                                const dropVal = isOut ? homeAddr : branch;
+                                return (
+                                  <>
+                                    <td style={{ color: "var(--text-2)", maxWidth: 220 }}>
+                                      <div style={{ textOverflow: "ellipsis", overflow: "hidden", whiteSpace: "nowrap" }} title={pickupVal}>
+                                        {pickupVal}
+                                      </div>
+                                    </td>
+                                    <td style={{ color: "var(--text-2)", maxWidth: 220 }}>
+                                      <div style={{ textOverflow: "ellipsis", overflow: "hidden", whiteSpace: "nowrap" }} title={dropVal}>
+                                        {dropVal}
+                                      </div>
+                                    </td>
+                                  </>
+                                );
+                              })()}
                               {exportCols.empPhone && (
                                 <td style={{ color: "var(--text-2)" }}>
                                   {s.phone || "-"}

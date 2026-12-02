@@ -90,7 +90,13 @@ export default React.memo(function RouteStudioLeftDrawer({
         {tab === "pool" && (
           <div style={{ display: "flex", gap: 4 }}>
             {["all", "female", "vip"].map((f) => {
-              const vipCount = employees.filter((e) => e.vip).length;
+              const vipCorridorList = (corridors || []).filter((c) => c.is_vip || c.route_type === "VIP" || String(c.route_name || "").startsWith("VIP"));
+              const vipEmpIdSet = new Set();
+              vipCorridorList.forEach((c) => (c.stops || []).forEach((st) => {
+                const sid = st.employee_id || st.etms_employee?.id || st.id;
+                if (sid) vipEmpIdSet.add(sid);
+              }));
+              const vipCount = employees.filter((e) => e.vip || e.is_vip || vipEmpIdSet.has(e.id)).length || vipEmpIdSet.size || vipCorridorList.length;
               return (
                 <button
                   key={f}
@@ -141,7 +147,8 @@ export default React.memo(function RouteStudioLeftDrawer({
             {employees
               .filter((emp) => {
                 if (poolFilter === "female" && (emp.gender || "").toUpperCase() !== "F") return false;
-                if (poolFilter === "vip" && !emp.vip) return false;
+                const isVipCorridorEmp = (corridors || []).some((c) => (c.is_vip || c.route_type === "VIP" || String(c.route_name || "").startsWith("VIP")) && (c.stops || []).some((st) => (st.employee_id || st.etms_employee?.id || st.id) === emp.id));
+                if (poolFilter === "vip" && !emp.vip && !emp.is_vip && !isVipCorridorEmp) return false;
                 return true;
               })
               .sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")))

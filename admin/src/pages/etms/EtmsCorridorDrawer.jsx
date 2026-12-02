@@ -45,7 +45,7 @@ export default function EtmsCorridorDrawer({
             className={`etms-badge ${isHalted ? "etms-badge--warn" : "etms-badge--ok"}`}
             style={{ fontSize: 10, fontWeight: 800, textTransform: "uppercase" }}
           >
-            {isHalted ? `⏱️ HALTED (${corridor.live_telemetry?.halt_duration_s || 0}s)` : `� ${speed} KM/H LIVE`}
+            {isHalted ? `HALTED (${corridor.live_telemetry?.halt_duration_s || 0}s)` : `${speed} KM/H LIVE`}
           </span>
           <button
             onClick={onClose}
@@ -77,8 +77,7 @@ export default function EtmsCorridorDrawer({
                   fontSize: 18,
                 }}
               >
-                �‍✈️
-              </div>
+                </div>
               <div>
                 <div style={{ fontSize: 13, fontWeight: 800, color: "var(--text-1)" }}>
                   {driver.name || "Assigned Driver"}
@@ -94,7 +93,7 @@ export default function EtmsCorridorDrawer({
               className="etms-btn etms-btn--ghost"
               style={{ fontSize: 11, textDecoration: "none", height: 30 }}
             >
-              � Call Chauffeur
+              Call Chauffeur
             </a>
           </div>
 
@@ -142,7 +141,7 @@ export default function EtmsCorridorDrawer({
               >
                 <div>
                   <div style={{ fontWeight: 700 }}>
-                    {s.type === "driver" ? "� " : s.type === "expectant_mother" ? "� " : s.type === "medical" ? "� " : s.type === "escort" ? "�️ " : "� "}
+                    {s.type === "driver" ? "" : s.type === "expectant_mother" ? "" : s.type === "medical" ? "" : s.type === "escort" ? "" : ""}
                     {s.seat}: {s.occupant}
                   </div>
                   {s.note && <div style={{ fontSize: 10, color: "var(--text-3)", marginTop: 1 }}>{s.note}</div>}
@@ -197,7 +196,7 @@ export default function EtmsCorridorDrawer({
                       marginTop: 2,
                     }}
                   >
-                    {isBoarded ? "✓" : isDest ? "�" : stop.seq}
+                    {isBoarded ? "✓" : isDest ? "" : stop.seq}
                   </div>
 
                   <div style={{ flex: 1 }}>
@@ -206,7 +205,7 @@ export default function EtmsCorridorDrawer({
                         {stop.name}
                         {stop.is_branch_drop && (
                           <span className="etms-badge etms-badge--brand" style={{ marginLeft: 6, fontSize: 9 }}>
-                            � Branch Drop
+                            Branch Drop
                           </span>
                         )}
                         {stop.is_hop_on && (
@@ -240,7 +239,7 @@ export default function EtmsCorridorDrawer({
             <div className="etms-banner etms-banner--warn" style={{ margin: 0, flexDirection: "column", alignItems: "stretch", gap: 8 }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                 <div style={{ fontWeight: 800, fontSize: 12, color: "var(--warn)" }}>
-                  ⏱️ 120s No-Show Grace Period Active
+                  120s No-Show Grace Period Active
                 </div>
                 <span style={{ fontSize: 14, fontWeight: 900, color: "var(--warn)" }}>
                   {noShow.seconds_left}s Left
@@ -253,7 +252,7 @@ export default function EtmsCorridorDrawer({
                   style={{ height: 28, fontSize: 10, flex: 1 }}
                   onClick={() => onNoShowAction(corridor.corridor_id, "verify_photo")}
                 >
-                  � Verify Geotag Proof
+                  Verify Geotag Proof
                 </button>
                 <button
                   className="etms-btn etms-btn--primary"
@@ -270,7 +269,7 @@ export default function EtmsCorridorDrawer({
           <div style={{ background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 10, padding: 12 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <div style={{ fontSize: 11, fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.04em", color: "var(--text-3)" }}>
-                �️ Ghost Kilometer Shield
+                Ghost Kilometer Shield
               </div>
               <span className="etms-badge etms-badge--ok" style={{ fontSize: 9 }}>
                 ✓ GPS Audited
@@ -300,7 +299,7 @@ export default function EtmsCorridorDrawer({
             <div style={{ background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 10, padding: 12 }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                 <div style={{ fontSize: 11, fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.04em", color: "#86198f" }}>
-                  �️ Night Women-Safety Protocol
+                  Night Women-Safety Protocol
                 </div>
                 <span className="etms-badge etms-badge--ok" style={{ fontSize: 9 }}>
                   100% Guarded
@@ -322,7 +321,7 @@ export default function EtmsCorridorDrawer({
           <div style={{ background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 10, padding: 12 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <div style={{ fontSize: 11, fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.04em", color: "var(--bad)" }}>
-                � Breakdown &amp; Incident Rescue
+                Breakdown &amp; Incident Rescue
               </div>
               <span className={`etms-badge ${corridor.rescue_info?.active ? "etms-badge--warn" : "etms-badge--ok"}`} style={{ fontSize: 9 }}>
                 {corridor.rescue_info?.active ? "Rescue En-Route" : "Standby Active"}
@@ -332,10 +331,10 @@ export default function EtmsCorridorDrawer({
             {corridor.rescue_info?.active ? (
               <div style={{ marginTop: 8, padding: 8, borderRadius: 6, background: "rgba(239, 68, 68, 0.08)", border: "1px solid rgba(239, 68, 68, 0.2)" }}>
                 <div style={{ fontSize: 12, fontWeight: 700, color: "var(--bad)" }}>
-                  � Backup Cab Dispatched: {corridor.rescue_info.rescue_vehicle}
+                  Backup Cab Dispatched: {corridor.rescue_info.rescue_vehicle}
                 </div>
                 <div style={{ fontSize: 11, color: "var(--text-1)", marginTop: 2 }}>
-                  Chauffeur: {corridor.rescue_info.rescue_driver} · � <a href={`tel:${corridor.rescue_info.rescue_phone}`}>{corridor.rescue_info.rescue_phone}</a>
+                  Chauffeur: {corridor.rescue_info.rescue_driver} · <a href={`tel:${corridor.rescue_info.rescue_phone}`}>{corridor.rescue_info.rescue_phone}</a>
                 </div>
                 <div style={{ fontSize: 11, color: "var(--text-3)", marginTop: 2 }}>
                   Distance: {corridor.rescue_info.distance_km} km · ETA: ~{corridor.rescue_info.eta_minutes} mins
@@ -354,7 +353,7 @@ export default function EtmsCorridorDrawer({
                   style={{ width: "100%", height: 32, fontSize: 11, fontWeight: 700 }}
                   onClick={() => onBreakdownRescue && onBreakdownRescue(corridor.corridor_id)}
                 >
-                  � 1-Click Trigger Breakdown Rescue Diversion
+                  1-Click Trigger Breakdown Rescue Diversion
                 </button>
               </div>
             )}

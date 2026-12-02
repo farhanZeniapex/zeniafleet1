@@ -80,7 +80,7 @@ export default function Dashboard() {
             : <span className={kpis.revenueDeltaPct >= 0 ? "up" : "down"}>today · {kpis.revenueDeltaPct >= 0 ? "▲" : "▼"} {Math.abs(kpis.revenueDeltaPct)}% vs yesterday</span>} />
         <Kpi to="/bookings?payment_status=PAID&status=open" label="Balance to collect" value={rupeeShort(kpis.pendingAmount)} icon="⏳" warn
           foot={`${kpis.pendingCount} booking${kpis.pendingCount === 1 ? "" : "s"} part-paid`} />
-        <Kpi to="/bookings?status=2" label="Owed to drivers" value={rupeeShort(driverMoney.outstanding)} icon="🚗"
+        <Kpi to="/bookings?status=2" label="Owed to drivers" value={rupeeShort(driverMoney.outstanding)} icon="car"
           foot={driverMoney.trips
             ? `${rupeeShort(driverMoney.committed)} committed on ${driverMoney.trips} trip${driverMoney.trips === 1 ? "" : "s"} · ${rupeeShort(driverMoney.advanced)} advanced`
             : "no driver amounts recorded yet"} />

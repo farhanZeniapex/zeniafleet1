@@ -11,6 +11,7 @@
  */
 const { Op, DataTypes } = require("sequelize");
 const { models, sequelize } = require("../db");
+const { haversineKm } = require("./distance");
 
 const OSRM_BASE_URL = process.env.OSRM_BASE_URL || "https://router.project-osrm.org";
 const osrmRouteCache = new Map();
@@ -65,9 +66,10 @@ async function snapCorridorGeometry(waypoints) {
 
   try {
     const coordsStr = valid.map((p) => `${Number(p[1])},${Number(p[0])}`).join(";");
+    const radiusesStr = valid.map(() => 50).join(";");
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 5000);
-    const res = await fetch(`${OSRM_BASE_URL}/route/v1/driving/${coordsStr}?overview=full&geometries=geojson`, {
+    const res = await fetch(`${OSRM_BASE_URL}/route/v1/driving/${coordsStr}?overview=full&geometries=geojson&radiuses=${radiusesStr}`, {
       signal: ctrl.signal,
     });
     clearTimeout(timer);
@@ -94,17 +96,6 @@ async function snapCorridorGeometry(waypoints) {
 const ROAD_FACTOR = 1.25; // standard city road curvature multiplier
 const AVG_CITY_SPEED_KMPH = 25; // average Indian metro city transit speed
 const STOP_BUFFER_MINS = 3; // buffer per employee boarding/de-boarding
-
-function haversineKm(lat1, lon1, lat2, lon2) {
-  const toRad = (d) => (d * Math.PI) / 180;
-  const R = 6371;
-  const dLat = toRad(lat2 - lat1);
-  const dLon = toRad(lon2 - lon1);
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(a));
-}
 
 function roadDistanceKm(lat1, lon1, lat2, lon2) {
   if ([lat1, lon1, lat2, lon2].some((v) => v == null || Number.isNaN(Number(v)))) return 2.0;
@@ -415,19 +406,8 @@ async function optimizeRoutes({
     return subClusters;
   }
 
-  // Identify Ahmedabad vs Gandhinagar regional zones
-  const isAhd = (n) => (n.address && /ahmedabad|bopal|prahlad|vastrapur|kalupur|motera|paldi|navrangpura|maninagar/i.test(n.address)) || n.lat < 23.13;
-  const ahmedabadNodes = nodes.filter(isAhd);
-  const gandhinagarNodes = nodes.filter((n) => !isAhd(n));
-
-  // Initial clustering by regional zones
-  const rawClusters = [];
-  if (ahmedabadNodes.length > 0 && gandhinagarNodes.length > 0) {
-    rawClusters.push(...clusterNodeGroup(ahmedabadNodes));
-    rawClusters.push(...clusterNodeGroup(gandhinagarNodes));
-  } else {
-    rawClusters.push(...clusterNodeGroup(nodes));
-  }
+  // Stage 1: Pure spatial corridor clustering (no hardcoded city strings)
+  const rawClusters = clusterNodeGroup(nodes);
 
   // 4b. Smart Neighbor Pooling & Spillover Merge:
   // Aggressively merge any small clusters (<= 2 pax) into nearby corridors with spare capacity!
@@ -924,7 +904,11 @@ async function optimizeRoutes({
     totalMinsAllRoutes += estTransitMins;
 
     // Detect primary corridor name
-    const corridorName = isAhd(orderedEmployees[0]) ? "Ahmedabad Main Corridor" : "Gandhinagar City Corridor";
+    const _firstLoc = (orderedEmployees[0]?.home_address || orderedEmployees[0]?.name || "").split(",")[0].trim() || "Zone";
+    const _lastLoc = (orderedEmployees[orderedEmployees.length - 1]?.home_address || "").split(",")[0].trim();
+    const _locPair = _lastLoc && _lastLoc !== _firstLoc ? `${_firstLoc}–${_lastLoc}` : _firstLoc;
+    const _shiftLbl = (shift?.login_time || shift?.logout_time || "").slice(0, 5);
+    const corridorName = `C-${String(cIdx + 1).padStart(2, "0")} · ${_locPair}${_shiftLbl ? ` (${_shiftLbl})` : ""}`;
 
     routes.push({
       route_index: cIdx + 1,
@@ -935,6 +919,8 @@ async function optimizeRoutes({
       seats_assigned: orderedEmployees.length,
       distance_km: routeDistanceKm,
       est_duration_mins: estTransitMins,
+      round_number: 1,
+      escort_required: !!femaleAtRisk,
       needs_escort: !!femaleAtRisk,
       safety_alert: femaleAtRisk ? "Night shift: Female passenger at first/last stop. Escort guard required." : null,
       suggested_vehicle: { id: null, label: vehicleClass, seats: seatsCapacity },
@@ -969,6 +955,16 @@ async function optimizeRoutes({
     fleetSourcing[k] = (fleetSourcing[k] || 0) + 1;
   });
 
+  const shortageBreakdown = {};
+  (garageDeficit?.shortage_details || []).forEach((d) => {
+    if (d.shortage > 0) shortageBreakdown[`${d.capacity}S`] = d.shortage;
+  });
+  const shortageSummary = {
+    total_shortfall_cabs: garageDeficit?.total_cabs_short || 0,
+    breakdown: shortageBreakdown,
+    unrouted_pax: overflowEmployees.length,
+  };
+
   return {
     ok: true,
     summary: {
@@ -983,20 +979,15 @@ async function optimizeRoutes({
         breakdown: fleetSourcing,
         has_inventory_constraint: hasInventoryConstraint,
         garage_deficit: garageDeficit,
-    fleet_shortage_warning:
-      garageDeficit && Object.keys(garageDeficit).length > 0
-        ? `Selected fleet kam pad rahi hai: ${Object.entries(garageDeficit)
-            .map(([cap, cnt]) => `${cnt}x ${cap}-seater`)
-            .join(", ")} aur chahiye.`
-        : null,
       },
     },
     garage_deficit: garageDeficit,
+    shortage_summary: shortageSummary,
     fleet_shortage_warning:
-      garageDeficit && Object.keys(garageDeficit).length > 0
-        ? `Selected fleet kam pad rahi hai: ${Object.entries(garageDeficit)
-            .map(([cap, cnt]) => `${cnt}x ${cap}-seater`)
-            .join(", ")} aur chahiye.`
+      shortageSummary.total_shortfall_cabs > 0
+        ? `Selected fleet short by ${shortageSummary.total_shortfall_cabs} cab(s): ${Object.entries(shortageBreakdown)
+            .map(([cap, cnt]) => `${cnt}x ${cap}`)
+            .join(", ")}.`
         : null,
     shift: {
       id: shift.id,

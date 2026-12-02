@@ -83,7 +83,7 @@ export default function EtmsDriverMobile({ standalone: propStandalone = false })
         );
         if (flushed > 0 && active) {
           setOfflineQueueCount(await getOfflineQueueCount());
-          showToast(`� Synced ${flushed} offline GPS pings from dead-zone buffer`);
+          showToast(`Synced ${flushed} offline GPS pings from dead-zone buffer`);
         }
       }
     };
@@ -138,7 +138,7 @@ export default function EtmsDriverMobile({ standalone: propStandalone = false })
         canvas.height = Math.round(img.height * scale);
         canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
         setNoShowPhotoData((prev) => ({ ...prev, [stopId]: canvas.toDataURL("image/jpeg", 0.72) }));
-        showToast("� Gate proof photo attached!");
+        showToast("Gate proof photo attached!");
       };
       img.src = reader.result;
     };
@@ -261,12 +261,12 @@ export default function EtmsDriverMobile({ standalone: propStandalone = false })
             );
             if (flushed > 0) setOfflineQueueCount(await getOfflineQueueCount());
           }
-          showToast(`�️ Live Device GPS: ${latitude.toFixed(4)}, ${longitude.toFixed(4)} (${speedKmph} km/h)`);
+          showToast(`Live Device GPS: ${latitude.toFixed(4)}, ${longitude.toFixed(4)} (${speedKmph} km/h)`);
         } catch (e) {
           await enqueueGpsPing(gpsPayload);
           const cnt = await getOfflineQueueCount();
           setOfflineQueueCount(cnt);
-          showToast(`� Offline Dead-Zone: Buffered GPS ping locally (${cnt} queued)`);
+          showToast(`Offline Dead-Zone: Buffered GPS ping locally (${cnt} queued)`);
         }
       },
       (err) => {
@@ -302,7 +302,7 @@ export default function EtmsDriverMobile({ standalone: propStandalone = false })
           recorded_at: new Date().toISOString(),
         },
       });
-      showToast(`� GPS Broadcasted: ${lat.toFixed(4)}, ${lng.toFixed(4)} at ${speed} km/h`);
+      showToast(`GPS Broadcasted: ${lat.toFixed(4)}, ${lng.toFixed(4)} at ${speed} km/h`);
       if (presetLat != null) {
         setCustomLat(String(presetLat));
         setCustomLng(String(presetLng));
@@ -363,7 +363,7 @@ export default function EtmsDriverMobile({ standalone: propStandalone = false })
       });
       setUnresolvedModalOpen(false);
       setNormalCompleteModalOpen(false);
-      showToast("� Trip Completed! Boarded passengers safely dropped at Campus Hub.");
+      showToast("Trip Completed! Boarded passengers safely dropped at Campus Hub.");
       activeQ.reload();
       tripsQ.reload();
     } catch (e) {
@@ -393,7 +393,7 @@ export default function EtmsDriverMobile({ standalone: propStandalone = false })
   const handleArrive = async (stopId) => {
     if (!isWithinGeofence && stopDistMeters != null) {
       const distStr = stopDistMeters >= 1000 ? `${(stopDistMeters / 1000).toFixed(1)} km` : `${stopDistMeters} meters`;
-      if (!window.confirm(`⚠️ Geofence Lockout Warning:\n\nYour cab is currently ${distStr} away from passenger's pickup location (200m geofence required).\n\nDo you want to override and start the 120s timer for testing/simulation?`)) {
+      if (!window.confirm(`Geofence Lockout Warning:\n\nYour cab is currently ${distStr} away from passenger's pickup location (200m geofence required).\n\nDo you want to override and start the 120s timer for testing/simulation?`)) {
         return;
       }
     }
@@ -401,7 +401,7 @@ export default function EtmsDriverMobile({ standalone: propStandalone = false })
     try {
       await api(`/etms/driver/stops/${stopId}/arrive`, { method: "POST" });
       setWaitTimers((prev) => ({ ...prev, [stopId]: Date.now() }));
-      showToast("� Arrived at pickup spot! 120s grace timer started.");
+      showToast("Arrived at pickup spot! 120s grace timer started.");
       activeQ.reload();
     } catch (e) {
       alert("Arrival notice: " + e.message);
@@ -475,7 +475,7 @@ export default function EtmsDriverMobile({ standalone: propStandalone = false })
 
   // Driver SOS Emergency
   const handleDriverSos = async () => {
-    if (!window.confirm("� TRIGGER EMERGENCY SOS?\nThis will alert Control Room & Police immediately!")) return;
+    if (!window.confirm("TRIGGER EMERGENCY SOS?\nThis will alert Control Room & Police immediately!")) return;
     try {
       await api("/etms/sos/simulate-trigger", {
         method: "POST",
@@ -485,7 +485,7 @@ export default function EtmsDriverMobile({ standalone: propStandalone = false })
           note: `Driver ${driver.name || "Cab"} raised SOS from smartphone cockpit.`,
         },
       });
-      alert("� EMERGENCY SOS TRIGGERED! Control room tower has dispatched response.");
+      alert("EMERGENCY SOS TRIGGERED! Control room tower has dispatched response.");
     } catch (e) {
       alert("SOS failed: " + e.message);
     }
@@ -516,7 +516,7 @@ export default function EtmsDriverMobile({ standalone: propStandalone = false })
         },
       });
       setBreakdownModalOpen(false);
-      showToast("� Breakdown reported! Control Tower & Auto-Rescue radar active.");
+      showToast("Breakdown reported! Control Tower & Auto-Rescue radar active.");
       activeQ.reload();
       tripsQ.reload();
     } catch (e) {
@@ -537,7 +537,7 @@ export default function EtmsDriverMobile({ standalone: propStandalone = false })
       });
       setHandoverModalOpen(false);
       setHandoverOtpInput("");
-      showToast("� Passenger transfer verified! Rescue run underway to Campus.");
+      showToast("Passenger transfer verified! Rescue run underway to Campus.");
       activeQ.reload();
       tripsQ.reload();
     } catch (e) {
@@ -661,7 +661,7 @@ export default function EtmsDriverMobile({ standalone: propStandalone = false })
               const phone = driver.phone_number ? String(driver.phone_number).replace(/\D/g, "") : "";
               const cleanPhone = phone.length === 10 ? `91${phone}` : phone;
               const veh = vehicle?.registration_number ? `\nVehicle: ${vehicle.registration_number}` : "";
-              const msg = `*ZeniaFleet Driver Run Sheet*\nTrip #${tId} · ${shift.name || "Morning Shift"}${veh}\nStops: ${stops.length} Passengers\n\n� *Open Mobile Cockpit & GPS Navigation:*\n${link}`;
+              const msg = `*ZeniaFleet Driver Run Sheet*\nTrip #${tId} · ${shift.name || "Morning Shift"}${veh}\nStops: ${stops.length} Passengers\n\n*Open Mobile Cockpit & GPS Navigation:*\n${link}`;
               const waUrl = cleanPhone
                 ? `https://api.whatsapp.com/send?phone=${cleanPhone}&text=${encodeURIComponent(msg)}`
                 : `https://api.whatsapp.com/send?text=${encodeURIComponent(msg)}`;
@@ -1314,8 +1314,8 @@ export default function EtmsDriverMobile({ standalone: propStandalone = false })
               }}
             >
               <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 800, color: isNightMode ? "#fde68a" : "#92400e" }}>
-                <span>� {trip.breakdown_info?.reason === "tyre_puncture" ? "Tyre Puncture Reported" : "Vehicle Breakdown"}</span>
-                {trip.status === "rescue_dispatched" && <span>� Relief Cab: {trip.breakdown_info?.rescue_vehicle?.reg_no || "GJ01-XY-9988"}</span>}
+                <span>{trip.breakdown_info?.reason === "tyre_puncture" ? "Tyre Puncture Reported" : "Vehicle Breakdown"}</span>
+                {trip.status === "rescue_dispatched" && <span>Relief Cab: {trip.breakdown_info?.rescue_vehicle?.reg_no || "GJ01-XY-9988"}</span>}
               </div>
               {trip.status === "rescue_dispatched" && (
                 <button
@@ -1338,7 +1338,7 @@ export default function EtmsDriverMobile({ standalone: propStandalone = false })
                     cursor: "pointer",
                   }}
                 >
-                  � Verify Handover (OTP: {trip.breakdown_info?.handover_otp})
+                  Verify Handover (OTP: {trip.breakdown_info?.handover_otp})
                 </button>
               )}
             </div>
@@ -1358,7 +1358,7 @@ export default function EtmsDriverMobile({ standalone: propStandalone = false })
                 boxShadow: "0 2px 8px rgba(0,0,0,0.04)",
               }}
             >
-              <div style={{ fontSize: 28, marginBottom: 4 }}>�</div>
+              <div style={{ fontSize: 28, marginBottom: 4 }}></div>
               <div style={{ fontSize: 13, fontWeight: 800, color: theme.textMain }}>
                 Chauffeur Standby · No Duty Allotted
               </div>
@@ -1366,7 +1366,7 @@ export default function EtmsDriverMobile({ standalone: propStandalone = false })
                 This mobile cockpit is on standby in the chauffeur pool. The Transport Control Tower has not allocated a driver and vehicle to this corridor yet.
               </div>
               <div style={{ marginTop: 10, display: "inline-flex", alignItems: "center", gap: 6, fontSize: 10.5, fontWeight: 700, color: "#a16207", background: "rgba(234,179,8,0.15)", padding: "4px 10px", borderRadius: 20 }}>
-                <span>� Awaiting Fleet Allocation &amp; Dispatch...</span>
+                <span>Awaiting Fleet Allocation &amp; Dispatch...</span>
               </div>
             </div>
           ) : trip?.status !== "on_trip" && trip?.status !== "completed" ? (
@@ -1669,7 +1669,7 @@ export default function EtmsDriverMobile({ standalone: propStandalone = false })
                           cursor: "pointer",
                         }}
                       >
-                        {noShowPhotoData[currentStop.id] ? "✓ Photo" : "� Photo"}
+                        {noShowPhotoData[currentStop.id] ? "✓ Photo" : "Photo"}
                         <input
                           type="file"
                           accept="image/*"
@@ -2162,7 +2162,7 @@ export default function EtmsDriverMobile({ standalone: propStandalone = false })
       {/* ===================== BREAKDOWN REPORT MODAL ===================== */}
       {breakdownModalOpen && (
         <Modal
-          title="� Report Vehicle Breakdown / Puncture"
+          title="Report Vehicle Breakdown / Puncture"
           onClose={() => setBreakdownModalOpen(false)}
           actions={
             <button
@@ -2190,11 +2190,11 @@ export default function EtmsDriverMobile({ standalone: propStandalone = false })
                 onChange={(e) => setBreakdownReason(e.target.value)}
                 style={{ width: "100%", padding: "8px 10px", fontSize: 13 }}
               >
-                <option value="tyre_puncture">� Tyre Puncture / Wheel Damage</option>
-                <option value="engine_failure">⚙️ Engine Failure / Overheating</option>
-                <option value="minor_collision">� Minor Collision / Road Hazard</option>
+                <option value="tyre_puncture">Tyre Puncture / Wheel Damage</option>
+                <option value="engine_failure">Engine Failure / Overheating</option>
+                <option value="minor_collision">Minor Collision / Road Hazard</option>
                 <option value="fuel_empty">⛽ Fuel Exhausted / Electrical Loss</option>
-                <option value="other">⚠️ Other Mechanical Issue</option>
+                <option value="other">Other Mechanical Issue</option>
               </select>
             </div>
 
@@ -2212,7 +2212,7 @@ export default function EtmsDriverMobile({ standalone: propStandalone = false })
             </div>
 
             <div style={{ background: "var(--surface-2)", padding: "10px", borderRadius: 6, border: "1px solid var(--line)", fontSize: 11, color: "var(--text-2)" }}>
-              � <strong>Women Night Safety Protocol:</strong> If protected female passengers are onboard, Central NOC activates priority Strobe siren and alerts client HR.
+              <strong>Women Night Safety Protocol:</strong> If protected female passengers are onboard, Central NOC activates priority Strobe siren and alerts client HR.
             </div>
           </div>
         </Modal>
@@ -2221,7 +2221,7 @@ export default function EtmsDriverMobile({ standalone: propStandalone = false })
       {/* ===================== RESCUE HANDOVER OTP MODAL ===================== */}
       {handoverModalOpen && (
         <Modal
-          title="� Confirm Passenger Transfer to Rescue Cab"
+          title="Confirm Passenger Transfer to Rescue Cab"
           onClose={() => setHandoverModalOpen(false)}
           actions={
             <button
@@ -2270,12 +2270,12 @@ export default function EtmsDriverMobile({ standalone: propStandalone = false })
       {/* ===================== UNRESOLVED PENDING STOPS MODAL ===================== */}
       {unresolvedModalOpen && (
         <Modal
-          title="⚠️ UNRESOLVED PASSENGER STOPS DETECTED"
+          title="UNRESOLVED PASSENGER STOPS DETECTED"
           onClose={() => setUnresolvedModalOpen(false)}
         >
           <div style={{ color: "var(--text-1)" }}>
             <div className="etms-banner etms-banner--bad" style={{ marginBottom: 12 }}>
-              <strong>� Cannot Complete Run Normally:</strong>
+              <strong>Cannot Complete Run Normally:</strong>
               <div style={{ fontSize: 12, marginTop: 4 }}>
                 {stops.filter((s) => s.boarding_status === "pending").length} passenger(s) have NOT been picked up or resolved:
                 <ul style={{ margin: "4px 0 0 16px", padding: 0 }}>
@@ -2310,7 +2310,7 @@ export default function EtmsDriverMobile({ standalone: propStandalone = false })
                   onClick={() => handleExecuteEndTrip("mark_noshow", "Passenger failed to arrive at pickup spot")}
                   disabled={busy}
                 >
-                  � Mark Pending as No-Show &amp; Complete Run
+                  Mark Pending as No-Show &amp; Complete Run
                 </button>
               </div>
 
@@ -2333,12 +2333,12 @@ export default function EtmsDriverMobile({ standalone: propStandalone = false })
                     value={earlyTerminationReason}
                     onChange={(e) => setEarlyTerminationReason(e.target.value)}
                   >
-                    <option value="Vehicle Breakdown / Mechanical Halt">� Vehicle Breakdown / Mechanical Halt</option>
-                    <option value="Flat Tyre / Puncture on Highway">� Flat Tyre / Puncture on Highway</option>
-                    <option value="Severe Roadblock / Waterlogging / Traffic Gridlock">� Severe Roadblock / Waterlogging</option>
-                    <option value="Passenger Requested Immediate Cancellation">� Passenger Requested Immediate Cancellation</option>
-                    <option value="Control Tower Emergency Recall">� Central Control Tower Emergency Recall</option>
-                    <option value="Driver / Chauffeur Medical Emergency">� Driver Medical Emergency</option>
+                    <option value="Vehicle Breakdown / Mechanical Halt">Vehicle Breakdown / Mechanical Halt</option>
+                    <option value="Flat Tyre / Puncture on Highway">Flat Tyre / Puncture on Highway</option>
+                    <option value="Severe Roadblock / Waterlogging / Traffic Gridlock">Severe Roadblock / Waterlogging</option>
+                    <option value="Passenger Requested Immediate Cancellation">Passenger Requested Immediate Cancellation</option>
+                    <option value="Control Tower Emergency Recall">Central Control Tower Emergency Recall</option>
+                    <option value="Driver / Chauffeur Medical Emergency">Driver Medical Emergency</option>
                   </select>
                 </div>
 
@@ -2367,7 +2367,7 @@ export default function EtmsDriverMobile({ standalone: propStandalone = false })
                   }
                   disabled={busy}
                 >
-                  ⚠️ Terminate Trip Mid-Route (Record Audit Reason)
+                  Terminate Trip Mid-Route (Record Audit Reason)
                 </button>
               </div>
 
@@ -2377,7 +2377,7 @@ export default function EtmsDriverMobile({ standalone: propStandalone = false })
                 style={{ width: "100%", height: 34, fontSize: 12 }}
                 onClick={() => setUnresolvedModalOpen(false)}
               >
-                � Cancel &amp; Resume Run to Pick Up Passenger
+                Cancel &amp; Resume Run to Pick Up Passenger
               </button>
             </div>
           </div>
@@ -2387,7 +2387,7 @@ export default function EtmsDriverMobile({ standalone: propStandalone = false })
       {/* ===================== NORMAL CAMPUS ARRIVAL MODAL ===================== */}
       {normalCompleteModalOpen && (
         <Modal
-          title="� COMPLETE RUN & SUBMIT DUTY SLIP"
+          title="COMPLETE RUN & SUBMIT DUTY SLIP"
           onClose={() => setNormalCompleteModalOpen(false)}
         >
           <div style={{ color: "var(--text-1)" }}>
@@ -2410,7 +2410,7 @@ export default function EtmsDriverMobile({ standalone: propStandalone = false })
                       <strong>Stop #{s.seq}: {getEmpName(s)}</strong> —{" "}
                       {isMidRoute ? (
                         <span style={{ color: "#d97706", fontWeight: 700 }}>
-                          ⚠️ Deboarded Mid-Route ({s.no_show_reason?.slice(0, 24)}…)
+                          Deboarded Mid-Route ({s.no_show_reason?.slice(0, 24)}…)
                         </span>
                       ) : isBoarded ? (
                         <span style={{ color: "var(--ok)", fontWeight: 700 }}>
@@ -2487,7 +2487,7 @@ export default function EtmsDriverMobile({ standalone: propStandalone = false })
               }}
             >
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <span style={{ fontSize: 20 }}>�️</span>
+                <span style={{ fontSize: 20 }}></span>
                 <div>
                   <div style={{ fontSize: 15, fontWeight: 800, color: "#fff" }}>
                     Chauffeur Live Navigation Radar · Fullscreen View

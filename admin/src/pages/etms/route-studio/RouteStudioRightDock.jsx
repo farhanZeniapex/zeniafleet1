@@ -21,6 +21,10 @@ export default React.memo(function RouteStudioRightDock({
   onRecalcTsp,
   onSplitCorridor,
   onMergeCorridor,
+  onUndo,
+  onRedo,
+  canUndo = false,
+  canRedo = false,
 }) {
   const [rightTab, setRightTab] = useState("cab");
   const [scope, setScope] = useState("today");
@@ -69,6 +73,8 @@ export default React.memo(function RouteStudioRightDock({
         borderLeft: `1px solid ${WL.border}`,
         display: "flex",
         flexDirection: "column",
+        height: "100%",
+        overflow: "hidden",
         minHeight: 0,
       }}
     >
@@ -266,9 +272,28 @@ export default React.memo(function RouteStudioRightDock({
       </div>
 
       {/* Sequential Stop Dock */}
-      <div style={{ padding: "6px 10px 4px", borderBottom: `1px solid ${WL.border}`, display: "flex", alignItems: "center", justifyContent: "space-between", background: WL.bgBand }}>
+      <div style={{ padding: "6px 10px 4px", borderBottom: `1px solid ${WL.border}`, display: "flex", alignItems: "center", justifyContent: "space-between", background: WL.bgBand, flexShrink: 0 }}>
         <span style={{ fontSize: 10, fontWeight: 700, color: WL.text, letterSpacing: "0.03em" }}>SEQUENTIAL STOP DOCK</span>
-        <span style={{ fontSize: 9.5, color: WL.textMuted }}>Drag [≡] or click [▲][▼]</span>
+        <div style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+          <button
+            type="button"
+            disabled={!canUndo}
+            onClick={() => onUndo?.()}
+            style={{ padding: "1px 6px", fontSize: 9.5, fontWeight: 700, borderRadius: 4, border: `1px solid ${WL.border}`, background: WL.bgCard, color: canUndo ? WL.text : WL.textMuted, cursor: canUndo ? "pointer" : "default", opacity: canUndo ? 1 : 0.45 }}
+            title="Undo last stop edit"
+          >
+            Undo
+          </button>
+          <button
+            type="button"
+            disabled={!canRedo}
+            onClick={() => onRedo?.()}
+            style={{ padding: "1px 6px", fontSize: 9.5, fontWeight: 700, borderRadius: 4, border: `1px solid ${WL.border}`, background: WL.bgCard, color: canRedo ? WL.text : WL.textMuted, cursor: canRedo ? "pointer" : "default", opacity: canRedo ? 1 : 0.45 }}
+            title="Redo stop edit"
+          >
+            Redo
+          </button>
+        </div>
       </div>
       <div style={{ flex: 1, overflowY: "auto", padding: 8, display: "flex", flexDirection: "column", gap: 5 }}>
         {stops.map((s, idx) => {

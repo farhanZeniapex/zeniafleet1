@@ -23,8 +23,8 @@ function fmtEtaShort(eta) {
 }
 
 const ROUTE_PALETTE = [
-  { stroke: "#ea580c", bg: "rgba(234, 88, 12, 0.08)", border: "#fdba74" },
-  { stroke: "#2563eb", bg: "rgba(37, 99, 235, 0.08)", border: "#93c5fd" },
+  { stroke: "var(--wl-primary, #ea580c)", bg: "rgba(234, 88, 12, 0.08)", border: "#fdba74" },
+  { stroke: "var(--wl-secondary, #2563eb)", bg: "rgba(37, 99, 235, 0.08)", border: "#93c5fd" },
   { stroke: "#16a34a", bg: "rgba(22, 163, 74, 0.08)", border: "#86efac" },
   { stroke: "#9333ea", bg: "rgba(147, 51, 234, 0.08)", border: "#d8b4fe" },
   { stroke: "#0891b2", bg: "rgba(8, 145, 178, 0.08)", border: "#67e8f9" },
@@ -194,7 +194,7 @@ export default function RoutePlanningInspector({
             }}
             title="Vehicle sized for this corridor by AI router"
           >
-            <span>{seatsCapacity >= 8 ? "🚐" : seatsCapacity >= 6 ? "🚙" : "🚗"}</span>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{verticalAlign:"-2px",marginRight:4}}><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/></svg>
             <span>{route.vehicle_class || `${seatsCapacity}S Fleet`}</span>
           </span>
           {hasEscort && (
@@ -225,7 +225,7 @@ export default function RoutePlanningInspector({
                 padding: "2px 7px",
                 fontSize: 10.5,
                 fontWeight: 700,
-                background: inspectorView === "map" ? "var(--brand, #0284c7)" : "transparent",
+                background: inspectorView === "map" ? "var(--wl-primary, #0284c7)" : "transparent",
                 color: inspectorView === "map" ? "#ffffff" : "var(--text-2)",
                 border: "none",
                 borderRadius: 3.5,
@@ -234,7 +234,7 @@ export default function RoutePlanningInspector({
               onClick={() => setInspectorView("map")}
               title="Full Map View"
             >
-              Map
+              Map & Corridors
             </button>
             <button
               type="button"
@@ -242,24 +242,7 @@ export default function RoutePlanningInspector({
                 padding: "2px 7px",
                 fontSize: 10.5,
                 fontWeight: 700,
-                background: inspectorView === "split" ? "var(--brand, #ea580c)" : "transparent",
-                color: inspectorView === "split" ? "#ffffff" : "var(--text-2)",
-                border: "none",
-                borderRadius: 3.5,
-                cursor: "pointer",
-              }}
-              onClick={() => setInspectorView("split")}
-              title="Side-by-Side Map & Stop Timeline"
-            >
-              Map + Stops
-            </button>
-            <button
-              type="button"
-              style={{
-                padding: "2px 7px",
-                fontSize: 10.5,
-                fontWeight: 700,
-                background: inspectorView === "manifest" ? "var(--brand, #0284c7)" : "transparent",
+                background: inspectorView === "manifest" ? "var(--wl-primary, #0284c7)" : "transparent",
                 color: inspectorView === "manifest" ? "#ffffff" : "var(--text-2)",
                 border: "none",
                 borderRadius: 3.5,
@@ -388,7 +371,7 @@ export default function RoutePlanningInspector({
               onClick={() => setInspectorView("map")}
               style={{
                 background: "var(--surface-2)",
-                color: "var(--brand, #0284c7)",
+                color: "var(--wl-primary, #0284c7)",
                 border: "1px solid var(--line)",
                 borderRadius: 6,
                 padding: "4px 10px",
@@ -481,7 +464,7 @@ export default function RoutePlanningInspector({
                               fontFamily: "'IBM Plex Mono', monospace",
                               fontSize: 11,
                               fontWeight: 750,
-                              color: isCampus ? "#16a34a" : "var(--brand, #0284c7)",
+                              color: isCampus ? "#16a34a" : "var(--wl-primary, #0284c7)",
                               background: isCampus ? "rgba(22, 163, 74, 0.08)" : "var(--brand-50, rgba(2, 132, 199, 0.08))",
                               padding: "2px 7px",
                               borderRadius: 4,
@@ -556,7 +539,7 @@ export default function RoutePlanningInspector({
                                   }}
                                   title={`WhatsApp ${s.name}`}
                                 >
-                                  <span>💬</span>
+                                  <span></span>
                                   <span>WA</span>
                                 </a>
                               </>
@@ -569,7 +552,7 @@ export default function RoutePlanningInspector({
                                   setInspectorView("map");
                                 }}
                                 style={{
-                                  background: "var(--brand, #0284c7)",
+                                  background: "var(--wl-primary, #0284c7)",
                                   border: "none",
                                   color: "#ffffff",
                                   borderRadius: 5,
@@ -707,7 +690,7 @@ export default function RoutePlanningInspector({
                             <strong style={{ fontSize: 11.5, color: "var(--ink)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                               {s.name}
                             </strong>
-                            {isFemale && <span style={{ color: "#7e22ce", fontSize: 9.5 }}>🛡️</span>}
+                            {isFemale && <span style={{ color: "#7e22ce", fontSize: 9.5 }}></span>}
                           </div>
                           <div style={{ fontSize: 10, color: "var(--text-3)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                             {s.address || s.point_addr || "Pickup Point"}
@@ -716,7 +699,7 @@ export default function RoutePlanningInspector({
                       </div>
 
                       <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
-                        <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10.5, fontWeight: 700, color: "var(--brand, #0284c7)" }}>
+                        <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10.5, fontWeight: 700, color: "var(--wl-primary, #0284c7)" }}>
                           {formattedTime}
                         </span>
                         {s.phone && (
@@ -728,8 +711,7 @@ export default function RoutePlanningInspector({
                             style={{ textDecoration: "none", fontSize: 11 }}
                             title="Chat on WhatsApp"
                           >
-                            💬
-                          </a>
+                            </a>
                         )}
                       </div>
                     </div>
@@ -906,7 +888,7 @@ export default function RoutePlanningInspector({
                     style={{
                       background: "transparent",
                       border: "none",
-                      color: "var(--brand, #0284c7)",
+                      color: "var(--wl-primary, #0284c7)",
                       fontSize: 10,
                       fontWeight: 700,
                       cursor: "pointer",
@@ -991,7 +973,7 @@ export default function RoutePlanningInspector({
                               fontFamily: "'IBM Plex Mono', monospace",
                               fontSize: 10,
                               fontWeight: 750,
-                              color: "var(--brand, #0284c7)",
+                              color: "var(--wl-primary, #0284c7)",
                             }}
                           >
                             {formattedTime}
@@ -1049,7 +1031,7 @@ export default function RoutePlanningInspector({
             right: 24,
             zIndex: 99999,
             background: "var(--surface)",
-            border: "1.5px solid var(--brand, #0284c7)",
+            border: "1.5px solid var(--wl-primary, #0284c7)",
             borderRadius: 12,
             boxShadow: "0 10px 30px rgba(0,0,0,0.25)",
             padding: "16px",
@@ -1059,7 +1041,7 @@ export default function RoutePlanningInspector({
         >
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 8 }}>
             <div>
-              <div style={{ fontSize: 10, fontWeight: 800, color: "var(--brand, #0284c7)", textTransform: "uppercase", letterSpacing: "0.05em" }}>
+              <div style={{ fontSize: 10, fontWeight: 800, color: "var(--wl-primary, #0284c7)", textTransform: "uppercase", letterSpacing: "0.05em" }}>
                 Stop #{spotlightPassenger.seq} Passenger Spotlight
               </div>
               <strong style={{ fontSize: 14, color: "var(--ink)" }}>{spotlightPassenger.name}</strong>
@@ -1087,7 +1069,7 @@ export default function RoutePlanningInspector({
 
           <div style={{ fontSize: 11, color: "var(--text-2)", marginBottom: 12, display: "flex", flexDirection: "column", gap: 5 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
-              <SvgClock size={11} color="var(--brand, #0284c7)" />
+              <SvgClock size={11} color="var(--wl-primary, #0284c7)" />
               <span>Scheduled ETA: <strong>{fmtEtaShort(spotlightPassenger.eta)}</strong></span>
             </div>
             <div style={{ display: "flex", alignItems: "flex-start", gap: 5 }}>
@@ -1148,7 +1130,7 @@ export default function RoutePlanningInspector({
                     gap: 4,
                   }}
                 >
-                  <span>💬 WhatsApp</span>
+                  <span>WhatsApp</span>
                 </a>
               </>
             )}
@@ -1161,7 +1143,7 @@ export default function RoutePlanningInspector({
                 }
               }}
               style={{
-                background: "var(--brand, #0284c7)",
+                background: "var(--wl-primary, #0284c7)",
                 border: "none",
                 color: "#ffffff",
                 borderRadius: 6,

@@ -380,7 +380,7 @@ export default function EtmsEmployeeTracking() {
                   <div>
                     <span style={{ fontSize: 11, color: "var(--text-3)" }}>Boarding Status:</span>
                     <div style={{ fontWeight: 700, fontSize: 13, color: isNoShow || isStranded ? "var(--bad)" : isMidRouteDrop || isReliefAwaited ? "#d97706" : isBoarded || isDropped || isRescued ? "var(--ok)" : "var(--text-1)", textTransform: "capitalize" }}>
-                      {isStranded ? "� Stranded En-Route" : isReliefAwaited ? "Relief Awaited" : isRescued ? "� Transferred to Rescue" : isNoShow ? "No-Show (Missed)" : isMidRouteDrop ? "⚠️ Mid-Route Drop" : stop.boarding_status || "Pending"}
+                      {isStranded ? "Stranded En-Route" : isReliefAwaited ? "Relief Awaited" : isRescued ? "Transferred to Rescue" : isNoShow ? "No-Show (Missed)" : isMidRouteDrop ? "Mid-Route Drop" : stop.boarding_status || "Pending"}
                     </div>
                     {(isMidRouteDrop || isStranded || isReliefAwaited) && (
                       <div style={{ fontSize: 10, color: isStranded ? "#ef4444" : "#d97706", marginTop: 2, fontWeight: 600 }}>
@@ -437,7 +437,7 @@ export default function EtmsEmployeeTracking() {
                             fontWeight: 800,
                           }}
                         >
-                          {isFailStep ? "✕" : isMidRouteStep ? "⚠️" : active ? "✓" : i + 1}
+                          {isFailStep ? "✕" : isMidRouteStep ? "" : active ? "✓" : i + 1}
                         </div>
                         <div style={{ fontSize: 11, marginTop: 4, fontWeight: active || isFailStep || isMidRouteStep ? 700 : 500, color: isFailStep ? "var(--bad)" : isMidRouteStep ? "#d97706" : active ? "var(--text-1)" : "var(--text-3)" }}>
                           {label}
@@ -1697,7 +1697,7 @@ export default function EtmsEmployeeTracking() {
                         whiteSpace: "nowrap",
                       }}
                     >
-                      <span>{isMid ? "⚠️" : isBoarded ? "✓" : isNoShow ? "✕" : `#${s.seq || idx + 1}`}</span>
+                      <span>{isMid ? "" : isBoarded ? "✓" : isNoShow ? "✕" : `#${s.seq || idx + 1}`}</span>
                       <span>{s.passenger_name?.split(" ")[0]}</span>
                       {s.otp_code && <span style={{ opacity: 0.7, fontSize: 10 }}>({s.otp_code})</span>}
                     </button>
@@ -1719,14 +1719,14 @@ export default function EtmsEmployeeTracking() {
                     whiteSpace: "nowrap",
                   }}
                 >
-                  � Show All (Combined)
+                  Show All (Combined)
                 </button>
               </div>
 
               <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 11, color: "var(--text-2)" }}>
-                <span>� <strong>{driver.name || "Gopal Bhai"}</strong> ({vehicle.registration_number || "GJ18AB5678"})</span>
+                <span><strong>{driver.name || "Gopal Bhai"}</strong> ({vehicle.registration_number || "GJ18AB5678"})</span>
                 <span className="etms-badge etms-badge--ok" style={{ fontSize: 10 }}>
-                  {driverGps.speed_kmh > 0 ? `� ${driverGps.speed_kmh} km/h` : "⏹️ Cab Stopped"}
+                  {driverGps.speed_kmh > 0 ? `${driverGps.speed_kmh} km/h` : "Cab Stopped"}
                 </span>
               </div>
             </div>

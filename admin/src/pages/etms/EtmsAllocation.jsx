@@ -842,7 +842,7 @@ export default function EtmsAllocation() {
                             >
                               <td style={{ padding: "6px 10px", color: "var(--text-3)", fontWeight: 600 }}>{rowNum}</td>
                               <td style={{ padding: "6px 10px" }}>
-                                <strong style={{ color: "var(--text-1)" }}>� {drv.name}</strong>
+                                <strong style={{ color: "var(--text-1)" }}>{drv.name}</strong>
                               </td>
                               <td style={{ padding: "6px 10px", color: "var(--text-2)", fontFamily: "monospace" }}>
                                 {fmtPhone(drv.phone)}
@@ -881,7 +881,7 @@ export default function EtmsAllocation() {
                                     gap: 4,
                                   }}
                                 >
-                                  {drv.compliant ? "✓ DL Verified" : "⚠️ Compliance Locked"}
+                                  {drv.compliant ? "✓ DL Verified" : "Compliance Locked"}
                                 </span>
                               </td>
                             </tr>
@@ -959,7 +959,7 @@ export default function EtmsAllocation() {
                               </td>
                               <td style={{ padding: "6px 10px" }}>
                                 {veh.driverName ? (
-                                  <strong style={{ color: "var(--text-1)" }}>� {veh.driverName}</strong>
+                                  <strong style={{ color: "var(--text-1)" }}>{veh.driverName}</strong>
                                 ) : (
                                   <span style={{ color: "var(--text-3)", fontStyle: "italic" }}>Standby Pool (Ready)</span>
                                 )}
@@ -971,7 +971,7 @@ export default function EtmsAllocation() {
                                 {veh.driverCompliant !== false ? (
                                   <span style={{ color: "#16a34a", fontWeight: 700 }}>✓ DL OK</span>
                                 ) : (
-                                  <span style={{ color: "#dc2626", fontWeight: 700 }}>⚠️ DL Locked</span>
+                                  <span style={{ color: "#dc2626", fontWeight: 700 }}>DL Locked</span>
                                 )}
                               </td>
                               <td style={{ padding: "6px 10px" }}>
@@ -984,7 +984,7 @@ export default function EtmsAllocation() {
                                     gap: 3,
                                   }}
                                 >
-                                  {veh.compliant ? "✓ RC · Ins · PUC Valid" : "⚠️ Locked (Docs)"}
+                                  {veh.compliant ? "✓ RC · Ins · PUC Valid" : "Locked (Docs)"}
                                 </span>
                               </td>
                             </tr>
@@ -1033,7 +1033,7 @@ export default function EtmsAllocation() {
                           }}
                         >
                           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                            <strong style={{ color: "var(--text-1)", fontSize: 12 }}>� {item.name}</strong>
+                            <strong style={{ color: "var(--text-1)", fontSize: 12 }}>{item.name}</strong>
                             <span
                               style={{
                                 ...item.badgeStyle,
@@ -1050,7 +1050,7 @@ export default function EtmsAllocation() {
                           </div>
 
                           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 10.5, color: "var(--text-2)" }}>
-                            <span style={{ fontFamily: "monospace" }}>� {fmtPhone(item.phone)}</span>
+                            <span style={{ fontFamily: "monospace" }}>{fmtPhone(item.phone)}</span>
                             <span>{item.assignedCabReg ? `Cab: ${item.assignedCabReg}` : "Standby Pool"}</span>
                           </div>
 
@@ -1067,7 +1067,7 @@ export default function EtmsAllocation() {
                           >
                             <span style={{ fontFamily: "monospace" }}>DL: {item.dl_number || "Commercial DL"}</span>
                             <span style={{ color: item.compliant ? "#16a34a" : "#dc2626", fontWeight: 700 }}>
-                              {item.compliant ? "✓ DL Verified" : "⚠️ Compliance Locked"}
+                              {item.compliant ? "✓ DL Verified" : "Compliance Locked"}
                             </span>
                           </div>
                         </div>
@@ -1121,12 +1121,12 @@ export default function EtmsAllocation() {
                           }}
                         >
                           <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                            <span>�</span>
+                            <span></span>
                             <strong>{item.driverName || "Standby Chauffeur Pool"}</strong>
                             {item.driverPhone && <span style={{ fontFamily: "monospace", color: "var(--text-3)", fontSize: 10 }}>({fmtPhone(item.driverPhone)})</span>}
                           </span>
                           <span style={{ color: item.driverCompliant !== false ? "#16a34a" : "#dc2626", fontWeight: 700, fontSize: 9.5 }}>
-                            {item.driverCompliant !== false ? "✓ DL OK" : "⚠️ DL Locked"}
+                            {item.driverCompliant !== false ? "✓ DL OK" : "DL Locked"}
                           </span>
                         </div>
 
@@ -1153,7 +1153,7 @@ export default function EtmsAllocation() {
                               gap: 3,
                             }}
                           >
-                            {item.compliant ? "✓ RC · Ins · PUC Valid" : "⚠️ Locked (Docs)"}
+                            {item.compliant ? "✓ RC · Ins · PUC Valid" : "Locked (Docs)"}
                           </span>
                         </div>
                       </div>
@@ -1730,7 +1730,7 @@ export default function EtmsAllocation() {
                                 onClick={() => setSplitFor(t)}
                                 title={`Trip has ${pax} passengers exceeding registered max fleet capacity (${maxFleetSeats}S). Click to auto-split into 2 cabs.`}
                               >
-                                <span>✂️ Split ({pax}P)</span>
+                                <span>Split ({pax}P)</span>
                               </button>
                             )}
                             <button
@@ -2185,7 +2185,7 @@ function AssignModal({ trip, allTrips, onClose, onSplit, onDone }) {
       {noFleetCabAvailable && (
         <div style={{ background: "#fff7ed", border: "1px solid #fed7aa", color: "#9a3412", padding: "12px 14px", borderRadius: 8, marginBottom: 12, fontSize: 11.5 }}>
           <div style={{ fontWeight: 800, display: "flex", alignItems: "center", gap: 6, marginBottom: 4 }}>
-            <span style={{ fontSize: 13 }}>⚠️</span>
+            <span style={{ fontSize: 13 }}></span>
             <span style={{ fontSize: 12 }}>Fleet Capacity Deficit: Trip Needs {paxCount} Seats (Max in Yard: {maxFleetSeats} Seats)</span>
           </div>
           <div style={{ color: "var(--text-1)", lineHeight: 1.4 }}>
@@ -2235,7 +2235,7 @@ function AssignModal({ trip, allTrips, onClose, onSplit, onDone }) {
               onClick={() => setF({ ...f, cab_source: "vendor" })}
               title="Switch to Contracted Vendor Fleet to source an 8–12 Seater Tempo / SUV"
             >
-              <span>� Switch to Vendor Fleet</span>
+              <span>Switch to Vendor Fleet</span>
             </button>
           </div>
         </div>

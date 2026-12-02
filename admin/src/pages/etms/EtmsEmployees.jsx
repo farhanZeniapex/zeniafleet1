@@ -270,6 +270,22 @@ export default function EtmsEmployees() {
   };
 
   // Filtered & naturally sorted employees (Emp Code 1, 2... on top)
+  const bunchedIdSet = useMemo(() => {
+    const counts = {};
+    (allEmployees || []).forEach((e) => {
+      if (e.home_lat != null && e.home_lng != null) {
+        const key = `${Number(e.home_lat).toFixed(4)},${Number(e.home_lng).toFixed(4)}`;
+        counts[key] = counts[key] || [];
+        counts[key].push(e.id);
+      }
+    });
+    const set = new Set();
+    Object.values(counts).forEach((ids) => {
+      if (ids.length >= 3) ids.forEach((id) => set.add(id));
+    });
+    return set;
+  }, [allEmployees]);
+
   const employees = useMemo(() => {
     const list = allEmployees.filter((e) => {
       // Search
@@ -290,6 +306,7 @@ export default function EtmsEmployees() {
       // Geocode status
       if (geoFilter === "geocoded" && (e.home_lat == null || e.home_lng == null)) return false;
       if (geoFilter === "missing" && e.home_lat != null && e.home_lng != null) return false;
+      if (geoFilter === "needs_review" && !bunchedIdSet.has(e.id)) return false;
       // Shift
       if (shiftFilter !== "all") {
         const fullKey = `${e.shift_time || ""} ${(e.shift_direction || "logout").toUpperCase()}`.trim();
@@ -416,7 +433,7 @@ export default function EtmsEmployees() {
 
         // 1. Color Guide & Legend Row at top
         worksheet.addRow([
-          "COLOR GUIDE:  � SOFT RED = MANDATORY (Must Fill)   |   � SOFT ORANGE = RECOMMENDED & SAFETY (Code, Gender, Contacts)   |   � SOFT GREEN = OPTIONAL (Can Leave Blank)"
+          "COLOR GUIDE:  SOFT RED = MANDATORY (Must Fill)   |   SOFT ORANGE = RECOMMENDED & SAFETY (Code, Gender, Contacts)   |   SOFT GREEN = OPTIONAL (Can Leave Blank)"
         ]);
         worksheet.mergeCells("A1:L1");
         const guideCell = worksheet.getCell("A1");
@@ -431,10 +448,10 @@ export default function EtmsEmployees() {
 
         // 2. Header Columns Definition & Visual Color Coding (Red / Orange / Green)
         const columnDefs = [
-          // � RED (Mandatory) - Only Landmark 1 (Safe-Spot / Address) is strictly required
+          // RED (Mandatory) - Only Landmark 1 (Safe-Spot / Address) is strictly required
           { label: "landmark_1 * [MANDATORY ADDRESS]", width: 42, type: "mandatory" },
 
-          // � ORANGE (Recommended & Company Indent)
+          // ORANGE (Recommended & Company Indent)
           { label: "name [RECOMMENDED/AUTO]", width: 24, type: "recommended" },
           { label: "branch_site [OPTIONAL CAMPUS]", width: 28, type: "recommended" },
           { label: "emp_code [RECOMMENDED/AUTO]", width: 24, type: "recommended" },
@@ -442,7 +459,7 @@ export default function EtmsEmployees() {
           { label: "shift (e.g. 17:30 to 02:30 or 02:30)", width: 26, type: "recommended" },
           { label: "direction (LOGIN/LOGOUT)", width: 20, type: "recommended" },
 
-          // � GREEN (Optional / Can Leave Blank)
+          // GREEN (Optional / Can Leave Blank)
           { label: "landmark_2 [OPTIONAL AREA]", width: 28, type: "optional" },
           { label: "gender (M/F) [SAFETY]", width: 18, type: "optional" },
           { label: "phone [OPTIONAL CONTACT]", width: 22, type: "optional" },
@@ -463,7 +480,7 @@ export default function EtmsEmployees() {
           cell.alignment = { vertical: "middle", horizontal: "left" };
 
           if (col.type === "mandatory") {
-            // � Soft Light Red Fill (#FEE2E2), Dark Red Text (#991B1B)
+            // Soft Light Red Fill (#FEE2E2), Dark Red Text (#991B1B)
             cell.fill = {
               type: "pattern",
               pattern: "solid",
@@ -477,7 +494,7 @@ export default function EtmsEmployees() {
               right: { style: "thin", color: { argb: "FFFCA5A5" } },
             };
           } else if (col.type === "recommended") {
-            // � Soft Light Orange Fill (#FFEDD5), Dark Orange Text (#C2410C)
+            // Soft Light Orange Fill (#FFEDD5), Dark Orange Text (#C2410C)
             cell.fill = {
               type: "pattern",
               pattern: "solid",
@@ -491,7 +508,7 @@ export default function EtmsEmployees() {
               right: { style: "thin", color: { argb: "FFFDBA74" } },
             };
           } else {
-            // � Soft Light Green Fill (#DCFCE7), Dark Green Text (#15803D)
+            // Soft Light Green Fill (#DCFCE7), Dark Green Text (#15803D)
             cell.fill = {
               type: "pattern",
               pattern: "solid",
@@ -877,7 +894,28 @@ export default function EtmsEmployees() {
             <option value="all">All</option>
             <option value="geocoded">Safe-Spots</option>
             <option value="missing">Missing GPS</option>
+            <option value="needs_review">Needs Review (Bunched)</option>
           </select>
+          {bunchedIdSet.size > 0 && (
+            <button
+              type="button"
+              onClick={() => setGeoFilter(geoFilter === "needs_review" ? "all" : "needs_review")}
+              style={{
+                padding: "4px 10px",
+                borderRadius: 6,
+                border: "1px solid #f59e0b",
+                background: geoFilter === "needs_review" ? "#f59e0b" : "rgba(245, 158, 11, 0.12)",
+                color: geoFilter === "needs_review" ? "#fff" : "#b45309",
+                fontSize: 11,
+                fontWeight: 700,
+                cursor: "pointer",
+                whiteSpace: "nowrap",
+              }}
+              title="3 or more employees share the exact same Area/City coordinates — click to review"
+            >
+              {bunchedIdSet.size} Bunched · Needs Review
+            </button>
+          )}
         </div>
 
         {/* 6. Shift Filter - Standard Unified Component (Right-aligned to never bleed off screen) */}
@@ -1199,6 +1237,22 @@ export default function EtmsEmployees() {
                               <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
                                 <span style={{ fontSize: 9.5, fontFamily: "monospace", color: "#166534", fontWeight: 600 }}>
                                   {Number(e.home_lat).toFixed(4)}, {Number(e.home_lng).toFixed(4)}
+                                  <span
+                                    onClick={() => setEditing(e)}
+                                    title="Click to update GPS coordinates / Google Maps link"
+                                    style={{
+                                      marginLeft: 5,
+                                      fontSize: 9,
+                                      fontWeight: 800,
+                                      padding: "1px 5px",
+                                      borderRadius: 4,
+                                      cursor: "pointer",
+                                      background: bunchedIdSet.has(e.id) ? "rgba(245, 158, 11, 0.14)" : "rgba(22, 163, 74, 0.12)",
+                                      color: bunchedIdSet.has(e.id) ? "#b45309" : "#15803d",
+                                    }}
+                                  >
+                                    {bunchedIdSet.has(e.id) ? "AREA_APPROX" : "EXACT"}
+                                  </span>
                                 </span>
                                 <a
                                   href={mapsHref(e.home_lat, e.home_lng)}
@@ -2018,7 +2072,7 @@ function EmployeeFormModal({ title, initial = null, customerId, onClose, onDone,
       onClose={onClose}
       wide
       actions={
-        <button className="btn" style={{ background: "var(--indigo, var(--brand))", color: "var(--surface)", fontWeight: 700 }} onClick={handleSave} disabled={saving}>
+        <button className="btn" style={{ background: "var(--wl-primary, var(--brand, #ea580c))", color: "var(--surface)", fontWeight: 700 }} onClick={handleSave} disabled={saving}>
           {saving ? "Saving…" : "Save Employee Profile"}
         </button>
       }
@@ -2052,17 +2106,17 @@ function EmployeeFormModal({ title, initial = null, customerId, onClose, onDone,
         </div>
 
         {/* Basic Info */}
-        <div className="field-block">
+        <div className="field-block" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           <label>Employee Code *</label>
           <input className="etms-input" value={f.emp_code} onChange={up("emp_code")} placeholder="e.g. EMP-106" disabled={isEdit} />
         </div>
 
-        <div className="field-block">
+        <div className="field-block" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           <label>Full Name *</label>
           <input className="etms-input" value={f.name} onChange={up("name")} placeholder="e.g. Ananya Patel" />
         </div>
 
-        <div className="field-block">
+        <div className="field-block" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           <label>Gender & Night Safety Rule *</label>
           <select className="etms-select" value={f.gender} onChange={up("gender")}>
             <option value="M">Male (M)</option>
@@ -2072,17 +2126,17 @@ function EmployeeFormModal({ title, initial = null, customerId, onClose, onDone,
           </select>
         </div>
 
-        <div className="field-block">
+        <div className="field-block" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           <label>Mobile Phone (10 Digits)</label>
           <input className="etms-input" value={f.phone} onChange={up("phone")} placeholder="e.g. 9876543210" />
         </div>
 
-        <div className="field-block">
+        <div className="field-block" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           <label>Corporate Email</label>
           <input className="etms-input" type="email" value={f.email} onChange={up("email")} placeholder="e.g. user@company.com" />
         </div>
 
-        <div className="field-block">
+        <div className="field-block" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           <label>Department</label>
           <input className="etms-input" value={f.department} onChange={up("department")} placeholder="e.g. Operations, IT, QA, Finance" />
         </div>
@@ -2101,7 +2155,7 @@ function EmployeeFormModal({ title, initial = null, customerId, onClose, onDone,
           </div>
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12 }}>
-          <div className="field-block">
+          <div className="field-block" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
             <label>Shift Code</label>
             <select className="etms-select" value={f.shift_code} onChange={up("shift_code")}>
               <option value="">— Not Assigned —</option>
@@ -2110,10 +2164,13 @@ function EmployeeFormModal({ title, initial = null, customerId, onClose, onDone,
               <option value="EVE-1800">EVE-1800 · Evening (18:00)</option>
               <option value="NIGHT-2200">NIGHT-2200 · Night (22:00)</option>
               <option value="NIGHT-0230">NIGHT-0230 · Late Night (02:30)</option>
+              {f.shift_code && !["MOR-0700", "GEN-0900", "EVE-1800", "NIGHT-2200", "NIGHT-0230"].includes(f.shift_code) && (
+                <option value={f.shift_code}>{f.shift_code} · Assigned Shift</option>
+              )}
             </select>
           </div>
 
-          <div className="field-block">
+          <div className="field-block" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
             <label>Shift Time Label</label>
             <input
               className="etms-input"
@@ -2127,7 +2184,7 @@ function EmployeeFormModal({ title, initial = null, customerId, onClose, onDone,
             </div>
           </div>
 
-          <div className="field-block">
+          <div className="field-block" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
             <label>Direction</label>
             <select className="etms-select" value={f.shift_direction} onChange={up("shift_direction")}>
               <option value="">— Not Assigned —</option>
@@ -2373,7 +2430,7 @@ function EmployeeFormModal({ title, initial = null, customerId, onClose, onDone,
               </button>
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-              <div className="field-block">
+              <div className="field-block" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                 <label style={{ fontSize: 11, fontWeight: 700 }}>Safe-Spot Latitude (N)</label>
                 <input
                   className="etms-input"
@@ -2383,7 +2440,7 @@ function EmployeeFormModal({ title, initial = null, customerId, onClose, onDone,
                   style={{ fontSize: 12 }}
                 />
               </div>
-              <div className="field-block">
+              <div className="field-block" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                 <label style={{ fontSize: 11, fontWeight: 700 }}>Safe-Spot Longitude (E)</label>
                 <input
                   className="etms-input"
@@ -2433,7 +2490,7 @@ function EmployeeFormModal({ title, initial = null, customerId, onClose, onDone,
               gap: 6,
             }}
           >
-            <span>{geoNotice.type === "ok" ? "✓" : geoNotice.type === "err" ? "⚠️" : "ℹ️"}</span>
+            <span>{geoNotice.type === "ok" ? "✓" : geoNotice.type === "err" ? "" : ""}</span>
             <span>{geoNotice.text}</span>
           </div>
         )}
@@ -2454,7 +2511,7 @@ function EmployeeFormModal({ title, initial = null, customerId, onClose, onDone,
         >
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
             <span style={{ fontSize: 20 }}>
-              {f.home_lat && f.home_lng ? "" : "⚠️"}
+              {f.home_lat && f.home_lng ? "" : ""}
             </span>
             <div>
               <div style={{ fontWeight: 700, fontSize: 13, color: f.home_lat && f.home_lng ? "var(--ok, #059669)" : "var(--warn, #d97706)" }}>
@@ -2495,7 +2552,7 @@ function EmployeeFormModal({ title, initial = null, customerId, onClose, onDone,
 
         {/* Dynamic Relocation Note */}
         <div style={{ marginTop: 8, fontSize: 11, color: "var(--text-3)", display: "flex", alignItems: "center", gap: 6, lineHeight: 1.4 }}>
-          <span>�</span>
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="23 4 23 10 17 10" /><polyline points="1 20 1 14 7 14" /><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" /></svg>
           <span>
             <strong>Dynamic Relocation:</strong> Location is never locked. If this employee shifts or changes PG/house, simply update here anytime via any method. Live manifests and routing automatically sync.
           </span>
@@ -2533,15 +2590,15 @@ function EmployeeFormModal({ title, initial = null, customerId, onClose, onDone,
         </h4>
 
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12 }}>
-          <div className="field-block">
+          <div className="field-block" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
             <label>Contact Name</label>
             <input className="etms-input" value={f.ec_name} onChange={up("ec_name")} placeholder="e.g. Rajesh Patel" />
           </div>
-          <div className="field-block">
+          <div className="field-block" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
             <label>Relationship</label>
             <input className="etms-input" value={f.ec_relation} onChange={up("ec_relation")} placeholder="e.g. Father, Spouse" />
           </div>
-          <div className="field-block">
+          <div className="field-block" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
             <label>Emergency Phone</label>
             <input className="etms-input" value={f.ec_phone} onChange={up("ec_phone")} placeholder="e.g. 9876543200" />
           </div>
@@ -3020,7 +3077,7 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
         return "";
       };
 
-      // � RED MANDATORY FIELDS: Landmark 1 & Landmark 2
+      // RED MANDATORY FIELDS: Landmark 1 & Landmark 2
       const lm1 = getVal(["landmark_1", "landmark 1", "safe-spot", "pickup_point", "pickup point", "home_address", "home address", "address"]) || obj.pickup_point || obj.home_address || "";
       const lm2 = getVal(["landmark_2", "landmark 2", "area", "locality", "city", "landmark"]) || "";
       obj.landmark_1 = lm1;
@@ -3044,7 +3101,7 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
       }
       obj.name = pName;
 
-      // � ORANGE RECOMMENDED & SAFETY FIELDS
+      // ORANGE RECOMMENDED & SAFETY FIELDS
       let eCode = getVal(["emp_code", "emp code", "code"]) || "";
       if ((!eCode || eCode.toLowerCase() === "auto") && smartRules.autoCodes) {
         eCode = `EMP-${areaTag}-${String(idx + 1).padStart(2, "0")}`;
@@ -3054,7 +3111,7 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
       obj.gender = (getVal(["gender", "sex"]) || "").toUpperCase().slice(0, 1);
       obj.emergency_phone = getVal(["emergency", "emg"]) || "";
 
-      // � GREEN OPTIONAL FIELDS
+      // GREEN OPTIONAL FIELDS
       const phoneVal = getVal(["phone", "mobile", "contact"]);
       obj.phone = phoneVal !== obj.emergency_phone ? phoneVal : (obj["phone"] || "");
       obj.department = getVal(["dept", "department"]) || "";
@@ -3151,7 +3208,7 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
     let hasDateMismatch = false;
     let isBlocking = false;
 
-    // � 1. Mandatory Landmark 1 / Safe-Spot Check (RED) - Absolute requirement for AI Routing
+    // 1. Mandatory Landmark 1 / Safe-Spot Check (RED) - Absolute requirement for AI Routing
     const hasLocation = Boolean(
       (r.pickup_point && String(r.pickup_point).trim()) ||
       (r.home_address && String(r.home_address).trim()) ||
@@ -3163,46 +3220,46 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
       isBlocking = true;
     }
 
-    // � 2. Mandatory Branch Campus Check (RED) - Automatically valid if a corporate campus is selected
+    // 2. Mandatory Branch Campus Check (RED) - Automatically valid if a corporate campus is selected
     const hasBranch = Boolean(r.branch_site && String(r.branch_site).trim()) || Boolean(selectedSiteId) || Boolean(selectedSite?.name);
     if (!hasBranch) {
       issues.push({ id: "branch_missing", severity: "error", label: "Mandatory: Missing Branch Campus" });
       isBlocking = true;
     }
 
-    // � 3. Passenger Name Check (Info only - automatically generated on commit if blank)
+    // 3. Passenger Name Check (Info only - automatically generated on commit if blank)
     const hasName = Boolean(r.name && String(r.name).trim());
     if (!hasName) {
       const dummySuggestion = `${companyPrefix}-${String(r._row || 1).padStart(2, "0")}`;
       issues.push({ id: "name_missing", severity: "info", label: `Name Auto-Generated: ${dummySuggestion}` });
     }
 
-    // � 4. Recommended Emp Code (Info only - automatically generated on commit if blank)
+    // 4. Recommended Emp Code (Info only - automatically generated on commit if blank)
     const hasCode = Boolean(r.emp_code && String(r.emp_code).trim() && r.emp_code.toLowerCase() !== "auto");
     if (!hasCode) {
       const codeSuggestion = `EMP-${String(r._row || 1).padStart(2, "0")}`;
       issues.push({ id: "code_missing", severity: "info", label: `Code Auto-Generated: ${codeSuggestion}` });
     }
 
-    // � 5. Recommended & Safety Gender (ORANGE - Info for audit, non-blocking for routing)
+    // 5. Recommended & Safety Gender (ORANGE - Info for audit, non-blocking for routing)
     const gen = String(r.gender || r.sex || "").trim().toUpperCase();
     if (!gen || (gen !== "M" && gen !== "F")) {
       issues.push({ id: "gender_missing", severity: "info", label: "Optional Safety: Missing Gender (Night Escort Audit)" });
     }
 
-    // � 6. Recommended & Safety Emergency Phone (ORANGE - Info for audit, non-blocking for routing)
+    // 6. Recommended & Safety Emergency Phone (ORANGE - Info for audit, non-blocking for routing)
     const emg = String(r.emergency_phone || "").replace(/\D/g, "");
     if (!emg || emg.length < 10) {
       issues.push({ id: "emg_missing", severity: "info", label: "Optional Safety: Missing/Invalid Emergency Contact" });
     }
 
-    // � 7. Optional Phone Check (GREEN)
+    // 7. Optional Phone Check (GREEN)
     const rawPh = String(r.phone || r.mobile || "").replace(/\D/g, "");
     if (r.phone && rawPh.length < 10) {
       issues.push({ id: "phone_invalid", severity: "info", label: "Optional: Phone < 10 digits" });
     }
 
-    // � 8. Shift Window Format Validation (Single time like '2:30' is 100% VALID for Logout/Login trips)
+    // 8. Shift Window Format Validation (Single time like '2:30' is 100% VALID for Logout/Login trips)
     const rawShift = String(r.shift_time || r.shift || r["shift type/time"] || "").trim();
     const isWindow = /^\d{1,2}:\d{2}\s*(to|-|–)\s*\d{1,2}:\d{2}$/i.test(rawShift);
     const isSingleTime = /^\d{1,2}:\d{2}$/.test(rawShift);
@@ -3545,7 +3602,7 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
     const blockingRows = rowsWithMeta.filter((r) => r._meta.isBlocking);
 
     if (!forceCleanOnly && blockingRows.length > 0) {
-      const confirmMsg = `⚠️ Attention: ${blockingRows.length} passenger rows are missing mandatory fields (Name, Landmark 1, or Branch Campus)!\n\nAI Cabs cannot route without safe-spots.\n\n• Click "OK" to ONLY onboard the ${cleanCount} VALID passengers (excluding ${blockingRows.length} broken rows)\n• Click "Cancel" to go back and fix them in Studio.`;
+      const confirmMsg = `Attention: ${blockingRows.length} passenger rows are missing mandatory fields (Name, Landmark 1, or Branch Campus)!\n\nAI Cabs cannot route without safe-spots.\n\n• Click "OK" to ONLY onboard the ${cleanCount} VALID passengers (excluding ${blockingRows.length} broken rows)\n• Click "Cancel" to go back and fix them in Studio.`;
       if (!window.confirm(confirmMsg)) {
         return;
       }
@@ -3857,7 +3914,7 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
             {/* Modal Header */}
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <span style={{ fontSize: 16 }}>⚙️</span>
+                <span style={{ fontSize: 16 }}></span>
                 <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: "var(--ink, #0f172a)" }}>
                   Smart Auto-Cleansing Rules
                 </h3>
@@ -4374,7 +4431,7 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
             }}
             title="Configure auto-generation of names, employee codes, 9-hr shift windows, and dates"
           >
-            <span>⚙️ Smart Rules</span>
+            <span>Smart Rules</span>
             <span style={{ fontSize: 10, background: "#f1f5f9", padding: "0 5px", borderRadius: 8, border: "1px solid #e2e8f0", fontWeight: 700, color: "var(--brand, #ea580c)" }}>
               {Object.values(smartRules).filter(Boolean).length}
             </span>
@@ -4413,7 +4470,7 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
           {/* Left: Overall Passenger & Fleet Overview */}
           <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-              <span style={{ fontSize: 13 }}>�</span>
+              <span style={{ fontSize: 13 }}></span>
               <div>
                 <span style={{ fontSize: 10, textTransform: "uppercase", fontWeight: 700, color: "var(--text-3, #64748b)" }}>Total Passengers:</span>
                 <span style={{ fontSize: 12, fontWeight: 750, color: "var(--ink, #0f172a)", marginLeft: 5 }}>{manifestIntel.totalPassengers}</span>
@@ -4423,7 +4480,7 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
             <div style={{ width: 1, height: 16, background: "var(--line, #cbd5e1)" }} />
 
             <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-              <span style={{ fontSize: 13 }}>�</span>
+              <span style={{ fontSize: 13 }}></span>
               <div>
                 <span style={{ fontSize: 10, textTransform: "uppercase", fontWeight: 700, color: "var(--text-3, #64748b)" }}>Est. Fleet Required:</span>
                 <span style={{ fontSize: 12, fontWeight: 750, color: "var(--brand, #ea580c)", marginLeft: 5 }}>

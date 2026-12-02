@@ -299,21 +299,21 @@ function OnboardModal({ client, clients, onClose, onDone }) {
                   </thead>
                   <tbody>
                     <tr>
-                      <td><b>🚗 Sedan</b> (Dzire, Etios)</td>
+                      <td><b><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{verticalAlign:"-2px",marginRight:4}}><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/></svg><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{verticalAlign:"-2px",marginRight:4}}><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/></svg>Sedan</b> (Dzire, Etios)</td>
                       <td><input className="input" style={{ width: 90, padding: 4 }} type="number" value={customRates.rental_sedan_8h} onChange={(e) => setRate("rental_sedan_8h", e.target.value)} /></td>
                       <td><input className="input" style={{ width: 90, padding: 4 }} type="number" value={customRates.rental_sedan_12h} onChange={(e) => setRate("rental_sedan_12h", e.target.value)} /></td>
                       <td><input className="input" style={{ width: 70, padding: 4 }} type="number" value={customRates.rental_sedan_km} onChange={(e) => setRate("rental_sedan_km", e.target.value)} /></td>
                       <td><input className="input" style={{ width: 70, padding: 4 }} type="number" value={customRates.rental_sedan_hr} onChange={(e) => setRate("rental_sedan_hr", e.target.value)} /></td>
                     </tr>
                     <tr>
-                      <td><b>🚙 SUV</b> (Ertiga, Carens)</td>
+                      <td><b><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{verticalAlign:"-2px",marginRight:4}}><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/></svg><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{verticalAlign:"-2px",marginRight:4}}><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/></svg>SUV</b> (Ertiga, Carens)</td>
                       <td><input className="input" style={{ width: 90, padding: 4 }} type="number" value={customRates.rental_suv_8h} onChange={(e) => setRate("rental_suv_8h", e.target.value)} /></td>
                       <td><input className="input" style={{ width: 90, padding: 4 }} type="number" value={customRates.rental_suv_12h} onChange={(e) => setRate("rental_suv_12h", e.target.value)} /></td>
                       <td><input className="input" style={{ width: 70, padding: 4 }} type="number" value={customRates.rental_suv_km} onChange={(e) => setRate("rental_suv_km", e.target.value)} /></td>
                       <td><input className="input" style={{ width: 70, padding: 4 }} type="number" value={customRates.rental_suv_hr} onChange={(e) => setRate("rental_suv_hr", e.target.value)} /></td>
                     </tr>
                     <tr>
-                      <td><b>🚐 Innova Crysta</b></td>
+                      <td><b><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{verticalAlign:"-2px",marginRight:4}}><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/></svg><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{verticalAlign:"-2px",marginRight:4}}><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/></svg>Innova Crysta</b></td>
                       <td><input className="input" style={{ width: 90, padding: 4 }} type="number" value={customRates.rental_crysta_8h} onChange={(e) => setRate("rental_crysta_8h", e.target.value)} /></td>
                       <td><input className="input" style={{ width: 90, padding: 4 }} type="number" value={customRates.rental_crysta_12h} onChange={(e) => setRate("rental_crysta_12h", e.target.value)} /></td>
                       <td><input className="input" style={{ width: 70, padding: 4 }} type="number" value={customRates.rental_crysta_km} onChange={(e) => setRate("rental_crysta_km", e.target.value)} /></td>
@@ -339,21 +339,21 @@ function OnboardModal({ client, clients, onClose, onDone }) {
                   </thead>
                   <tbody>
                     <tr>
-                      <td><b>🚗 Sedan</b> (Dzire, Etios)</td>
+                      <td><b><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{verticalAlign:"-2px",marginRight:4}}><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/></svg><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{verticalAlign:"-2px",marginRight:4}}><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/></svg>Sedan</b> (Dzire, Etios)</td>
                       <td><input className="input" style={{ width: 90, padding: 4 }} type="number" value={customRates.airport_sedan_15} onChange={(e) => setRate("airport_sedan_15", e.target.value)} /></td>
                       <td><input className="input" style={{ width: 90, padding: 4 }} type="number" value={customRates.airport_sedan_25} onChange={(e) => setRate("airport_sedan_25", e.target.value)} /></td>
                       <td><input className="input" style={{ width: 90, padding: 4 }} type="number" value={customRates.airport_sedan_50} onChange={(e) => setRate("airport_sedan_50", e.target.value)} /></td>
                       <td><input className="input" style={{ width: 80, padding: 4 }} type="number" value={customRates.airport_sedan_km} onChange={(e) => setRate("airport_sedan_km", e.target.value)} /></td>
                     </tr>
                     <tr>
-                      <td><b>🚙 SUV</b> (Ertiga, Carens)</td>
+                      <td><b><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{verticalAlign:"-2px",marginRight:4}}><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/></svg><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{verticalAlign:"-2px",marginRight:4}}><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/></svg>SUV</b> (Ertiga, Carens)</td>
                       <td><input className="input" style={{ width: 90, padding: 4 }} type="number" value={customRates.airport_suv_15} onChange={(e) => setRate("airport_suv_15", e.target.value)} /></td>
                       <td><input className="input" style={{ width: 90, padding: 4 }} type="number" value={customRates.airport_suv_25} onChange={(e) => setRate("airport_suv_25", e.target.value)} /></td>
                       <td><input className="input" style={{ width: 90, padding: 4 }} type="number" value={customRates.airport_suv_50} onChange={(e) => setRate("airport_suv_50", e.target.value)} /></td>
                       <td><input className="input" style={{ width: 80, padding: 4 }} type="number" value={customRates.airport_suv_km} onChange={(e) => setRate("airport_suv_km", e.target.value)} /></td>
                     </tr>
                     <tr>
-                      <td><b>🚐 Innova Crysta</b></td>
+                      <td><b><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{verticalAlign:"-2px",marginRight:4}}><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/></svg><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{verticalAlign:"-2px",marginRight:4}}><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/></svg>Innova Crysta</b></td>
                       <td><input className="input" style={{ width: 90, padding: 4 }} type="number" value={customRates.airport_crysta_15} onChange={(e) => setRate("airport_crysta_15", e.target.value)} /></td>
                       <td><input className="input" style={{ width: 90, padding: 4 }} type="number" value={customRates.airport_crysta_25} onChange={(e) => setRate("airport_crysta_25", e.target.value)} /></td>
                       <td><input className="input" style={{ width: 90, padding: 4 }} type="number" value={customRates.airport_crysta_50} onChange={(e) => setRate("airport_crysta_50", e.target.value)} /></td>
@@ -364,7 +364,7 @@ function OnboardModal({ client, clients, onClose, onDone }) {
               </div>
 
               <div style={{ fontSize: 12, fontWeight: 800, color: "var(--text-1)", marginBottom: 6 }}>
-                🛣️ 3. Outstation Pricing (Per KM + Driver Allowances)
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{verticalAlign:"-2px",marginRight:4}}><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/></svg>�️ 3. Outstation Pricing (Per KM + Driver Allowances)
               </div>
               <div style={{ overflowX: "auto", marginBottom: 14 }}>
                 <table className="etms-table" style={{ fontSize: 11 }}>
@@ -379,21 +379,21 @@ function OnboardModal({ client, clients, onClose, onDone }) {
                   </thead>
                   <tbody>
                     <tr>
-                      <td><b>🚗 Sedan</b></td>
+                      <td><b><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{verticalAlign:"-2px",marginRight:4}}><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/></svg><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{verticalAlign:"-2px",marginRight:4}}><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/></svg>Sedan</b></td>
                       <td><input className="input" style={{ width: 80, padding: 4 }} type="number" value={customRates.outstation_sedan_km} onChange={(e) => setRate("outstation_sedan_km", e.target.value)} /></td>
                       <td><input className="input" style={{ width: 90, padding: 4 }} type="number" value={customRates.outstation_sedan_min} onChange={(e) => setRate("outstation_sedan_min", e.target.value)} /></td>
                       <td><input className="input" style={{ width: 90, padding: 4 }} type="number" value={customRates.outstation_sedan_allow} onChange={(e) => setRate("outstation_sedan_allow", e.target.value)} /></td>
                       <td><input className="input" style={{ width: 90, padding: 4 }} type="number" value={customRates.outstation_sedan_night} onChange={(e) => setRate("outstation_sedan_night", e.target.value)} /></td>
                     </tr>
                     <tr>
-                      <td><b>🚙 SUV</b></td>
+                      <td><b><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{verticalAlign:"-2px",marginRight:4}}><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/></svg><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{verticalAlign:"-2px",marginRight:4}}><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/></svg>SUV</b></td>
                       <td><input className="input" style={{ width: 80, padding: 4 }} type="number" value={customRates.outstation_suv_km} onChange={(e) => setRate("outstation_suv_km", e.target.value)} /></td>
                       <td><input className="input" style={{ width: 90, padding: 4 }} type="number" value={customRates.outstation_suv_min} onChange={(e) => setRate("outstation_suv_min", e.target.value)} /></td>
                       <td><input className="input" style={{ width: 90, padding: 4 }} type="number" value={customRates.outstation_suv_allow} onChange={(e) => setRate("outstation_suv_allow", e.target.value)} /></td>
                       <td><input className="input" style={{ width: 90, padding: 4 }} type="number" value={customRates.outstation_suv_night} onChange={(e) => setRate("outstation_suv_night", e.target.value)} /></td>
                     </tr>
                     <tr>
-                      <td><b>🚐 Innova Crysta</b></td>
+                      <td><b><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{verticalAlign:"-2px",marginRight:4}}><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/></svg><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{verticalAlign:"-2px",marginRight:4}}><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/></svg>Innova Crysta</b></td>
                       <td><input className="input" style={{ width: 80, padding: 4 }} type="number" value={customRates.outstation_crysta_km} onChange={(e) => setRate("outstation_crysta_km", e.target.value)} /></td>
                       <td><input className="input" style={{ width: 90, padding: 4 }} type="number" value={customRates.outstation_crysta_min} onChange={(e) => setRate("outstation_crysta_min", e.target.value)} /></td>
                       <td><input className="input" style={{ width: 90, padding: 4 }} type="number" value={customRates.outstation_crysta_allow} onChange={(e) => setRate("outstation_crysta_allow", e.target.value)} /></td>
@@ -410,7 +410,7 @@ function OnboardModal({ client, clients, onClose, onDone }) {
                   className="btn ghost small"
                   onClick={() => setCustomRates(DEFAULT_RATES)}
                 >
-                  🔄 Reset to Standard Values
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{verticalAlign:"-2px",marginRight:4}}><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/></svg>� Reset to Standard Values
                 </button>
                 <button
                   type="button"
@@ -419,7 +419,7 @@ function OnboardModal({ client, clients, onClose, onDone }) {
                   onClick={saveCustomRates}
                   disabled={busy || !savedId}
                 >
-                  💾 Save Custom Rate Card
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{verticalAlign:"-2px",marginRight:4}}><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/></svg>� Save Custom Rate Card
                 </button>
               </div>
             </div>

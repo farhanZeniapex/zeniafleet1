@@ -44,7 +44,7 @@ export default function EtmsScorecard() {
             className="etms-btn etms-btn--primary"
             onClick={() => window.print()}
           >
-            <span>�️</span>
+            <span></span>
             <span>Print Executive Report</span>
           </button>
         </div>
@@ -56,7 +56,7 @@ export default function EtmsScorecard() {
         <div className="etms-kpi">
           <div className="etms-kpi__top">
             <span className="etms-kpi__label">Punctuality Index (OTP)</span>
-            <span className="etms-kpi__icon">⏱️</span>
+            <span className="etms-kpi__icon"></span>
           </div>
           <div className="etms-kpi__value">
             {sc.otp_index != null ? `${sc.otp_index}%` : "0%"}
@@ -71,7 +71,7 @@ export default function EtmsScorecard() {
         <div className="etms-kpi">
           <div className="etms-kpi__top">
             <span className="etms-kpi__label">Cab Seat Occupancy</span>
-            <span className="etms-kpi__icon">�</span>
+            <span className="etms-kpi__icon"></span>
           </div>
           <div className="etms-kpi__value">
             {sc.seat_capacity_util != null ? `${sc.seat_capacity_util}%` : "0%"}
@@ -86,7 +86,7 @@ export default function EtmsScorecard() {
         <div className="etms-kpi">
           <div className="etms-kpi__top">
             <span className="etms-kpi__label">Carbon Offset (ESG)</span>
-            <span className="etms-kpi__icon">�</span>
+            <span className="etms-kpi__icon"></span>
           </div>
           <div className="etms-kpi__value">
             {sc.co2_offset_kg || 0} kg
@@ -101,7 +101,7 @@ export default function EtmsScorecard() {
         <div className="etms-kpi">
           <div className="etms-kpi__top">
             <span className="etms-kpi__label">Women Safety SLA</span>
-            <span className="etms-kpi__icon">�️</span>
+            <span className="etms-kpi__icon"></span>
           </div>
           <div className="etms-kpi__value">
             {sc.women_safety_compliance_pct != null ? `${sc.women_safety_compliance_pct}%` : "100%"}
@@ -230,7 +230,7 @@ export default function EtmsScorecard() {
             ) : (
               departments.map((d) => (
                 <tr key={d.name}>
-                  <td style={{ fontWeight: 800 }}>� {d.name}</td>
+                  <td style={{ fontWeight: 800 }}>{d.name}</td>
                   <td>{d.employee_count} Staff</td>
                   <td>{d.trips_monthly} Trips</td>
                   <td><strong style={{ color: "var(--ok)" }}>{d.on_time_pct}%</strong></td>

@@ -1196,7 +1196,8 @@ router.post("/visitors/action_save", async (req, res) => {
     // is_sent=1 (live: Cashfree link + WATI WhatsApp), mocked locally
     if (Number(b.is_sent) === 1) {
       const amount = parseFloat(b.sent_payment_amount) || visitor.payment_amount;
-      const payment_link = `http://localhost:5055/mock-pay/${visitor.short_link}?amount=${amount}`;
+      const baseUrl = process.env.PUBLIC_API_URL || `${req.protocol}://${req.get("host")}`;
+      const payment_link = `${baseUrl}/mock-pay/${visitor.short_link}?amount=${amount}`;
       return ok(res, {
         id: visitor.id,
         payment_link,

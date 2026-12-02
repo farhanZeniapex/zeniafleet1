@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import FleetConfig from "./FleetConfig";
+import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import "leaflet.markercluster";
 import "leaflet.markercluster/dist/MarkerCluster.css";
@@ -203,9 +205,9 @@ export default function EtmsStreetRadarMap({
     const map = L.map(mapContainerRef.current, {
       center: [hub?.lat || 23.1864, hub?.lng || 72.6178],
       zoom: 12,
-      minZoom: 10,
+      minZoom: 11,
       maxZoom: 19,
-      zoomControl: true,
+      zoomControl: false,
       attributionControl: false,
       preferCanvas: true,
       renderer: L.canvas({ padding: 0.5 }),
@@ -217,6 +219,8 @@ export default function EtmsStreetRadarMap({
       subdomains: ["a", "b", "c"],
     }).addTo(map);
 
+    L.control.zoom({ position: "bottomright" }).addTo(map);
+
     // Layer group for dynamic corridors, cabs, and hubs
     const layerGroup = L.layerGroup().addTo(map);
     // MarkerCluster group for 1,000+ employee stops (prevents DOM choke at scale)
@@ -227,6 +231,8 @@ export default function EtmsStreetRadarMap({
       spiderfyOnMaxZoom: true,
       showCoverageOnHover: false,
     }).addTo(map);
+
+    L.control.zoom({ position: "bottomright" }).addTo(map);
     mapInstanceRef.current = map;
     layerGroupRef.current = layerGroup;
     stopClusterRef.current = stopCluster;
@@ -331,10 +337,10 @@ export default function EtmsStreetRadarMap({
               ${camp}
             </div>` : ''}
             <div style="font-size: 11px; color: #0284c7; display: flex; align-items: center; gap: 4px; margin: 4px 0 5px; font-weight: 650; white-space: nowrap;">
-              <span>�</span> <span>${shortLoc}</span>
+              <span></span> <span>${shortLoc}</span>
             </div>
             <div style="display: inline-flex; align-items: center; gap: 4px; font-size: 10px; font-weight: 700; color: ${highlightColor}; background: ${highlightColor}14; padding: 2px 7px; border-radius: 4px; border: 1px solid ${highlightColor}33;">
-              <span>�️</span> Geofence: ${h.geofence_radius_m || 200}m
+              <span></span> Geofence: ${h.geofence_radius_m || 200}m
             </div>
           </div>
           `,
@@ -482,7 +488,7 @@ export default function EtmsStreetRadarMap({
         if (isDestination) return; // handled by hub marker
 
         const specialBadge = stop.special_care
-          ? `<div class="etms-stop-special-icon" title="${stop.special_care}">${stop.special_care.includes("�") ? "�" : stop.special_care.includes("�") ? "�" : "�"}</div>`
+          ? `<div class="etms-stop-special-icon" title="${stop.special_care}">${stop.special_care.includes("") ? "" : stop.special_care.includes("") ? "" : ""}</div>`
           : "";
 
         const stopDimStyle = hasFocus && !isSelected ? "opacity: 0.25; filter: grayscale(80%);" : "";
@@ -507,7 +513,7 @@ export default function EtmsStreetRadarMap({
           <div style="font-family: system-ui, sans-serif; font-size: 11px; line-height: 1.4;">
             <div style="font-weight: 800; color: ${corridorColor};">Stop ${stop.seq}: ${stop.name}</div>
             <div style="color: #475569;">${stop.society}</div>
-            <div style="margin-top: 3px; font-weight: 700;">� ${stop.passenger_name} (${stop.emp_code || ""})</div>
+            <div style="margin-top: 3px; font-weight: 700;">${stop.passenger_name} (${stop.emp_code || ""})</div>
             <div style="font-size: 10px; color: ${isBoarded ? "var(--ok, #16a34a)" : "var(--warn, #d97706)"}; font-weight: 700;">
               ${isBoarded ? `● Boarded at ${stop.boarded_at}` : `● Pending (ETA ~${stop.eta_minutes} mins)`}
             </div>
@@ -579,10 +585,10 @@ export default function EtmsStreetRadarMap({
           : `<span style="background: #fff7ed; color: #9a3412; border: 1px solid #fed7aa; padding: 1px 5px; border-radius: 4px; font-weight: 700; font-size: 10px;">Drop to Home</span>`;
 
         const statusBadge = isMoving
-          ? `<span style="color: #111827; font-weight: 700;">� Moving (${speed} km/h)</span>`
+          ? `<span style="color: #111827; font-weight: 700;">Moving (${speed} km/h)</span>`
           : isHalted
-          ? `<span style="color: #d97706; font-weight: 700;">⚠️ Stationary Halt (${Math.floor((corr.live_telemetry.halt_duration_s || 0) / 60)}m)</span>`
-          : `<span style="color: #475569; font-weight: 700;">� Staged (Scheduled for Departure)</span>`;
+          ? `<span style="color: #d97706; font-weight: 700;">Stationary Halt (${Math.floor((corr.live_telemetry.halt_duration_s || 0) / 60)}m)</span>`
+          : `<span style="color: #475569; font-weight: 700;">Staged (Scheduled for Departure)</span>`;
 
         cabMarker.bindTooltip(
           `
@@ -601,7 +607,7 @@ export default function EtmsStreetRadarMap({
               <div style="margin-top: 2px;"><strong>Chauffeur:</strong> ${corr.driver?.name || "Pending Allocation"} ${corr.driver?.phone ? `(${corr.driver.phone})` : ""}</div>
               <div style="margin-top: 4px;"><strong>Status:</strong> ${statusBadge}</div>
               <div style="margin-top: 4px; color: #64748b; font-size: 10.5px;">
-                � Occupancy: <strong>${corr.vehicle?.seats_occupied || 0}/${corr.vehicle?.seats_total || 4} seats</strong> · � <strong>${corr.stops?.length || 0} stops</strong>
+                Occupancy: <strong>${corr.vehicle?.seats_occupied || 0}/${corr.vehicle?.seats_total || 4} seats</strong> · <strong>${corr.stops?.length || 0} stops</strong>
               </div>
             </div>
           </div>
@@ -626,7 +632,7 @@ export default function EtmsStreetRadarMap({
       const selected = corridors.find((c) => c.corridor_id === selectedCorridorId || c.id === selectedCorridorId);
       const selCoords = (selected && (snappedRoutes[selected.corridor_id || selected.id] || selected.polyline)) || [];
       if (selCoords.length > 0) {
-        map.fitBounds(selCoords, { padding: [50, 50], maxZoom: 15 });
+        map.fitBounds(selCoords, { paddingTopLeft: [60, 90], paddingBottomRight: [60, 70], maxZoom: 14 });
       }
     } else if (!selectedCorridorId && lastSelectedCorridorRef.current) {
       lastSelectedCorridorRef.current = null;
@@ -655,11 +661,24 @@ export default function EtmsStreetRadarMap({
     }
   }, [selectedClientId, hubs]);
 
-  // Handle map resize when TV-Wall or Fullscreen mode is toggled
+  // Lock body scroll & invalidate map size when fullscreen portal mounts/unmounts
   useEffect(() => {
-    if (mapInstanceRef.current) {
+    if (isFullscreen) {
+      const prevOverflow = document.body.style.overflow;
+      document.body.style.overflow = "hidden";
+      const t1 = setTimeout(() => {
+        try { mapInstanceRef.current?.invalidateSize(); } catch (_) {}
+      }, 60);
+      return () => {
+        clearTimeout(t1);
+        document.body.style.overflow = prevOverflow;
+        setTimeout(() => {
+          try { mapInstanceRef.current?.invalidateSize(); } catch (_) {}
+        }, 60);
+      };
+    } else if (mapInstanceRef.current) {
       setTimeout(() => {
-        try { mapInstanceRef.current.invalidateSize(); } catch (_) {}
+        try { mapInstanceRef.current?.invalidateSize(); } catch (_) {}
       }, 150);
     }
   }, [tvWallMode, isFullscreen]);
@@ -705,12 +724,16 @@ export default function EtmsStreetRadarMap({
     }
   };
 
-  return (
+  const selectedCorridorObj = (corridors || []).find(
+    (c) => (c.corridor_id || c.id || c.trip_id) === effectiveSelectedId
+  );
+
+  const mapContent = (
     <div
       ref={wrapperRef}
       style={
         isFullscreen
-          ? { position: "fixed", inset: 0, zIndex: 9999, width: "100vw", height: "100vh", background: "#ffffff", overflow: "hidden" }
+          ? { position: "fixed", inset: 0, zIndex: 2147483647, width: "100vw", height: "100vh", background: "#f8fafc", overflow: "hidden" }
           : { position: "relative", width: "100%", height: "100%", overflow: "hidden" }
       }
     >
@@ -767,7 +790,6 @@ export default function EtmsStreetRadarMap({
                 border: "none",
                 color: "#0F172A",
                 fontSize: 10.5,
-                fontWeight: 700,
                 maxWidth: 115,
                 fontWeight: 700,
                 outline: "none",
@@ -812,7 +834,6 @@ export default function EtmsStreetRadarMap({
                 border: "none",
                 color: "#0F172A",
                 fontSize: 10.5,
-                fontWeight: 700,
                 maxWidth: 115,
                 fontWeight: 700,
                 outline: "none",
@@ -914,15 +935,48 @@ export default function EtmsStreetRadarMap({
       <div
         style={{
           position: "absolute",
-          top: isFullscreen ? 68 : 10,
-          right: 10,
-          zIndex: 1000,
+          top: isFullscreen ? 14 : 10,
+          right: isFullscreen ? 14 : 10,
+          zIndex: 100000,
           display: "flex",
           alignItems: "center",
           gap: 6,
           pointerEvents: "auto",
         }}
       >
+        {isFullscreen && (
+          <select
+            value={effectiveSelectedId || ""}
+            onChange={(e) => {
+              const val = e.target.value ? Number(e.target.value) : null;
+              setLocalSelectedId(val);
+              const found = (corridors || []).find((c) => (c.corridor_id || c.id || c.trip_id) === val) || null;
+              onSelectCorridor(found);
+            }}
+            style={{
+              background: "#ffffff",
+              color: "#111827",
+              border: "1px solid #e5e7eb",
+              borderRadius: 6,
+              padding: "5px 8px",
+              fontSize: 11,
+              fontWeight: 700,
+              maxWidth: 190,
+              cursor: "pointer",
+              boxShadow: "0 4px 12px rgba(0,0,0,0.12)",
+            }}
+          >
+            <option value="">All Corridors ({(corridors || []).length})</option>
+            {(corridors || []).map((c) => {
+              const cid = c.corridor_id || c.id || c.trip_id;
+              return (
+                <option key={cid} value={cid}>
+                  {c.name || `Corridor #${cid}`}
+                </option>
+              );
+            })}
+          </select>
+        )}
         <button
           type="button"
           onClick={handleFitMap}
@@ -935,7 +989,7 @@ export default function EtmsStreetRadarMap({
             fontSize: 11,
             fontWeight: 700,
             cursor: "pointer",
-            boxShadow: "0 4px 12px rgba(0,0,0,0.3)",
+            boxShadow: "0 4px 12px rgba(0,0,0,0.15)",
           }}
           title="Fit all active corridors & hubs in view"
         >
@@ -953,13 +1007,98 @@ export default function EtmsStreetRadarMap({
             fontSize: 11,
             fontWeight: 800,
             cursor: "pointer",
-            boxShadow: "0 4px 12px rgba(0,0,0,0.35)",
+            boxShadow: "0 4px 12px rgba(0,0,0,0.25)",
           }}
           title={isFullscreen ? "Exit Fullscreen (Esc)" : "Expand Radar Map to Fullscreen"}
         >
-          {isFullscreen ? "✕ Exit Fullscreen" : "⛶ Fullscreen"}
+          {isFullscreen ? "Exit Fullscreen (Esc)" : "Fullscreen"}
         </button>
       </div>
+
+      {/* Smart Interactive Ride Detail Card in Fullscreen */}
+      {isFullscreen && selectedCorridorObj && (
+        <div
+          style={{
+            position: "absolute",
+            top: 66,
+            right: 14,
+            width: 340,
+            maxHeight: "calc(100vh - 96px)",
+            zIndex: 100000,
+            background: "#ffffff",
+            border: "1px solid #e5e7eb",
+            borderRadius: 12,
+            boxShadow: "0 12px 32px rgba(15, 23, 42, 0.18)",
+            display: "flex",
+            flexDirection: "column",
+            overflow: "hidden",
+            pointerEvents: "auto",
+          }}
+        >
+          <div style={{ padding: "12px 14px", borderBottom: "1px solid #e5e7eb", display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
+            <div>
+              <div style={{ fontSize: 13, fontWeight: 800, color: "#111827" }}>
+                {selectedCorridorObj.name || `Corridor #${selectedCorridorObj.id}`}
+              </div>
+              <div style={{ fontSize: 11, color: "#64748b", marginTop: 2, fontVariantNumeric: "tabular-nums" }}>
+                {selectedCorridorObj.vehicle?.registration_number || "Cab"} · {selectedCorridorObj.seats_filled || selectedCorridorObj.stops?.length || 0}/{selectedCorridorObj.seats_capacity || 6} Seats · {selectedCorridorObj.distance_km ? `${Number(selectedCorridorObj.distance_km).toFixed(1)} km` : "Route"}
+              </div>
+              {selectedCorridorObj.driver?.name && (
+                <div style={{ fontSize: 11, color: "#334155", marginTop: 2 }}>
+                  Driver: <strong>{selectedCorridorObj.driver.name}</strong>
+                </div>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setLocalSelectedId(null);
+                onSelectCorridor(null);
+              }}
+              style={{ border: "1px solid #e5e7eb", background: "#f8fafc", color: "#334155", borderRadius: 6, padding: "2px 8px", fontSize: 12, fontWeight: 700, cursor: "pointer" }}
+              title="Close detail card"
+            >
+              ×
+            </button>
+          </div>
+          <div style={{ overflowY: "auto", padding: "10px 14px", display: "flex", flexDirection: "column", gap: 6 }}>
+            {(selectedCorridorObj.stops || []).map((st, sIdx) => (
+              <div key={st.id || sIdx} style={{ display: "flex", alignItems: "flex-start", gap: 8, padding: "6px 8px", borderRadius: 6, background: "#f8fafc", border: "1px solid #f1f5f9", fontSize: 11 }}>
+                <span style={{ width: 18, height: 18, borderRadius: "50%", background: "#111827", color: "#fff", fontSize: 10, fontWeight: 800, display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                  {sIdx + 1}
+                </span>
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div style={{ fontWeight: 700, color: "#111827", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                    {st.employee_name || st.name || "Stop"}
+                  </div>
+                  <div style={{ color: "#64748b", fontSize: 10.5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                    {st.point_addr || st.address || "Pickup/Drop Point"}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+          <div style={{ padding: "8px 14px", borderTop: "1px solid #e5e7eb", display: "flex", gap: 8, justifyContent: "flex-end", background: "#f8fafc" }}>
+            <button
+              type="button"
+              onClick={() => {
+                const map = mapInstanceRef.current;
+                const pts = (selectedCorridorObj.stops || [])
+                  .filter((s) => s.lat && s.lng)
+                  .map((s) => [Number(s.lat), Number(s.lng)]);
+                if (map && pts.length > 0) {
+                  map.fitBounds(pts, { paddingTopLeft: [60, 90], paddingBottomRight: [380, 70], maxZoom: 15 });
+                }
+              }}
+              style={{ border: "1px solid #ea580c", background: "#ea580c", color: "#ffffff", borderRadius: 6, padding: "4px 10px", fontSize: 11, fontWeight: 700, cursor: "pointer" }}
+            >
+              Zoom to Route
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
+
+  return isFullscreen && typeof document !== "undefined" ? createPortal(mapContent, document.body) : mapContent;
 }

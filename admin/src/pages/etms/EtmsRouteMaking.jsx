@@ -42,21 +42,151 @@ export default function EtmsRouteMaking() {
       ]);
       const siteList = sRes?.sites || [];
       setSites(siteList);
-      setVehicles(vRes?.vehicles || vRes?.items || []);
+      const allVehicles = vRes?.vehicles || vRes?.items || [];
 
       const siteQuery = siteId ? `&site_id=${siteId}` : "";
       const dirQuery = direction && direction !== "ALL" ? `&direction=${direction}` : "";
-      const [eRes, tRes] = await Promise.all([
+      const [eRes, tRes, liveRes] = await Promise.all([
         api(`/etms/employees?customer_id=${cust.customerId}${siteQuery}&limit=1000`).catch(() => ({ employees: [] })),
         api(`/etms/trips?customer_id=${cust.customerId}${siteQuery}&ride_date=${date}${dirQuery}&include_stops=1`).catch(() => ({ trips: [] })),
+        api(`/etms/tower/live?customer_id=${cust.customerId}`).catch(() => ({ corridors: [] })),
       ]);
       const rawEmps = eRes?.employees || eRes?.rows || [];
       const rawTrips = tRes?.trips || tRes?.rows || [];
+      const existingTripIds = new Set(rawTrips.map((t) => Number(t.id)).filter(Boolean));
+
       const vipKey = `vip_studio_${cust.customerId}_${date}_${direction}`;
+      const vipMasterKey = `vip_studio_master_${cust.customerId}`;
       let savedVip = { emps: [], trips: [] };
+      let savedMasterVip = { emps: [], trips: [] };
       try { savedVip = JSON.parse(localStorage.getItem(vipKey) || "{}") || {}; } catch (_) {}
-      setEmployees([...(savedVip.emps || []), ...rawEmps]);
-      setCorridors([...(savedVip.trips || []), ...rawTrips.map((t) => ({ ...t, stops: t.etms_trip_stops || t.stops || [] }))]);
+      try { savedMasterVip = JSON.parse(localStorage.getItem(vipMasterKey) || "{}") || {}; } catch (_) {}
+
+      const liveCorridors = (liveRes?.corridors || [])
+        .filter((lc) => {
+          if (lc.customer_id != null && Number(lc.customer_id) !== Number(cust.customerId)) return false;
+          if (siteId && lc.site_id != null && Number(lc.site_id) !== Number(siteId)) return false;
+          return !existingTripIds.has(Number(lc.trip_id));
+        })
+        .map((lc) => {
+          const vehReg = lc.vehicle?.registration_number || lc.vehicle_no || "";
+          const normStops = (lc.stops || []).map((st, idx) => {
+            const empId = st.employee_id || `live-vip-${lc.trip_id || lc.id}-${idx}`;
+            return {
+              id: st.id || `live-stop-${lc.trip_id || lc.id}-${idx}`,
+              employee_id: empId,
+              employee_name: st.passenger_name || st.name || `Passenger ${idx + 1}`,
+              emp_code: st.emp_code || `VIP-${idx + 1}`,
+              address: st.society || st.name || "",
+              lat: Number(st.lat) || 23.195,
+              lng: Number(st.lng) || 72.62,
+              stop_order: st.seq || idx + 1,
+              eta: st.eta_minutes ? `${st.eta_minutes}m` : "--:--",
+              gender: st.gender || "M",
+              phone: st.phone || "",
+              is_vip: true,
+              etms_employee: {
+                id: empId,
+                name: st.passenger_name || st.name || `Passenger ${idx + 1}`,
+                emp_code: st.emp_code || `VIP-${idx + 1}`,
+                gender: st.gender || "M",
+                phone: st.phone || "",
+                home_address: st.society || st.name || "",
+                home_lat: Number(st.lat) || 23.195,
+                home_lng: Number(st.lng) || 72.62,
+                is_vip: true,
+                vip: true,
+              },
+            };
+          });
+          return {
+            id: lc.trip_id || lc.id,
+            trip_id: lc.trip_id,
+            customer_id: lc.customer_id ?? cust.customerId,
+            site_id: lc.site_id,
+            route_name: lc.name || `Corridor #${lc.trip_id || 1}`,
+            direction: lc.direction || direction,
+            is_vip: true,
+            route_type: "VIP",
+            vehicle_no: vehReg,
+            vehicle: lc.vehicle
+              ? {
+                  registration_number: vehReg,
+                  brand_model: lc.vehicle.model || lc.vehicle.brand_model || "Fleet Cab",
+                  seats: lc.vehicle.seats_total || 4,
+                }
+              : null,
+            driver: lc.driver || null,
+            seats_capacity: lc.vehicle?.seats_total || 4,
+            distance_km: Number(lc.distance_km || 0),
+            duration_mins: Number(lc.duration_mins || 0),
+            status: lc.trip_status || lc.status || "dispatched",
+            stops: normStops,
+            etms_trip_stops: normStops,
+          };
+        });
+
+      const mergedCorridors = [
+        ...(savedMasterVip.trips || []),
+        ...(savedVip.trips || []),
+        ...liveCorridors,
+        ...rawTrips.map((t) => ({ ...t, stops: t.etms_trip_stops || t.stops || [] })),
+      ];
+
+      const seenEmpKeys = new Set();
+      const mergedEmps = [];
+      const pushEmp = (emp) => {
+        if (!emp) return;
+        const key = String(emp.id || `${emp.name}-${emp.phone || ""}`);
+        if (seenEmpKeys.has(key)) return;
+        seenEmpKeys.add(key);
+        mergedEmps.push(emp);
+      };
+      (savedMasterVip.emps || []).forEach(pushEmp);
+      (savedVip.emps || []).forEach(pushEmp);
+      liveCorridors.forEach((lc) => (lc.stops || []).forEach((st) => pushEmp(st.etms_employee)));
+      rawEmps.forEach(pushEmp);
+
+      const clientVehicleIds = new Set();
+      const clientVehicleRegs = new Set();
+      mergedCorridors.forEach((c) => {
+        if (c.vehicle_id) clientVehicleIds.add(Number(c.vehicle_id));
+        if (c.vehicle?.id) clientVehicleIds.add(Number(c.vehicle.id));
+        if (c.fleet_vehicle?.id) clientVehicleIds.add(Number(c.fleet_vehicle.id));
+        const reg = c.vehicle_no || c.vehicle?.registration_number || c.fleet_vehicle?.registration_number;
+        if (reg && !String(reg).startsWith("Unassigned")) {
+          clientVehicleRegs.add(String(reg).trim().toUpperCase());
+        }
+      });
+
+      const clientVehicles = allVehicles.filter((v) => {
+        if (v.veh_status === "maintenance" || v.veh_status === "retired") return false;
+        if (!v.customer_id || Number(v.customer_id) === 0) return true;
+        if (Number(v.customer_id) === Number(cust.customerId)) return true;
+        if (clientVehicleIds.has(Number(v.id))) return true;
+        if (v.registration_number && clientVehicleRegs.has(String(v.registration_number).trim().toUpperCase())) return true;
+        return false;
+      });
+      const matchedRegs = new Set(clientVehicles.map((v) => String(v.registration_number || "").trim().toUpperCase()));
+      mergedCorridors.forEach((c) => {
+        const reg = c.vehicle_no || c.vehicle?.registration_number || c.fleet_vehicle?.registration_number;
+        if (reg && !String(reg).startsWith("Unassigned")) {
+          const normReg = String(reg).trim().toUpperCase();
+          if (!matchedRegs.has(normReg)) {
+            matchedRegs.add(normReg);
+            clientVehicles.push({
+              id: c.vehicle_id || `corr-veh-${c.id}`,
+              registration_number: reg,
+              brand_model: c.vehicle?.brand_model || c.vehicle?.model || c.fleet_vehicle?.brand_model || "Fleet Cab",
+              seats: c.vehicle?.seats || c.seats_capacity || 4,
+            });
+          }
+        }
+      });
+
+      setVehicles(clientVehicles);
+      setEmployees(mergedEmps);
+      setCorridors(mergedCorridors);
     } catch (_) {}
   }, [cust.customerId, siteId, date, direction]);
 
@@ -229,7 +359,33 @@ export default function EtmsRouteMaking() {
         ordered.push(remaining.splice(bestIdx, 1)[0]);
       }
       const reindexed = ordered.map((s, i) => ({ ...s, stop_order: i + 1 }));
-      return { ...c, stops: reindexed, etms_trip_stops: reindexed };
+      const sumKm = (arr) => arr.reduce((acc, s, i) => {
+        if (i === 0) return 0;
+        const p1 = getPt(arr[i - 1]), p2 = getPt(s);
+        const dLat = ((p2.lat - p1.lat) * Math.PI) / 180;
+        const dLng = ((p2.lng - p1.lng) * Math.PI) / 180;
+        const a = Math.sin(dLat / 2) ** 2 + Math.cos((p1.lat * Math.PI) / 180) * Math.cos((p2.lat * Math.PI) / 180) * Math.sin(dLng / 2) ** 2;
+        return acc + 2 * 6371 * Math.asin(Math.sqrt(a)) * 1.25;
+      }, 0);
+      const beforeKm = Math.round(sumKm(list) * 10) / 10;
+      const afterKm = Math.round(sumKm(reindexed) * 10) / 10;
+      const savedKm = Math.max(0, Math.round((beforeKm - afterKm) * 10) / 10);
+      const shiftHr = Number((c.shift?.logout_time || c.shift?.login_time || "12:00").slice(0, 2));
+      const isNightWindow = !!c.shift?.is_night || shiftHr >= 20 || shiftHr < 6;
+      const checkIdx = c.direction === "login" ? 0 : reindexed.length - 1;
+      const critGender = (reindexed[checkIdx]?.etms_employee?.gender || reindexed[checkIdx]?.gender || "").toUpperCase();
+      const femaleAtRisk = isNightWindow && critGender === "F";
+      if (savedKm > 0 || beforeKm > 0) {
+        store.setToast?.(`Optimized: ${beforeKm.toFixed(1)} km -> ${afterKm.toFixed(1)} km (-${savedKm.toFixed(1)} km saved)`);
+      }
+      return {
+        ...c,
+        distance_km: afterKm || c.distance_km,
+        stops: reindexed,
+        etms_trip_stops: reindexed,
+        escort_required: femaleAtRisk,
+        needs_escort: femaleAtRisk,
+      };
     });
   };
 
@@ -452,8 +608,45 @@ export default function EtmsRouteMaking() {
       vip: true,
       gender: "M",
     };
+    const chosenSeats = Number(adHocForm.seats) || 4;
+    const isVehAssigned = (v) =>
+      corridors.some(
+        (c) =>
+          (c.vehicle_id && Number(c.vehicle_id) === Number(v.id)) ||
+          (v.registration_number &&
+            String(c.vehicle_no || c.vehicle?.registration_number || c.fleet_vehicle?.registration_number || "")
+              .trim()
+              .toUpperCase() === String(v.registration_number).trim().toUpperCase())
+      );
+    const matchedVeh = vehicles.find((v) => Number(v.seats || 4) === chosenSeats && !isVehAssigned(v));
     const vipCount = corridors.filter((c) => c.is_vip || String(c.route_name || "").startsWith("VIP")).length + 1;
-    const newVipTrip = { id: `vip-${now}`, route_name: `VIP Route #${vipCount}`, is_vip: true, seats_capacity: Number(adHocForm.seats) || 4, stops: [], etms_trip_stops: [], distance_km: 0, est_duration_mins: 15 };
+    const poolLabel = `VIP Pool Cab (${chosenSeats}-Seater)`;
+    const newVipTrip = {
+      id: `vip-${now}`,
+      route_name: `VIP Route #${vipCount}`,
+      is_vip: true,
+      route_type: "VIP",
+      seats_capacity: chosenSeats,
+      vehicle_id: matchedVeh ? matchedVeh.id : null,
+      vehicle_no: matchedVeh ? matchedVeh.registration_number : poolLabel,
+      vehicle: matchedVeh
+        ? {
+            id: matchedVeh.id,
+            registration_number: matchedVeh.registration_number,
+            brand_model: matchedVeh.brand_model || matchedVeh.model || "Fleet Cab",
+            seats: Number(matchedVeh.seats || chosenSeats),
+          }
+        : {
+            registration_number: poolLabel,
+            brand_model: `${chosenSeats}-Seater Pool`,
+            seats: chosenSeats,
+          },
+      driver: matchedVeh?.assigned_driver || matchedVeh?.driver || { name: "Pending Dispatch" },
+      stops: [],
+      etms_trip_stops: [],
+      distance_km: 0,
+      est_duration_mins: 15,
+    };
     const vipStop = {
       id: `vip-stop-${now}`,
       employee_id: vipEmp.id,
@@ -557,6 +750,10 @@ export default function EtmsRouteMaking() {
           onRecalcTsp={handleRecalcTsp}
           onSplitCorridor={handleSplitCorridor}
           onMergeCorridor={handleMergeCorridor}
+          onUndo={store.undo}
+          onRedo={store.redo}
+          canUndo={!!store.canUndo}
+          canRedo={!!store.canRedo}
         />
       </div>
 
@@ -569,10 +766,63 @@ export default function EtmsRouteMaking() {
             <input placeholder="Pickup Address (default: Client Campus)" value={adHocForm.pickup} onChange={(e) => setAdHocForm({ ...adHocForm, pickup: e.target.value })} style={{ height: 32, padding: "0 8px", borderRadius: 5, border: `1px solid ${WL.border}`, fontSize: 12 }} />
             <input placeholder="Drop Address (default: Client Campus)" value={adHocForm.drop} onChange={(e) => setAdHocForm({ ...adHocForm, drop: e.target.value })} style={{ height: 32, padding: "0 8px", borderRadius: 5, border: `1px solid ${WL.border}`, fontSize: 12 }} />
             <select value={adHocForm.seats} onChange={(e) => setAdHocForm({ ...adHocForm, seats: Number(e.target.value) })} style={{ height: 32, padding: "0 8px", borderRadius: 5, border: `1px solid ${WL.border}`, fontSize: 12 }}>
-              <option value={4}>4-Seater (Sedan) — {vehicles.filter((v) => Number(v.seats || 4) === 4 && !corridors.some((c) => c.vehicle_id === v.id)).length} free</option>
-              <option value={6}>6-Seater (SUV) — {vehicles.filter((v) => Number(v.seats || 4) === 6 && !corridors.some((c) => c.vehicle_id === v.id)).length} free</option>
-              <option value={7}>7-Seater (MUV) — {vehicles.filter((v) => Number(v.seats || 4) === 7 && !corridors.some((c) => c.vehicle_id === v.id)).length} free</option>
-              <option value={8}>8-Seater (Innova/Tempo) — {vehicles.filter((v) => Number(v.seats || 4) >= 8 && !corridors.some((c) => c.vehicle_id === v.id)).length} free</option>
+              {(() => {
+                let fleetCfg = {};
+                try {
+                  fleetCfg = JSON.parse(localStorage.getItem("etms_fleet_config_v1") || "{}") || {};
+                } catch (_) {}
+                const inv = fleetCfg?.fleetInventory && typeof fleetCfg.fleetInventory === "object" ? fleetCfg.fleetInventory : {};
+                const customList = Array.isArray(fleetCfg?.customSeaters) ? fleetCfg.customSeaters : [];
+                const baseSizes = [4, 6, 7, 8];
+                const extraSizes = Array.from(
+                  new Set([
+                    ...customList.map(Number),
+                    ...Object.keys(inv).map(Number),
+                  ])
+                )
+                  .filter((n) => Number.isFinite(n) && n > 0 && !baseSizes.includes(n))
+                  .sort((a, b) => a - b);
+
+                const isAssigned = (v) =>
+                  corridors.some(
+                    (c) =>
+                      (c.vehicle_id && Number(c.vehicle_id) === Number(v.id)) ||
+                      (v.registration_number &&
+                        String(c.vehicle_no || c.vehicle?.registration_number || c.fleet_vehicle?.registration_number || "")
+                          .trim()
+                          .toUpperCase() === String(v.registration_number).trim().toUpperCase())
+                  );
+
+                const labelMap = {
+                  4: "4-Seater (Sedan)",
+                  6: "6-Seater (SUV)",
+                  7: "7-Seater (MUV)",
+                  8: "8-Seater (Innova/Tempo)",
+                  12: "12-Seater (Tempo Traveller)",
+                };
+
+                const computeFree = (sz) => {
+                  const availablePhysical = vehicles.filter((v) => Number(v.seats || 4) === sz && !isAssigned(v)).length;
+                  const configuredStock = Number(inv[sz] || 0);
+                  const assignedOfSize = corridors.filter((c) => Number(c.seats_capacity || c.vehicle?.seats || 4) === sz).length;
+                  return Math.max(availablePhysical, Math.max(0, configuredStock - assignedOfSize));
+                };
+
+                const renderSizes = [
+                  ...baseSizes,
+                  ...extraSizes.filter((sz) => computeFree(sz) > 0 || Number(inv[sz] || 0) > 0),
+                ];
+
+                return renderSizes.map((sz) => {
+                  const freeCount = computeFree(sz);
+                  const label = labelMap[sz] || `${sz}-Seater (Custom)`;
+                  return (
+                    <option key={sz} value={sz}>
+                      {label} — {freeCount} free
+                    </option>
+                  );
+                });
+              })()}
             </select>
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
               <button type="button" onClick={() => setAdHocOpen(false)} style={{ height: 30, padding: "0 12px", borderRadius: 5, border: `1px solid ${WL.border}`, background: WL.bgBand, color: WL.text, fontSize: 11.5, cursor: "pointer" }}>Cancel</button>

@@ -128,3 +128,7 @@ export function estimateDeadReckoningPosition(liveTelemetry, routePoints) {
   return { isEstimated: true, lat: curLat, lng: curLng, staleSec };
 }
 
+export function haversineKm(lat1, lng1, lat2, lng2) {
+  return haversineDistanceM(lat1, lng1, lat2, lng2) / 1000;
+}
+

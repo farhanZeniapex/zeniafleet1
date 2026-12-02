@@ -1058,9 +1058,9 @@ export default function EtmsRoster() {
               display: "inline-flex",
               alignItems: "center",
               gap: 6,
-              background: "#191922",
-              color: "#ffffff",
-              border: "1px solid #191922",
+              background: "#ffffff",
+              color: "#111827",
+              border: "1px solid #e5e7eb",
               fontWeight: 700,
               padding: "0 14px",
               height: 32,
@@ -1070,6 +1070,7 @@ export default function EtmsRoster() {
               boxShadow: "0 1px 2px rgba(0,0,0,0.1)",
             }}
           >
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
             <span>Generate Weekly</span>
           </button>
 
@@ -1131,15 +1132,15 @@ export default function EtmsRoster() {
         <div
           className={`etms-kpi-card ${statusTab === "all" ? "is-active" : ""}`}
           onClick={() => setStatusTab("all")}
-          style={{ borderRadius: 10, background: "var(--surface)", border: "1px solid var(--line)", borderLeft: "4px solid var(--accent, #2563EB)", padding: "12px 16px", minHeight: 100, height: "auto", cursor: "pointer" }}
+          style={{ borderRadius: 10, background: "var(--surface)", border: "1px solid var(--line)", borderLeft: "1px solid #e5e7eb", padding: "12px 16px", minHeight: 100, height: "auto", cursor: "pointer" }}
           title="Click to view all scheduled passenger demands"
         >
           <div className="etms-kpi-card__head" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
             <span className="etms-kpi-card__label" style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 700, color: "var(--text-2)" }}>
-              <span style={{ width: 8, height: 8, borderRadius: "50%", background: "var(--accent, #2563EB)", display: "inline-block" }} />
+              <span style={{ width: 8, height: 8, borderRadius: "50%", background: "var(--accent, #ea580c)", display: "inline-block" }} />
               <span>TOTAL DEMAND</span>
             </span>
-            <span className="etms-kpi-card__badge" style={{ background: "var(--surface-2)", color: "var(--accent, #2563EB)", fontWeight: 700, fontSize: 10, padding: "2px 6px", borderRadius: 4 }}>
+            <span className="etms-kpi-card__badge" style={{ background: "var(--surface-2)", color: "var(--accent, #ea580c)", fontWeight: 700, fontSize: 10, padding: "2px 6px", borderRadius: 4 }}>
               ALL
             </span>
           </div>
@@ -1158,7 +1159,7 @@ export default function EtmsRoster() {
         <div
           className={`etms-kpi-card ${statusTab === "booked" ? "is-active" : ""}`}
           onClick={() => setStatusTab("booked")}
-          style={{ borderRadius: 10, background: "var(--surface)", border: "1px solid var(--line)", borderLeft: "4px solid #1E8E5A", padding: "12px 16px", minHeight: 100, height: "auto", cursor: "pointer" }}
+          style={{ borderRadius: 10, background: "var(--surface)", border: "1px solid var(--line)", borderLeft: "1px solid #e5e7eb", padding: "12px 16px", minHeight: 100, height: "auto", cursor: "pointer" }}
           title="Click to filter rides confirmed & ready for cab routing"
         >
           <div className="etms-kpi-card__head" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -1185,7 +1186,7 @@ export default function EtmsRoster() {
         <div
           className={`etms-kpi-card ${statusTab === "planned" ? "is-active" : ""}`}
           onClick={() => setStatusTab("planned")}
-          style={{ borderRadius: 10, background: "var(--surface)", border: "1px solid var(--line)", borderLeft: "4px solid #D97A06", padding: "12px 16px", minHeight: 100, height: "auto", cursor: "pointer" }}
+          style={{ borderRadius: 10, background: "var(--surface)", border: "1px solid var(--line)", borderLeft: "1px solid #e5e7eb", padding: "12px 16px", minHeight: 100, height: "auto", cursor: "pointer" }}
           title="Click to filter draft shifts awaiting cut-off freeze"
         >
           <div className="etms-kpi-card__head" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -1212,7 +1213,7 @@ export default function EtmsRoster() {
         <div
           className={`etms-kpi-card ${statusTab === "leaves" ? "is-active" : ""}`}
           onClick={() => setStatusTab("leaves")}
-          style={{ borderRadius: 10, background: "var(--surface)", border: "1px solid var(--line)", borderLeft: "4px solid #D9363E", padding: "12px 16px", minHeight: 100, height: "auto", cursor: "pointer" }}
+          style={{ borderRadius: 10, background: "var(--surface)", border: "1px solid var(--line)", borderLeft: "1px solid #e5e7eb", padding: "12px 16px", minHeight: 100, height: "auto", cursor: "pointer" }}
           title="Click to view approved employee leaves"
         >
           <div className="etms-kpi-card__head" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -1877,7 +1878,7 @@ export default function EtmsRoster() {
                   <Link
                     to={`/w/corporate_live/route-planning?date=${selectedDateTab !== "all" ? selectedDateTab : (allSortedDates[0] || today())}${selectedShiftId !== "all" ? `&shift_id=${selectedShiftId}` : ""}`}
                     style={{
-                      background: "var(--accent, #2563EB)",
+                      background: "var(--accent, #ea580c)",
                       color: "#ffffff",
                       border: "none",
                       borderRadius: 5,
@@ -2035,7 +2036,7 @@ export default function EtmsRoster() {
                     }}
                     title="Send selected employees directly to AI Route Planning to generate their vehicle route"
                   >
-                    <span>�️ Plan Route for Selected ({selectedStats.staffCount}) ➔</span>
+                    <span>Plan Route for Selected ({selectedStats.staffCount}) ➔</span>
                   </button>
 
                   {/* 3. Shift Transfer Selector */}
@@ -2434,7 +2435,7 @@ export default function EtmsRoster() {
                                     onClick={() => handleAddLeg(emp, s, row.ride_date, "login")}
                                     style={{
                                       background: "var(--surface-2)",
-                                      color: "var(--accent, #2563EB)",
+                                      color: "var(--accent, #ea580c)",
                                       border: "1px solid var(--line)",
                                       borderRadius: 4,
                                       padding: "1px 7px",
@@ -3144,7 +3145,7 @@ export default function EtmsRoster() {
             }}
             title="Create route for selected employees in AI Route Planning"
           >
-            <span>�️ Plan Route ({selectedStats.staffCount}) ➔</span>
+            <span>Plan Route ({selectedStats.staffCount}) ➔</span>
           </button>
 
           <div style={{ width: 1, height: 18, background: "rgba(255,255,255,0.2)" }} />
@@ -4305,7 +4306,7 @@ function AdhocBookingModal({ customerId, siteId, shifts, onClose, onDone, setErr
       maxWidth={720}
       actions={
         <button className="btn" style={{ background: "#7e22ce", color: "#ffffff", fontWeight: 700, padding: "8px 20px" }} onClick={handleBook} disabled={busy || !selectedEmp}>
-          {busy ? "Booking Spot Ride…" : "� Confirm Ad-Hoc Spot Ride"}
+          {busy ? "Booking Spot Ride…" : "Confirm Ad-Hoc Spot Ride"}
         </button>
       }
     >
@@ -4474,7 +4475,7 @@ function AddPassengerToShiftModal({ customerId, siteId, shifts, initialShiftId, 
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <span style={{ fontWeight: 800, fontSize: 13, color: "var(--text-1)" }}>{activeShift.name || "Shift"} ({activeShift.code})</span>
             <span style={{ fontSize: 10.5, fontWeight: 700, padding: "1px 6px", borderRadius: 4, background: activeShift.is_night ? "rgba(124, 58, 237, 0.1)" : "rgba(217, 119, 6, 0.1)", color: activeShift.is_night ? "#334155" : "#d97706" }}>
-              {activeShift.is_night ? "� Night Shift" : "☀️ Day Shift"}
+              {activeShift.is_night ? "Night Shift" : "Day Shift"}
             </span>
           </div>
           <div style={{ fontSize: 11, fontFamily: "monospace", color: "var(--text-2)", fontWeight: 700 }}>
@@ -4647,7 +4648,7 @@ function LeaveModal({ customerId, onClose, onDone, setErr }) {
         </div>
       </div>
       <div style={{ marginTop: 14, padding: "10px 14px", background: "var(--surface-2)", borderRadius: 6, border: "1px solid var(--line)", fontSize: 11.5, color: "var(--text-2)", lineHeight: 1.4 }}>
-        ℹ️ During this date window, the employee will automatically be excluded from cab roster generation to prevent empty vehicle runs.
+        During this date window, the employee will automatically be excluded from cab roster generation to prevent empty vehicle runs.
       </div>
     </Modal>
   );
