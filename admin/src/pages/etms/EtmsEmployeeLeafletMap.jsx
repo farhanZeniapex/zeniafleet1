@@ -183,7 +183,7 @@ export default function EtmsEmployeeLeafletMap({
 
       const marker = L.marker([sLat, sLng], { icon: pickupIcon, zIndexOffset: isCurrent ? 880 : 800 })
         .bindTooltip(
-          `<strong>Stop #${sSeq} · ${sName}</strong><br/>Status: <strong>${sStatus.toUpperCase()}</strong><br/>📍 ${sAddr}`,
+          `<strong>Stop #${sSeq} · ${sName}</strong><br/>Status: <strong>${sStatus.toUpperCase()}</strong><br/>� ${sAddr}`,
           { direction: "top", offset: [0, -10] }
         )
         .addTo(layerGroup);
@@ -218,7 +218,7 @@ export default function EtmsEmployeeLeafletMap({
     const badgeText = isMoving ? `${regNo} · ${speed} km/h` : `${regNo} · ⏹️ Stopped`;
     const pulseStyle = isMoving ? "animation: pulse 1.8s infinite;" : "";
     const tooltipText = isMoving
-      ? `<strong>${driverName} (${regNo})</strong><br/>🟢 Live Speed: ${speed} km/h · ETA: ~${driverGps?.eta_minutes || 8} min`
+      ? `<strong>${driverName} (${regNo})</strong><br/>� Live Speed: ${speed} km/h · ETA: ~${driverGps?.eta_minutes || 8} min`
       : `<strong>${driverName} (${regNo})</strong><br/>⏹️ Cab Stopped (0 km/h) · ETA: ~${driverGps?.eta_minutes || 8} min`;
 
     bounds.push([cabLat, cabLng]);
@@ -240,7 +240,7 @@ export default function EtmsEmployeeLeafletMap({
             font-size: 19px;
             ${pulseStyle}
           ">
-            🚕
+            �
           </div>
           <div style="
             background: ${badgeBg};
@@ -290,7 +290,7 @@ export default function EtmsEmployeeLeafletMap({
             font-size: 15px;
             box-shadow: 0 3px 8px rgba(0,0,0,0.25);
           ">
-            🏢
+            �
           </div>
           <div style="
             background: #0f172a;
@@ -493,7 +493,7 @@ export default function EtmsEmployeeLeafletMap({
               pointerEvents: "auto",
             }}
           >
-            🎯 My Spot
+            My Spot
           </button>
         </div>
       </div>

@@ -66,7 +66,7 @@ export default function EtmsVendorSettlement() {
       });
       setPayoutVoucher(res);
       payoutModalVendor.status = "payout_approved";
-      showToast(`🎉 Payout Voucher ${res.voucher_no} approved and logged for Accounts!`);
+      showToast(`� Payout Voucher ${res.voucher_no} approved and logged for Accounts!`);
     } catch (e) {
       alert(e.message || "Failed to approve payout");
     } finally {
@@ -95,7 +95,7 @@ export default function EtmsVendorSettlement() {
             className="etms-btn etms-btn--ghost"
             onClick={() => reconQ.reload()}
           >
-            🔄 Recalculate Runs
+            Recalculate Runs
           </button>
         </div>
       </div>
@@ -231,7 +231,7 @@ export default function EtmsVendorSettlement() {
                 }}
                 onClick={() => setPayoutModalVendor(activeVendor)}
               >
-                {activeVendor.status === "payout_approved" ? "✓ Payout Approved" : "💳 Approve & Generate Payout Voucher"}
+                {activeVendor.status === "payout_approved" ? "✓ Payout Approved" : "� Approve & Generate Payout Voucher"}
               </button>
             </div>
 
@@ -307,7 +307,7 @@ export default function EtmsVendorSettlement() {
                           }}
                           title="Auto-reconcile FASTag toll charges for this trip"
                         >
-                          🛣️ FASTag
+                          �️ FASTag
                         </button>
                         <button
                           className="btn"
@@ -409,7 +409,7 @@ export default function EtmsVendorSettlement() {
       {/* Payout Approval Voucher Modal */}
       {payoutModalVendor && (
         <Modal
-          title={`💳 Payout Voucher Release: ${payoutModalVendor.name}`}
+          title={`� Payout Voucher Release: ${payoutModalVendor.name}`}
           onClose={() => { setPayoutModalVendor(null); setPayoutVoucher(null); }}
           actions={
             <div style={{ display: "flex", gap: 10 }}>
@@ -430,7 +430,7 @@ export default function EtmsVendorSettlement() {
           <div style={{ padding: "10px 0" }}>
             {payoutVoucher ? (
               <div style={{ textAlign: "center", padding: "10px 0" }}>
-                <div style={{ fontSize: 36, marginBottom: 8 }}>🎉</div>
+                <div style={{ fontSize: 36, marginBottom: 8 }}>�</div>
                 <div style={{ fontSize: 16, fontWeight: 800, color: "var(--ok)" }}>
                   Payment Voucher Generated Successfully!
                 </div>

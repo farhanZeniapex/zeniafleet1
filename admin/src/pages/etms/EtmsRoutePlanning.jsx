@@ -1739,7 +1739,7 @@ export default function EtmsRoutePlanning() {
           flexDirection: "column",
           gap: 8,
           position: "relative",
-          zIndex: 100,
+          zIndex: 10,
         }}
       >
         {/* ROW 1: Client · Campus · Date · Shift · Fleet Guard Chip */}
@@ -2011,7 +2011,7 @@ export default function EtmsRoutePlanning() {
                 }}
               >
                 <option value="custom_mix">
-                  ⚡ Custom Mix ({fleetMode === "inventory" ? "Exact Stock" : `${fleetMix.join("/")}S`})
+                  Custom Mix ({fleetMode === "inventory" ? "Exact Stock" : `${fleetMix.join("/")}S`})
                 </option>
                 <option value="auto">Auto-Sizing (4S/6S/7S)</option>
                 <option value={4}>4-Seater (Sedan)</option>
@@ -2664,7 +2664,7 @@ export default function EtmsRoutePlanning() {
                       fontWeight: 700,
                     }}
                   >
-                    <span>🎯 {empFilter.length} Selected Passengers</span>
+                    <span>{empFilter.length} Selected Passengers</span>
                     <button
                       type="button"
                       onClick={() => {
@@ -2762,7 +2762,7 @@ export default function EtmsRoutePlanning() {
                               }}
                               title="Ensure all employees have both Morning Pickup and Evening Drop scheduled"
                             >
-                              <span>⚡ Enable Both (IN &amp; OUT)</span>
+                              <span>Enable Both (IN &amp; OUT)</span>
                             </button>
                           </div>
                         </div>
@@ -2911,12 +2911,12 @@ export default function EtmsRoutePlanning() {
                                     {campusName}
                                   </span>
                                 </div>
-                              ) : (
+                              ) : !logoutRoster ? (
                                 <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11 }}>
                                   <span style={{ padding: "2px 6px", borderRadius: 4, background: "var(--surface-2)", color: "var(--text-3)", fontSize: 9.5, fontWeight: 500 }}>IN</span>
                                   <span style={{ color: "var(--text-3)", fontStyle: "italic" }}>No Morning Pickup Scheduled</span>
                                 </div>
-                              )}
+                              ) : null}
 
                               {/* Leg 2: Evening Drop (OUT) */}
                               {logoutRoster ? (
@@ -3315,6 +3315,16 @@ export default function EtmsRoutePlanning() {
                     <div>
                       <div style={{ fontSize: 13, fontWeight: 750, color: "#991b1b", display: "flex", alignItems: "center", gap: 6 }}>
                         <span>{def.total_cabs_short} Cabs Deficit ({def.total_seats_short} Seats)</span>
+                        {activePlan.fleet_shortage_warning && (
+                          <span style={{ fontSize: 11, fontWeight: 600, color: "#b91c1c" }}>
+                            • {activePlan.fleet_shortage_warning}
+                          </span>
+                        )}
+                        {activePlan.analytics?.fleet_utilization_pct != null && (
+                          <span style={{ fontSize: 11, fontWeight: 700, background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 999, padding: "1px 8px", color: "#991b1b" }}>
+                            {activePlan.analytics.fleet_utilization_pct}% Seat Utilization
+                          </span>
+                        )}
                       </div>
                       
                     </div>
@@ -3952,7 +3962,7 @@ export default function EtmsRoutePlanning() {
       {/* CUSTOM FLEET MIX & GARAGE INVENTORY MODAL */}
       {showFleetModal && (
         <Modal
-          title="⚡ Fleet Sizing & Garage Inventory Configuration"
+          title="Fleet Sizing & Garage Inventory Configuration"
           onClose={() => setShowFleetModal(false)}
         >
           <div style={{ display: "flex", flexDirection: "column", gap: 14, minWidth: 440 }}>
@@ -4191,7 +4201,7 @@ export default function EtmsRoutePlanning() {
                   }, 60);
                 }}
               >
-                ⚡ Apply &amp; Re-Optimize Routes ➔
+                Apply &amp; Re-Optimize Routes ➔
               </button>
             </div>
           </div>

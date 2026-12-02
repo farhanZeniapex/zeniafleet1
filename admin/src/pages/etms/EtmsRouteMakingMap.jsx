@@ -817,7 +817,7 @@ export default function EtmsRouteMakingMap({
                 whiteSpace: "nowrap",
               }}
             >
-              ⚡ Load Stops
+              Load Stops
             </button>
           )}
 
@@ -859,7 +859,7 @@ export default function EtmsRouteMakingMap({
                 whiteSpace: "nowrap",
               }}
             >
-              🗑️ Clear
+              �️ Clear
             </button>
           )}
 
@@ -1160,7 +1160,7 @@ export default function EtmsRouteMakingMap({
             animation: "fadeIn 0.2s ease-in-out",
           }}
         >
-          <span style={{ fontSize: 13, flexShrink: 0 }}>💡</span>
+          <span style={{ fontSize: 13, flexShrink: 0 }}>�</span>
           <span style={{ fontSize: 11, color: "#e2e8f0", fontWeight: 600 }}>
             {aiSuggestion.message}
           </span>

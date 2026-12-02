@@ -1131,15 +1131,15 @@ export default function EtmsRoster() {
         <div
           className={`etms-kpi-card ${statusTab === "all" ? "is-active" : ""}`}
           onClick={() => setStatusTab("all")}
-          style={{ borderRadius: 10, background: "var(--surface)", border: "1px solid var(--line)", borderLeft: "4px solid #F94F10", padding: "12px 16px", minHeight: 100, height: "auto", cursor: "pointer" }}
+          style={{ borderRadius: 10, background: "var(--surface)", border: "1px solid var(--line)", borderLeft: "4px solid var(--accent, #2563EB)", padding: "12px 16px", minHeight: 100, height: "auto", cursor: "pointer" }}
           title="Click to view all scheduled passenger demands"
         >
           <div className="etms-kpi-card__head" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
             <span className="etms-kpi-card__label" style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 700, color: "var(--text-2)" }}>
-              <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#F94F10", display: "inline-block" }} />
+              <span style={{ width: 8, height: 8, borderRadius: "50%", background: "var(--accent, #2563EB)", display: "inline-block" }} />
               <span>TOTAL DEMAND</span>
             </span>
-            <span className="etms-kpi-card__badge" style={{ background: "rgba(249, 79, 16, 0.08)", color: "#F94F10", fontWeight: 700, fontSize: 10, padding: "2px 6px", borderRadius: 4 }}>
+            <span className="etms-kpi-card__badge" style={{ background: "var(--surface-2)", color: "var(--accent, #2563EB)", fontWeight: 700, fontSize: 10, padding: "2px 6px", borderRadius: 4 }}>
               ALL
             </span>
           </div>
@@ -1518,7 +1518,7 @@ export default function EtmsRoster() {
               >
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
                   <div style={{ fontWeight: 750, fontSize: 12.5, color: "var(--text-1)", display: "flex", alignItems: "center", gap: 5 }}>
-                    {s.is_night ? <SvgMoon size={12} color="#7c3aed" /> : <SvgSun size={12} color="#d97706" />}
+                    {s.is_night ? <SvgMoon size={12} color="#334155" /> : <SvgSun size={12} color="#d97706" />}
                     <span>{s.name || "Shift"} ({s.code})</span>
                   </div>
                   <span
@@ -1877,7 +1877,7 @@ export default function EtmsRoster() {
                   <Link
                     to={`/w/corporate_live/route-planning?date=${selectedDateTab !== "all" ? selectedDateTab : (allSortedDates[0] || today())}${selectedShiftId !== "all" ? `&shift_id=${selectedShiftId}` : ""}`}
                     style={{
-                      background: "#059669",
+                      background: "var(--accent, #2563EB)",
                       color: "#ffffff",
                       border: "none",
                       borderRadius: 5,
@@ -2035,7 +2035,7 @@ export default function EtmsRoster() {
                     }}
                     title="Send selected employees directly to AI Route Planning to generate their vehicle route"
                   >
-                    <span>🗺️ Plan Route for Selected ({selectedStats.staffCount}) ➔</span>
+                    <span>�️ Plan Route for Selected ({selectedStats.staffCount}) ➔</span>
                   </button>
 
                   {/* 3. Shift Transfer Selector */}
@@ -2079,7 +2079,7 @@ export default function EtmsRoster() {
                         cursor: bulkTargetShiftId ? "pointer" : "not-allowed",
                       }}
                     >
-                      {transferringShift ? "..." : "⚡ Transfer"}
+                      {transferringShift ? "..." : "Transfer"}
                     </button>
                   </div>
 
@@ -2285,7 +2285,7 @@ export default function EtmsRoster() {
                                       }}
                                       title="Automatically schedule both IN pickup & OUT drop for all staff on this day"
                                     >
-                                      ⚡ Enable Both (IN &amp; OUT)
+                                      Enable Both (IN &amp; OUT)
                                     </button>
 
                                     {selectedDateTab === "all" && (
@@ -2350,7 +2350,7 @@ export default function EtmsRoster() {
                           {/* 3. Date & Shift with Inline Quick-Changer */}
                           <td>
                             <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
-                              <span style={{ fontWeight: 700, color: isNight ? "#7c3aed" : "var(--text-1)" }}>
+                              <span style={{ fontWeight: 700, color: isNight ? "#334155" : "var(--text-1)" }}>
                                 {s.code || `Shift #${s.id || "-"}`}
                               </span>
                               <span style={{ fontSize: 10, color: "var(--text-3)", background: "var(--surface-2)", padding: "1px 5px", borderRadius: 3 }}>
@@ -2370,7 +2370,7 @@ export default function EtmsRoster() {
                                   borderRadius: 4,
                                   border: "1px solid var(--line)",
                                   background: "var(--surface-2)",
-                                  color: isNight ? "#7c3aed" : "var(--text-2)",
+                                  color: isNight ? "#334155" : "var(--text-2)",
                                   cursor: "pointer",
                                   maxWidth: 135,
                                   outline: "none",
@@ -2433,9 +2433,9 @@ export default function EtmsRoster() {
                                     type="button"
                                     onClick={() => handleAddLeg(emp, s, row.ride_date, "login")}
                                     style={{
-                                      background: "rgba(2, 132, 199, 0.08)",
-                                      color: "#0284c7",
-                                      border: "1px solid rgba(2, 132, 199, 0.25)",
+                                      background: "var(--surface-2)",
+                                      color: "var(--accent, #2563EB)",
+                                      border: "1px solid var(--line)",
                                       borderRadius: 4,
                                       padding: "1px 7px",
                                       fontSize: 10,
@@ -2722,7 +2722,7 @@ export default function EtmsRoster() {
                       <div key={rDate ? `${rDate}_${s.id || idx}` : (s.id || idx)} style={{ background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 10, padding: 14 }}>
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
                           <div style={{ fontWeight: 750, fontSize: 13, color: "var(--text-1)", display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                            {isNight ? <SvgMoon size={14} color="#7c3aed" /> : <SvgSun size={14} color="#d97706" />}
+                            {isNight ? <SvgMoon size={14} color="#334155" /> : <SvgSun size={14} color="#d97706" />}
                             {dateFormatted && (
                               <span style={{ color: "var(--brand)", background: "var(--surface-2)", border: "1px solid var(--line)", padding: "1px 6px", borderRadius: 4, fontSize: 11, fontWeight: 750 }}>
                                 {dateFormatted}
@@ -3144,7 +3144,7 @@ export default function EtmsRoster() {
             }}
             title="Create route for selected employees in AI Route Planning"
           >
-            <span>🗺️ Plan Route ({selectedStats.staffCount}) ➔</span>
+            <span>�️ Plan Route ({selectedStats.staffCount}) ➔</span>
           </button>
 
           <div style={{ width: 1, height: 18, background: "rgba(255,255,255,0.2)" }} />
@@ -3189,7 +3189,7 @@ export default function EtmsRoster() {
                 cursor: bulkTargetShiftId ? "pointer" : "not-allowed",
               }}
             >
-              {transferringShift ? "..." : "⚡ Transfer"}
+              {transferringShift ? "..." : "Transfer"}
             </button>
           </div>
 
@@ -4109,7 +4109,7 @@ function GenerateRoster({ customerId, siteId, shifts, initialShiftId = null, onC
                           borderRadius: 3,
                           fontWeight: 700,
                           background: s.is_night ? "rgba(124, 58, 237, 0.1)" : "rgba(217, 119, 6, 0.1)",
-                          color: s.is_night ? "#7c3aed" : "#d97706",
+                          color: s.is_night ? "#334155" : "#d97706",
                           flexShrink: 0,
                         }}
                       >
@@ -4305,13 +4305,13 @@ function AdhocBookingModal({ customerId, siteId, shifts, onClose, onDone, setErr
       maxWidth={720}
       actions={
         <button className="btn" style={{ background: "#7e22ce", color: "#ffffff", fontWeight: 700, padding: "8px 20px" }} onClick={handleBook} disabled={busy || !selectedEmp}>
-          {busy ? "Booking Spot Ride…" : "🚗 Confirm Ad-Hoc Spot Ride"}
+          {busy ? "Booking Spot Ride…" : "� Confirm Ad-Hoc Spot Ride"}
         </button>
       }
     >
       <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
         <div style={{ background: "rgba(126, 34, 206, 0.06)", border: "1px solid rgba(126, 34, 206, 0.2)", borderRadius: 8, padding: "10px 14px", fontSize: 11.5, color: "#6b21a8" }}>
-          ⚡ <strong>On-Demand Commute Booking:</strong> Creates an immediate confirmed spot ride tagged as Ad-Hoc for unscheduled employee travel.
+          <strong>On-Demand Commute Booking:</strong> Creates an immediate confirmed spot ride tagged as Ad-Hoc for unscheduled employee travel.
         </div>
 
         <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 16 }}>
@@ -4473,8 +4473,8 @@ function AddPassengerToShiftModal({ customerId, siteId, shifts, initialShiftId, 
         <div style={{ background: "var(--surface-2)", border: "1px solid var(--line)", borderRadius: 8, padding: "10px 14px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <span style={{ fontWeight: 800, fontSize: 13, color: "var(--text-1)" }}>{activeShift.name || "Shift"} ({activeShift.code})</span>
-            <span style={{ fontSize: 10.5, fontWeight: 700, padding: "1px 6px", borderRadius: 4, background: activeShift.is_night ? "rgba(124, 58, 237, 0.1)" : "rgba(217, 119, 6, 0.1)", color: activeShift.is_night ? "#7c3aed" : "#d97706" }}>
-              {activeShift.is_night ? "🌙 Night Shift" : "☀️ Day Shift"}
+            <span style={{ fontSize: 10.5, fontWeight: 700, padding: "1px 6px", borderRadius: 4, background: activeShift.is_night ? "rgba(124, 58, 237, 0.1)" : "rgba(217, 119, 6, 0.1)", color: activeShift.is_night ? "#334155" : "#d97706" }}>
+              {activeShift.is_night ? "� Night Shift" : "☀️ Day Shift"}
             </span>
           </div>
           <div style={{ fontSize: 11, fontFamily: "monospace", color: "var(--text-2)", fontWeight: 700 }}>

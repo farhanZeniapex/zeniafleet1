@@ -1784,6 +1784,13 @@ router.post("/routes/optimize", async (req, res) => {
       employeeIds: b.employee_ids,
       rosterIds: b.roster_ids,
     });
+    if (plan && Array.isArray(plan.routes)) {
+      plan.analytics = etmsRouter.computeLiveOpsAndAnalytics({
+        routes: plan.routes,
+        garageDeficit: plan.garage_deficit || {},
+        extraFleet: b.extra_fleet || {},
+      });
+    }
     ok(res, plan);
   } catch (e) { failE(res, e); }
 });

@@ -80,6 +80,7 @@
   text-transform: uppercase;
 }
 .ws-current__name { flex: 1; min-width: 0; }
+.ws-current__name b, .ws-current__name small, .ws b, .ws small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ws-current__toggle { width: 28px; height: 28px; flex: 0 0 auto; display: grid; place-items: center; border: 0; border-radius: 8px; background: transparent; color: var(--text-3); cursor: pointer; transition: background var(--t-fast); }
 .ws-current__toggle:hover { background: var(--surface-2); color: var(--text-1); }
 .ws-current__toggle svg { transition: transform var(--t-base) var(--ease); }

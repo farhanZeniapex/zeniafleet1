@@ -44,6 +44,7 @@ export default function EtmsTower() {
   const [directionFilter, setDirectionFilter] = useState("all");
   const [safetyFilterOnly, setSafetyFilterOnly] = useState(false);
   const [tripModalId, setTripModalId] = useState(null);
+  const [nightBoardPage, setNightBoardPage] = useState(1);
   const [replayTripId, setReplayTripId] = useState(null);
   const [sosModalEv, setSosModalEv] = useState(null);
   const [tvWallMode, setTvWallMode] = useState(false);
@@ -743,56 +744,6 @@ export default function EtmsTower() {
             <span style={{ fontSize: 11, fontWeight: 750, color: "var(--text-2)", textTransform: "uppercase", letterSpacing: "0.02em" }}>
               Direction:
             </span>
-            <div style={{ display: "flex", gap: 4, background: "var(--surface-2)", padding: 2, borderRadius: 5, border: "1px solid var(--line)" }}>
-              <button
-                type="button"
-                onClick={() => setDirectionFilter("all")}
-                style={{
-                  fontSize: 11,
-                  fontWeight: 650,
-                  padding: "3px 8px",
-                  borderRadius: 4,
-                  border: "none",
-                  background: directionFilter === "all" ? "var(--brand, #ea580c)" : "transparent",
-                  color: directionFilter === "all" ? "#ffffff" : "var(--text-2)",
-                  cursor: "pointer",
-                }}
-              >
-                All
-              </button>
-              <button
-                type="button"
-                onClick={() => setDirectionFilter("login")}
-                style={{
-                  fontSize: 11,
-                  fontWeight: 650,
-                  padding: "3px 8px",
-                  borderRadius: 4,
-                  border: "none",
-                  background: directionFilter === "login" ? "#059669" : "transparent",
-                  color: directionFilter === "login" ? "#ffffff" : "var(--text-2)",
-                  cursor: "pointer",
-                }}
-              >
-                ⬆️ Morning Pickup (To Office)
-              </button>
-              <button
-                type="button"
-                onClick={() => setDirectionFilter("logout")}
-                style={{
-                  fontSize: 11,
-                  fontWeight: 650,
-                  padding: "3px 8px",
-                  borderRadius: 4,
-                  border: "none",
-                  background: directionFilter === "logout" ? "#ea580c" : "transparent",
-                  color: directionFilter === "logout" ? "#ffffff" : "var(--text-2)",
-                  cursor: "pointer",
-                }}
-              >
-                ⬇️ Evening Drop (To Home)
-              </button>
-            </div>
           </div>
         </div>
 
@@ -1244,7 +1195,7 @@ export default function EtmsTower() {
                 </tr>
               </thead>
               <tbody>
-                {nb.map((n) => {
+                {nb.slice((nightBoardPage - 1) * 10, nightBoardPage * 10).map((n) => {
                   const isViolation = n.female_first_or_last && !n.has_escort;
                   return (
                     <tr key={n.trip_id} onClick={() => setTripModalId(n.trip_id)} style={{ cursor: "pointer" }}>
@@ -1283,6 +1234,34 @@ export default function EtmsTower() {
                 })}
               </tbody>
             </table>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 14px", borderTop: "1px solid var(--line, #E2E8F0)", fontSize: 12 }}>
+              <span style={{ color: "var(--text-3)" }}>
+                Showing {Math.min((nightBoardPage - 1) * 10 + 1, nb.length)}-{Math.min(nightBoardPage * 10, nb.length)} of {nb.length} Night Trips
+              </span>
+              <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                <button
+                  type="button"
+                  disabled={nightBoardPage <= 1}
+                  onClick={() => setNightBoardPage((p) => Math.max(1, p - 1))}
+                  className="btn ghost"
+                  style={{ height: 26, padding: "0 10px", fontSize: 11 }}
+                >
+                  Prev
+                </button>
+                <span style={{ fontWeight: 700, fontSize: 11.5 }}>
+                  Page {nightBoardPage} / {Math.max(1, Math.ceil(nb.length / 10))}
+                </span>
+                <button
+                  type="button"
+                  disabled={nightBoardPage >= Math.ceil(nb.length / 10)}
+                  onClick={() => setNightBoardPage((p) => p + 1)}
+                  className="btn ghost"
+                  style={{ height: 26, padding: "0 10px", fontSize: 11 }}
+                >
+                  Next
+                </button>
+              </div>
+            </div>
           </div>
         )}
       </div>

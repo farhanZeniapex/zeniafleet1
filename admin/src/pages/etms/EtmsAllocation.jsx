@@ -842,7 +842,7 @@ export default function EtmsAllocation() {
                             >
                               <td style={{ padding: "6px 10px", color: "var(--text-3)", fontWeight: 600 }}>{rowNum}</td>
                               <td style={{ padding: "6px 10px" }}>
-                                <strong style={{ color: "var(--text-1)" }}>👨 {drv.name}</strong>
+                                <strong style={{ color: "var(--text-1)" }}>� {drv.name}</strong>
                               </td>
                               <td style={{ padding: "6px 10px", color: "var(--text-2)", fontFamily: "monospace" }}>
                                 {fmtPhone(drv.phone)}
@@ -959,7 +959,7 @@ export default function EtmsAllocation() {
                               </td>
                               <td style={{ padding: "6px 10px" }}>
                                 {veh.driverName ? (
-                                  <strong style={{ color: "var(--text-1)" }}>👨 {veh.driverName}</strong>
+                                  <strong style={{ color: "var(--text-1)" }}>� {veh.driverName}</strong>
                                 ) : (
                                   <span style={{ color: "var(--text-3)", fontStyle: "italic" }}>Standby Pool (Ready)</span>
                                 )}
@@ -1033,7 +1033,7 @@ export default function EtmsAllocation() {
                           }}
                         >
                           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                            <strong style={{ color: "var(--text-1)", fontSize: 12 }}>👨 {item.name}</strong>
+                            <strong style={{ color: "var(--text-1)", fontSize: 12 }}>� {item.name}</strong>
                             <span
                               style={{
                                 ...item.badgeStyle,
@@ -1050,7 +1050,7 @@ export default function EtmsAllocation() {
                           </div>
 
                           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 10.5, color: "var(--text-2)" }}>
-                            <span style={{ fontFamily: "monospace" }}>📞 {fmtPhone(item.phone)}</span>
+                            <span style={{ fontFamily: "monospace" }}>� {fmtPhone(item.phone)}</span>
                             <span>{item.assignedCabReg ? `Cab: ${item.assignedCabReg}` : "Standby Pool"}</span>
                           </div>
 
@@ -1121,7 +1121,7 @@ export default function EtmsAllocation() {
                           }}
                         >
                           <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                            <span>👨</span>
+                            <span>�</span>
                             <strong>{item.driverName || "Standby Chauffeur Pool"}</strong>
                             {item.driverPhone && <span style={{ fontFamily: "monospace", color: "var(--text-3)", fontSize: 10 }}>({fmtPhone(item.driverPhone)})</span>}
                           </span>
@@ -2213,7 +2213,7 @@ function AssignModal({ trip, allTrips, onClose, onSplit, onDone }) {
                 onClick={onSplit}
                 title={`Split this trip into 2 balanced cabs (${Math.ceil(paxCount / 2)}S + ${Math.floor(paxCount / 2)}S)`}
               >
-                <span>⚡ 1-Click Auto-Split ({Math.ceil(paxCount / 2)}S + {Math.floor(paxCount / 2)}S Cabs)</span>
+                <span>1-Click Auto-Split ({Math.ceil(paxCount / 2)}S + {Math.floor(paxCount / 2)}S Cabs)</span>
               </button>
             )}
             <button
@@ -2235,7 +2235,7 @@ function AssignModal({ trip, allTrips, onClose, onSplit, onDone }) {
               onClick={() => setF({ ...f, cab_source: "vendor" })}
               title="Switch to Contracted Vendor Fleet to source an 8–12 Seater Tempo / SUV"
             >
-              <span>🏢 Switch to Vendor Fleet</span>
+              <span>� Switch to Vendor Fleet</span>
             </button>
           </div>
         </div>

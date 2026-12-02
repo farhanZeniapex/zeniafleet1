@@ -155,7 +155,7 @@ export default function EtmsDriverLeafletMap({
             font-size: 16px;
             box-shadow: 0 3px 10px rgba(0,0,0,0.3);
           ">
-            🏢
+            �
           </div>
           <div style="
             background: #0f172a;
@@ -298,7 +298,7 @@ export default function EtmsDriverLeafletMap({
       } else if (isCurrent) {
         bg = "#f59e0b";
         border = "#b45309";
-        iconText = "🎯";
+        iconText = "";
         statusLabel = "NEXT TARGET";
       }
 
@@ -374,7 +374,7 @@ export default function EtmsDriverLeafletMap({
     const badgeText = isMoving ? `${regNo} · ${speed} km/h` : `${regNo} · ⏹️ Stopped`;
     const pulseStyle = isMoving ? "animation: pulse 1.8s infinite;" : "";
     const tooltipText = isMoving
-      ? `<strong>${driverName} (${regNo})</strong><br/>🟢 Live Speed: ${speed} km/h`
+      ? `<strong>${driverName} (${regNo})</strong><br/>� Live Speed: ${speed} km/h`
       : `<strong>${driverName} (${regNo})</strong><br/>⏹️ Cab Stopped (0 km/h)`;
 
     allBounds.push([cabLat, cabLng]);
@@ -396,7 +396,7 @@ export default function EtmsDriverLeafletMap({
             font-size: 18px;
             ${pulseStyle}
           ">
-            🚕
+            �
           </div>
           <div style="
             background: ${badgeBg};
@@ -526,7 +526,7 @@ export default function EtmsDriverLeafletMap({
                 boxShadow: "0 2px 6px rgba(0,0,0,0.25)",
               }}
             >
-              🎯 Center Next Stop
+              Center Next Stop
             </button>
           )}
           <button
@@ -545,7 +545,7 @@ export default function EtmsDriverLeafletMap({
               backdropFilter: "blur(4px)",
             }}
           >
-            🗺️ Fit Route
+            �️ Fit Route
           </button>
         </div>
       </div>

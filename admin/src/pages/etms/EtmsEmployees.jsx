@@ -377,7 +377,12 @@ export default function EtmsEmployees() {
     setErr("");
     try {
       const res = await api("/etms/employees/geocode-batch", { method: "POST", body: { customer_id: cust.customerId } });
-      setSuccessMsg(`✓ Smart Geocoding complete: ${res.geocoded_count} employee address coordinates resolved!`);
+      const missing = Number(res.ungeocoded_count ?? res.failed_count ?? 0);
+      setSuccessMsg(
+        missing > 0
+          ? `✓ ${res.geocoded_count} employees geocoded, ${missing} ki location nahi mili — Please pin set karein.`
+          : `✓ Smart Geocoding complete: ${res.geocoded_count} employee address coordinates resolved!`
+      );
       setTimeout(() => setSuccessMsg(""), 5000);
       reload();
     } catch (e) {
@@ -411,7 +416,7 @@ export default function EtmsEmployees() {
 
         // 1. Color Guide & Legend Row at top
         worksheet.addRow([
-          "COLOR GUIDE:  🟥 SOFT RED = MANDATORY (Must Fill)   |   🟧 SOFT ORANGE = RECOMMENDED & SAFETY (Code, Gender, Contacts)   |   🟩 SOFT GREEN = OPTIONAL (Can Leave Blank)"
+          "COLOR GUIDE:  � SOFT RED = MANDATORY (Must Fill)   |   � SOFT ORANGE = RECOMMENDED & SAFETY (Code, Gender, Contacts)   |   � SOFT GREEN = OPTIONAL (Can Leave Blank)"
         ]);
         worksheet.mergeCells("A1:L1");
         const guideCell = worksheet.getCell("A1");
@@ -426,10 +431,10 @@ export default function EtmsEmployees() {
 
         // 2. Header Columns Definition & Visual Color Coding (Red / Orange / Green)
         const columnDefs = [
-          // 🟥 RED (Mandatory) - Only Landmark 1 (Safe-Spot / Address) is strictly required
+          // � RED (Mandatory) - Only Landmark 1 (Safe-Spot / Address) is strictly required
           { label: "landmark_1 * [MANDATORY ADDRESS]", width: 42, type: "mandatory" },
 
-          // 🟧 ORANGE (Recommended & Company Indent)
+          // � ORANGE (Recommended & Company Indent)
           { label: "name [RECOMMENDED/AUTO]", width: 24, type: "recommended" },
           { label: "branch_site [OPTIONAL CAMPUS]", width: 28, type: "recommended" },
           { label: "emp_code [RECOMMENDED/AUTO]", width: 24, type: "recommended" },
@@ -437,7 +442,7 @@ export default function EtmsEmployees() {
           { label: "shift (e.g. 17:30 to 02:30 or 02:30)", width: 26, type: "recommended" },
           { label: "direction (LOGIN/LOGOUT)", width: 20, type: "recommended" },
 
-          // 🟩 GREEN (Optional / Can Leave Blank)
+          // � GREEN (Optional / Can Leave Blank)
           { label: "landmark_2 [OPTIONAL AREA]", width: 28, type: "optional" },
           { label: "gender (M/F) [SAFETY]", width: 18, type: "optional" },
           { label: "phone [OPTIONAL CONTACT]", width: 22, type: "optional" },
@@ -458,7 +463,7 @@ export default function EtmsEmployees() {
           cell.alignment = { vertical: "middle", horizontal: "left" };
 
           if (col.type === "mandatory") {
-            // 🟥 Soft Light Red Fill (#FEE2E2), Dark Red Text (#991B1B)
+            // � Soft Light Red Fill (#FEE2E2), Dark Red Text (#991B1B)
             cell.fill = {
               type: "pattern",
               pattern: "solid",
@@ -472,7 +477,7 @@ export default function EtmsEmployees() {
               right: { style: "thin", color: { argb: "FFFCA5A5" } },
             };
           } else if (col.type === "recommended") {
-            // 🟧 Soft Light Orange Fill (#FFEDD5), Dark Orange Text (#C2410C)
+            // � Soft Light Orange Fill (#FFEDD5), Dark Orange Text (#C2410C)
             cell.fill = {
               type: "pattern",
               pattern: "solid",
@@ -486,7 +491,7 @@ export default function EtmsEmployees() {
               right: { style: "thin", color: { argb: "FFFDBA74" } },
             };
           } else {
-            // 🟩 Soft Light Green Fill (#DCFCE7), Dark Green Text (#15803D)
+            // � Soft Light Green Fill (#DCFCE7), Dark Green Text (#15803D)
             cell.fill = {
               type: "pattern",
               pattern: "solid",
@@ -803,8 +808,7 @@ export default function EtmsEmployees() {
         {/* 2. Search Directory */}
         <div style={{ position: "relative", flex: "1 1 180px", minWidth: 160, maxWidth: 280 }}>
           <span style={{ position: "absolute", left: 8, top: "50%", transform: "translateY(-50%)", fontSize: 11, color: "var(--text-3, #94a3b8)", pointerEvents: "none" }}>
-            🔍
-          </span>
+            </span>
           <input
             className="etms-input"
             value={q}
@@ -973,7 +977,7 @@ export default function EtmsEmployees() {
                   }}
                   title="Assign a shift to all selected employees in 1 click"
                 >
-                  <span>⚡ Assign Shift ({selectedEmpIds.size})</span>
+                  <span>Assign Shift ({selectedEmpIds.size})</span>
                 </button>
                 <button
                   type="button"
@@ -1301,7 +1305,7 @@ export default function EtmsEmployees() {
                                 }}
                                 title="Dynamic Auto-Sizing by AI"
                               >
-                                ⚡ Auto (AI)
+                                Auto (AI)
                               </span>
                             )}
                           </td>
@@ -1607,7 +1611,7 @@ export default function EtmsEmployees() {
             {/* Modal Header */}
             <div style={{ padding: "16px 20px", borderBottom: "1px solid var(--line, #e2e8f0)", background: "var(--surface-sunken, #f8fafc)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <span style={{ fontSize: 18 }}>⚡</span>
+                <span style={{ fontSize: 18 }}></span>
                 <div>
                   <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: "var(--ink, #0f172a)" }}>
                     Assign Shift to {selectedEmpIds.size} Selected Employees
@@ -2450,7 +2454,7 @@ function EmployeeFormModal({ title, initial = null, customerId, onClose, onDone,
         >
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
             <span style={{ fontSize: 20 }}>
-              {f.home_lat && f.home_lng ? "🎯" : "⚠️"}
+              {f.home_lat && f.home_lng ? "" : "⚠️"}
             </span>
             <div>
               <div style={{ fontWeight: 700, fontSize: 13, color: f.home_lat && f.home_lng ? "var(--ok, #059669)" : "var(--warn, #d97706)" }}>
@@ -2491,7 +2495,7 @@ function EmployeeFormModal({ title, initial = null, customerId, onClose, onDone,
 
         {/* Dynamic Relocation Note */}
         <div style={{ marginTop: 8, fontSize: 11, color: "var(--text-3)", display: "flex", alignItems: "center", gap: 6, lineHeight: 1.4 }}>
-          <span>💡</span>
+          <span>�</span>
           <span>
             <strong>Dynamic Relocation:</strong> Location is never locked. If this employee shifts or changes PG/house, simply update here anytime via any method. Live manifests and routing automatically sync.
           </span>
@@ -3016,7 +3020,7 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
         return "";
       };
 
-      // 🟥 RED MANDATORY FIELDS: Landmark 1 & Landmark 2
+      // � RED MANDATORY FIELDS: Landmark 1 & Landmark 2
       const lm1 = getVal(["landmark_1", "landmark 1", "safe-spot", "pickup_point", "pickup point", "home_address", "home address", "address"]) || obj.pickup_point || obj.home_address || "";
       const lm2 = getVal(["landmark_2", "landmark 2", "area", "locality", "city", "landmark"]) || "";
       obj.landmark_1 = lm1;
@@ -3040,7 +3044,7 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
       }
       obj.name = pName;
 
-      // 🟧 ORANGE RECOMMENDED & SAFETY FIELDS
+      // � ORANGE RECOMMENDED & SAFETY FIELDS
       let eCode = getVal(["emp_code", "emp code", "code"]) || "";
       if ((!eCode || eCode.toLowerCase() === "auto") && smartRules.autoCodes) {
         eCode = `EMP-${areaTag}-${String(idx + 1).padStart(2, "0")}`;
@@ -3050,7 +3054,7 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
       obj.gender = (getVal(["gender", "sex"]) || "").toUpperCase().slice(0, 1);
       obj.emergency_phone = getVal(["emergency", "emg"]) || "";
 
-      // 🟩 GREEN OPTIONAL FIELDS
+      // � GREEN OPTIONAL FIELDS
       const phoneVal = getVal(["phone", "mobile", "contact"]);
       obj.phone = phoneVal !== obj.emergency_phone ? phoneVal : (obj["phone"] || "");
       obj.department = getVal(["dept", "department"]) || "";
@@ -3147,7 +3151,7 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
     let hasDateMismatch = false;
     let isBlocking = false;
 
-    // 🟥 1. Mandatory Landmark 1 / Safe-Spot Check (RED) - Absolute requirement for AI Routing
+    // � 1. Mandatory Landmark 1 / Safe-Spot Check (RED) - Absolute requirement for AI Routing
     const hasLocation = Boolean(
       (r.pickup_point && String(r.pickup_point).trim()) ||
       (r.home_address && String(r.home_address).trim()) ||
@@ -3159,46 +3163,46 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
       isBlocking = true;
     }
 
-    // 🟥 2. Mandatory Branch Campus Check (RED) - Automatically valid if a corporate campus is selected
+    // � 2. Mandatory Branch Campus Check (RED) - Automatically valid if a corporate campus is selected
     const hasBranch = Boolean(r.branch_site && String(r.branch_site).trim()) || Boolean(selectedSiteId) || Boolean(selectedSite?.name);
     if (!hasBranch) {
       issues.push({ id: "branch_missing", severity: "error", label: "Mandatory: Missing Branch Campus" });
       isBlocking = true;
     }
 
-    // 🟧 3. Passenger Name Check (Info only - automatically generated on commit if blank)
+    // � 3. Passenger Name Check (Info only - automatically generated on commit if blank)
     const hasName = Boolean(r.name && String(r.name).trim());
     if (!hasName) {
       const dummySuggestion = `${companyPrefix}-${String(r._row || 1).padStart(2, "0")}`;
       issues.push({ id: "name_missing", severity: "info", label: `Name Auto-Generated: ${dummySuggestion}` });
     }
 
-    // 🟧 4. Recommended Emp Code (Info only - automatically generated on commit if blank)
+    // � 4. Recommended Emp Code (Info only - automatically generated on commit if blank)
     const hasCode = Boolean(r.emp_code && String(r.emp_code).trim() && r.emp_code.toLowerCase() !== "auto");
     if (!hasCode) {
       const codeSuggestion = `EMP-${String(r._row || 1).padStart(2, "0")}`;
       issues.push({ id: "code_missing", severity: "info", label: `Code Auto-Generated: ${codeSuggestion}` });
     }
 
-    // 🟧 5. Recommended & Safety Gender (ORANGE - Info for audit, non-blocking for routing)
+    // � 5. Recommended & Safety Gender (ORANGE - Info for audit, non-blocking for routing)
     const gen = String(r.gender || r.sex || "").trim().toUpperCase();
     if (!gen || (gen !== "M" && gen !== "F")) {
       issues.push({ id: "gender_missing", severity: "info", label: "Optional Safety: Missing Gender (Night Escort Audit)" });
     }
 
-    // 🟧 6. Recommended & Safety Emergency Phone (ORANGE - Info for audit, non-blocking for routing)
+    // � 6. Recommended & Safety Emergency Phone (ORANGE - Info for audit, non-blocking for routing)
     const emg = String(r.emergency_phone || "").replace(/\D/g, "");
     if (!emg || emg.length < 10) {
       issues.push({ id: "emg_missing", severity: "info", label: "Optional Safety: Missing/Invalid Emergency Contact" });
     }
 
-    // 🟩 7. Optional Phone Check (GREEN)
+    // � 7. Optional Phone Check (GREEN)
     const rawPh = String(r.phone || r.mobile || "").replace(/\D/g, "");
     if (r.phone && rawPh.length < 10) {
       issues.push({ id: "phone_invalid", severity: "info", label: "Optional: Phone < 10 digits" });
     }
 
-    // 🟩 8. Shift Window Format Validation (Single time like '2:30' is 100% VALID for Logout/Login trips)
+    // � 8. Shift Window Format Validation (Single time like '2:30' is 100% VALID for Logout/Login trips)
     const rawShift = String(r.shift_time || r.shift || r["shift type/time"] || "").trim();
     const isWindow = /^\d{1,2}:\d{2}\s*(to|-|–)\s*\d{1,2}:\d{2}$/i.test(rawShift);
     const isSingleTime = /^\d{1,2}:\d{2}$/.test(rawShift);
@@ -3979,7 +3983,7 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
                 style={{ height: 32, fontSize: 11.5, padding: "0 10px", color: "#0284c7", fontWeight: 700 }}
                 title="Immediately set all 369 passengers' Vehicle Type to Auto"
               >
-                ⚡ Set All to Auto Now
+                Set All to Auto Now
               </button>
               <div style={{ display: "flex", gap: 8 }}>
                 <button
@@ -4195,7 +4199,7 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
 
           {/* Smart Auto-Cleansing Active Pill */}
           <div style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "4px 12px", background: "var(--surface-2, #f8fafc)", border: "1px solid var(--line, #e2e8f0)", borderRadius: 6, fontSize: 11.5, color: "var(--text-2, #475569)" }}>
-            <span>⚡ Smart Auto-Cleansing active: Blank names ({companyPrefix}-01), Codes (EMP-01), 9-Hr Shifts, and Dates auto-applied.</span>
+            <span>Smart Auto-Cleansing active: Blank names ({companyPrefix}-01), Codes (EMP-01), 9-Hr Shifts, and Dates auto-applied.</span>
             <button
               type="button"
               onClick={() => setShowRulesModal(true)}
@@ -4409,7 +4413,7 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
           {/* Left: Overall Passenger & Fleet Overview */}
           <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-              <span style={{ fontSize: 13 }}>👥</span>
+              <span style={{ fontSize: 13 }}>�</span>
               <div>
                 <span style={{ fontSize: 10, textTransform: "uppercase", fontWeight: 700, color: "var(--text-3, #64748b)" }}>Total Passengers:</span>
                 <span style={{ fontSize: 12, fontWeight: 750, color: "var(--ink, #0f172a)", marginLeft: 5 }}>{manifestIntel.totalPassengers}</span>
@@ -4419,7 +4423,7 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
             <div style={{ width: 1, height: 16, background: "var(--line, #cbd5e1)" }} />
 
             <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-              <span style={{ fontSize: 13 }}>🚗</span>
+              <span style={{ fontSize: 13 }}>�</span>
               <div>
                 <span style={{ fontSize: 10, textTransform: "uppercase", fontWeight: 700, color: "var(--text-3, #64748b)" }}>Est. Fleet Required:</span>
                 <span style={{ fontSize: 12, fontWeight: 750, color: "var(--brand, #ea580c)", marginLeft: 5 }}>
@@ -4565,7 +4569,7 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
                       maxWidth: "100%",
                     }}
                   >
-                    <option value="" disabled selected>⚡ Bulk</option>
+                    <option value="" disabled selected>Bulk</option>
                     <option value="">Set All: Auto</option>
                     <option value="4_SEATER">Set All: 4S</option>
                     <option value="6_SEATER">Set All: 6S</option>

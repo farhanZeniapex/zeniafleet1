@@ -329,39 +329,46 @@ async function optimizeRoutes({
       let targetCap = 4;
 
       if (hasInventoryConstraint) {
-        // Pick best fitting capacity in garage based on strict right-sizing
+        // Pick best fitting capacity in garage based on strict right-sizing (smallest car that fits)
         let picked = null;
-        for (const cap of allowedCapacities) {
-          if ((invCounts[cap] || 0) > 0) {
-            if (cap >= 12 && corridorDensity > 8) {
-              picked = cap;
-              break;
-            } else if (cap >= 7 && cap <= 8 && corridorDensity >= 5 && corridorDensity <= 8) {
-              picked = cap;
-              break;
-            } else if (cap === 6 && corridorDensity >= 4 && corridorDensity <= 6) {
-              picked = cap;
-              break;
-            } else if (cap <= 4 && corridorDensity <= 4) {
-              picked = cap;
-              break;
+        const availAsc = allowedCapacities
+          .filter((c) => (invCounts[c] || 0) > 0)
+          .sort((a, b) => a - b);
+
+        // 1. Exact/Best-Fit single car: smallest available car >= corridorDensity
+        const singleFit = availAsc.find((c) => c >= corridorDensity);
+        if (singleFit) {
+          picked = singleFit;
+        } else if (availAsc.length > 0) {
+          // 2. Smart Split: corridorDensity > largest available car (e.g., 10 emp, no 12S -> try 6+4 or 6+6)
+          // Pick the first car of the minimum-waste 2-car pair [c1, c2] where c1 + c2 >= corridorDensity
+          let bestPair = null;
+          let minWaste = Infinity;
+          for (let i = 0; i < availAsc.length; i++) {
+            for (let j = i; j < availAsc.length; j++) {
+              const c1 = availAsc[i];
+              const c2 = availAsc[j];
+              const need1 = c1 === c2 ? 2 : 1;
+              if ((invCounts[c1] || 0) >= need1 && (invCounts[c2] || 0) >= 1 && c1 + c2 >= corridorDensity) {
+                const waste = c1 + c2 - corridorDensity;
+                if (waste < minWaste) {
+                  minWaste = waste;
+                  bestPair = [c2, c1]; // assign larger first, remainder gets smaller
+                }
+              }
             }
           }
+          picked = bestPair ? bestPair[0] : availAsc[availAsc.length - 1];
+        } else {
+          // 3. Inventory exhausted: fallback to smallest allowed capacity for deficit tracking
+          picked = allowedCapacities[allowedCapacities.length - 1] || 4;
         }
-        if (!picked) {
-          // Fallback 1: pick smallest available capacity in garage that can fit corridorDensity
-          const fitting = allowedCapacities.filter((c) => (invCounts[c] || 0) > 0 && c >= corridorDensity);
-          if (fitting.length > 0) {
-            picked = fitting[fitting.length - 1];
-          } else {
-            // Fallback 2: pick largest remaining capacity in garage (e.g. 7S or 6S when 8S is exhausted)
-            const anyAvail = allowedCapacities.filter((c) => (invCounts[c] || 0) > 0);
-            picked = anyAvail.length > 0 ? anyAvail[0] : (allowedCapacities.includes(6) ? 6 : allowedCapacities[allowedCapacities.length - 1]);
-          }
-        }
+
         if (picked) {
           targetCap = Math.min(picked, maxAllowedCapacity);
-          invCounts[picked]--;
+          if ((invCounts[picked] || 0) > 0) {
+            invCounts[picked]--;
+          }
         } else {
           targetCap = allowedCapacities[allowedCapacities.length - 1] || 4;
         }
@@ -976,9 +983,21 @@ async function optimizeRoutes({
         breakdown: fleetSourcing,
         has_inventory_constraint: hasInventoryConstraint,
         garage_deficit: garageDeficit,
+    fleet_shortage_warning:
+      garageDeficit && Object.keys(garageDeficit).length > 0
+        ? `Selected fleet kam pad rahi hai: ${Object.entries(garageDeficit)
+            .map(([cap, cnt]) => `${cnt}x ${cap}-seater`)
+            .join(", ")} aur chahiye.`
+        : null,
       },
     },
     garage_deficit: garageDeficit,
+    fleet_shortage_warning:
+      garageDeficit && Object.keys(garageDeficit).length > 0
+        ? `Selected fleet kam pad rahi hai: ${Object.entries(garageDeficit)
+            .map(([cap, cnt]) => `${cnt}x ${cap}-seater`)
+            .join(", ")} aur chahiye.`
+        : null,
     shift: {
       id: shift.id,
       code: shift.code,
@@ -1209,9 +1228,271 @@ async function commitRoutes({
   };
 }
 
+/**
+ * Evaluates whether a driver is eligible for a new trip/round based on:
+ *  1. Max Rounds Cap (default 4 rounds/day)
+ *  2. Max Duty Hours Cap (default 12 hours / 720 mins)
+ *  3. Turnaround Time: lastTripEnd + returnTime + 15 min buffer <= nextTripStart
+ *  4. Deadhead Distance: km from driver's last drop / garage to first pickup
+ */
+function evaluateDriverTurnaround({
+  existingTrips = [],
+  nextTripStartMins,
+  nextTripDurationMins = 45,
+  firstPickupLat,
+  firstPickupLng,
+  driverLat,
+  driverLng,
+  maxRounds = 4,
+  maxDutyMins = 720,
+  bufferMins = 15,
+}) {
+  const roundsCount = existingTrips.length;
+  if (roundsCount >= maxRounds) {
+    return { eligible: false, reason: `Max rounds (${maxRounds}) reached`, roundsCount, deadheadKm: Infinity };
+  }
+
+  let totalDutyMins = nextTripDurationMins;
+  let lastEndMins = -1;
+  let lastLat = driverLat;
+  let lastLng = driverLng;
+
+  for (const t of existingTrips) {
+    const dur = Number(t.duration_mins) || 45;
+    totalDutyMins += dur;
+    const endMins = Number(t.end_mins ?? (Number(t.start_mins || 0) + dur));
+    if (endMins > lastEndMins) {
+      lastEndMins = endMins;
+      if (t.end_lat != null && t.end_lng != null) {
+        lastLat = Number(t.end_lat);
+        lastLng = Number(t.end_lng);
+      }
+    }
+  }
+
+  if (totalDutyMins > maxDutyMins) {
+    return { eligible: false, reason: `Max duty hours (${Math.round(maxDutyMins / 60)}h) exceeded`, roundsCount, deadheadKm: Infinity };
+  }
+
+  const deadheadKm =
+    lastLat != null && lastLng != null && firstPickupLat != null && firstPickupLng != null
+      ? roadDistanceKm(lastLat, lastLng, firstPickupLat, firstPickupLng)
+      : 0;
+
+  if (lastEndMins >= 0 && nextTripStartMins != null) {
+    const returnMins = Math.round((deadheadKm / AVG_CITY_SPEED_KMPH) * 60);
+    const readyMins = lastEndMins + returnMins + bufferMins;
+    if (readyMins > nextTripStartMins) {
+      return {
+        eligible: false,
+        reason: `Turnaround conflict: ready at ${formatTime(readyMins)}, trip starts at ${formatTime(nextTripStartMins)}`,
+        roundsCount,
+        deadheadKm,
+      };
+    }
+  }
+
+  return { eligible: true, reason: null, roundsCount, totalDutyMins, deadheadKm };
+}
+
+/**
+ * Suggests Smart Merges (Last-Minute Cancel Auto-Merge + Nearby Shift Clubbing)
+ * and evaluates No-Show Auto-Skip (wait >= 5 mins -> mark no-show & advance).
+ */
+function evaluateDynamicRerouting({
+  activeTrips = [],
+  maxDetourKm = 5.0,
+  maxShiftGapMins = 20,
+  noShowWaitMins = 5,
+}) {
+  const mergeSuggestions = [];
+  const noShowActions = [];
+
+  // 1. Last-Minute Cancel Auto-Merge & Nearby Shift Clubbing
+  for (let i = 0; i < activeTrips.length; i++) {
+    const a = activeTrips[i];
+    const aPax = Number(a.active_pax ?? a.seats_filled ?? 0);
+    const aCap = Number(a.seats_capacity || 4);
+    if (aPax <= 0) continue;
+
+    for (let j = i + 1; j < activeTrips.length; j++) {
+      const b = activeTrips[j];
+      const bPax = Number(b.active_pax ?? b.seats_filled ?? 0);
+      const bCap = Number(b.seats_capacity || 4);
+      if (bPax <= 0) continue;
+
+      const combinedPax = aPax + bPax;
+      const targetCap = Math.max(aCap, bCap);
+      if (combinedPax > targetCap) continue;
+
+      const shiftGap = Math.abs(Number(a.shift_mins || 0) - Number(b.shift_mins || 0));
+      if (shiftGap > maxShiftGapMins) continue;
+
+      const dist =
+        a.centroid_lat != null &&
+        a.centroid_lng != null &&
+        b.centroid_lat != null &&
+        b.centroid_lng != null
+          ? roadDistanceKm(a.centroid_lat, a.centroid_lng, b.centroid_lat, b.centroid_lng)
+          : 0;
+
+      if (dist <= maxDetourKm) {
+        mergeSuggestions.push({
+          type: shiftGap === 0 ? "CANCEL_AUTO_MERGE" : "NEARBY_SHIFT_CLUB",
+          primary_trip_id: a.id,
+          secondary_trip_id: b.id,
+          combined_pax: combinedPax,
+          target_capacity: targetCap,
+          shift_gap_mins: shiftGap,
+          detour_km: dist,
+          cabs_saved: 1,
+        });
+      }
+    }
+  }
+
+  // 2. No-Show Auto-Skip (wait >= 5 mins at pickup)
+  for (const trip of activeTrips) {
+    if (trip.waiting_at_stop && Number(trip.wait_mins || 0) >= noShowWaitMins) {
+      noShowActions.push({
+        trip_id: trip.id,
+        stop_id: trip.current_stop_id || null,
+        employee_id: trip.current_employee_id || null,
+        waited_mins: Number(trip.wait_mins),
+        action: "MARK_NO_SHOW_AND_ADVANCE",
+        trigger_ivr_alert: true,
+      });
+    }
+  }
+
+  return { merge_suggestions: mergeSuggestions, no_show_actions: noShowActions };
+}
+
+/**
+ * Applies Safety, Compliance & Preferences to a planned route:
+ *  1. Night Female Safety: if female is first-pickup (login) or last-drop (logout),
+ *     requires_escort = true (unless a male colleague is available to swap into first/last).
+ *  2. VIP / Medical / Wheelchair Lock: locks front_seat or dedicated_cab.
+ *  3. Fixed / Preferred Driver Pinning: prioritizes pinned driver_id if available.
+ */
+function applySafetyAndPreferences({
+  stops = [],
+  direction = "login",
+  isNight = false,
+  preferredDriverId = null,
+}) {
+  let requiresEscort = false;
+  let dedicatedCabLocked = false;
+  let frontSeatReservedFor = null;
+  let pinnedDriverId = preferredDriverId || null;
+
+  for (const s of stops) {
+    if (s.is_vip || s.needs_wheelchair || s.medical_priority) {
+      frontSeatReservedFor = s.employee_id || s.name || "VIP/Medical";
+      if (s.requires_dedicated_cab || s.needs_wheelchair) {
+        dedicatedCabLocked = true;
+      }
+    }
+    if (!pinnedDriverId && s.preferred_driver_id) {
+      pinnedDriverId = s.preferred_driver_id;
+    }
+  }
+
+  if (isNight && stops.length > 0) {
+    const checkIdx = direction === "login" ? 0 : stops.length - 1;
+    const criticalStop = stops[checkIdx];
+    if ((criticalStop.gender || "").toUpperCase() === "F") {
+      const maleIdx = stops.findIndex((st) => (st.gender || "").toUpperCase() === "M");
+      if (maleIdx === -1) {
+        requiresEscort = true;
+      }
+    }
+  }
+
+  return {
+    requires_escort: requiresEscort,
+    dedicated_cab_locked: dedicatedCabLocked,
+    front_seat_reserved_for: frontSeatReservedFor,
+    pinned_driver_id: pinnedDriverId,
+  };
+}
+
+/**
+ * Computes Live Operations & Analytics:
+ *  1. Live Traffic Delay Alert: if delay >= 10 mins, flags upcoming stops for SMS/Push.
+ *  2. Seat Occupancy Score (%): per-route and overall fleet utilization %.
+ *  3. What-If Simulation: estimates how adding extra vehicles reduces garage deficit.
+ */
+function computeLiveOpsAndAnalytics({
+  routes = [],
+  garageDeficit = {},
+  extraFleet = {},
+  delayThresholdMins = 10,
+}) {
+  let totalSeatsUsed = 0;
+  let totalSeatsCapacity = 0;
+  const delayAlerts = [];
+
+  const routeOccupancy = routes.map((r) => {
+    const used = Number(r.seats_filled ?? r.stops?.length ?? 0);
+    const cap = Number(r.seats_capacity || 4);
+    totalSeatsUsed += used;
+    totalSeatsCapacity += cap;
+    const occupancyPct = cap > 0 ? Math.round((used / cap) * 100) : 0;
+
+    const delayMins = Number(r.live_delay_mins || 0);
+    if (delayMins >= delayThresholdMins) {
+      delayAlerts.push({
+        trip_id: r.id || r.route_id || null,
+        delay_mins: delayMins,
+        message: `Cab ${delayMins} min late hai`,
+        notify_upcoming_stops: (r.stops || []).filter((s) => !s.boarded).length,
+      });
+    }
+
+    return {
+      route_id: r.id || r.route_id || null,
+      occupancy_pct: occupancyPct,
+      seats_used: used,
+      seats_capacity: cap,
+    };
+  });
+
+  const fleetUtilizationPct =
+    totalSeatsCapacity > 0 ? Math.round((totalSeatsUsed / totalSeatsCapacity) * 100) : 0;
+
+  // What-If Simulation: apply extraFleet counts against garageDeficit
+  const simulatedDeficit = { ...garageDeficit };
+  let resolvedRoutes = 0;
+  for (const [cap, addCnt] of Object.entries(extraFleet || {})) {
+    const added = Number(addCnt) || 0;
+    if (added > 0 && simulatedDeficit[cap]) {
+      const covered = Math.min(simulatedDeficit[cap], added);
+      simulatedDeficit[cap] -= covered;
+      resolvedRoutes += covered;
+      if (simulatedDeficit[cap] <= 0) delete simulatedDeficit[cap];
+    }
+  }
+
+  return {
+    fleet_utilization_pct: fleetUtilizationPct,
+    route_occupancy: routeOccupancy,
+    delay_alerts: delayAlerts,
+    what_if_simulation: {
+      extra_fleet_tested: extraFleet,
+      routes_improved: resolvedRoutes,
+      remaining_deficit: simulatedDeficit,
+    },
+  };
+}
+
 module.exports = {
   optimizeRoutes,
   commitRoutes,
+  evaluateDriverTurnaround,
+  evaluateDynamicRerouting,
+  applySafetyAndPreferences,
+  computeLiveOpsAndAnalytics,
   snapCorridorGeometry,
   ensurePlannedGeometryColumn,
   haversineKm,

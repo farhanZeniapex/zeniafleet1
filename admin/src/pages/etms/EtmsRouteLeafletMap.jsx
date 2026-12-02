@@ -413,10 +413,10 @@ export default function EtmsRouteLeafletMap({
               ${camp}
             </div>` : ''}
             <div style="font-size: 11px; color: #64748b; display: flex; align-items: center; gap: 4px; margin: 4px 0 6px; font-weight: 500; white-space: nowrap;">
-              <span>📍</span> <span>${shortLoc}</span>
+              <span>�</span> <span>${shortLoc}</span>
             </div>
             <div style="display: inline-flex; align-items: center; gap: 4px; font-size: 10px; font-weight: 700; color: ${highlightColor}; background: ${highlightColor}18; padding: 2px 8px; border-radius: 4px; border: 1px solid ${highlightColor}33;">
-              <span>🛡️</span> Geofence: ${site.geofence_radius_m || 200}m
+              <span>�️</span> Geofence: ${site.geofence_radius_m || 200}m
             </div>
           </div>
           `,
@@ -811,7 +811,7 @@ export default function EtmsRouteLeafletMap({
           `
           <div style="font-family: inherit; font-size: 11px; line-height: 1.4; padding: 2px;">
             <div style="font-weight: 800; color: #0f172a; font-size: 12px; margin-bottom: 2px;">
-              🚕 ${carCode} · ${vehBrand}
+              � ${carCode} · ${vehBrand}
             </div>
             <div style="color: #64748b; font-size: 10.5px;">Plate: <strong>${vehReg || "Assigned"}</strong></div>
             <div style="color: ${routeColor}; font-weight: 700; margin-top: 3px;">${route.route_name}</div>
@@ -1095,7 +1095,7 @@ export default function EtmsRouteLeafletMap({
                     gap: 3,
                   }}
                 >
-                  🏢 Campus Hub (Origin)
+                  � Campus Hub (Origin)
                 </span>
               )}
               {activeRoute.stops.map((s, idx) => {
@@ -1158,7 +1158,7 @@ export default function EtmsRouteLeafletMap({
                       gap: 3,
                     }}
                   >
-                    🏢 Campus Hub (Office)
+                    � Campus Hub (Office)
                   </span>
                 </>
               )}

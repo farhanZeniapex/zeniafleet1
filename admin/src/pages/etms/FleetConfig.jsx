@@ -69,7 +69,7 @@ export default function FleetConfig({
   return (
     <div className="p-4 bg-gray-900 text-gray-100 rounded-lg w-full max-w-2xl">
       <h2 className="text-lg font-semibold mb-4">
-        ⚡ Fleet Sizing & Garage Inventory Configuration
+        Fleet Sizing & Garage Inventory Configuration
       </h2>
 
       <table className="w-full border-collapse">
