@@ -42,7 +42,7 @@ export default function EtmsVendorSettlement() {
         },
       });
       setPenaltyModalTrip(null);
-      showToast(`⚠️ Penalty of ₹${penaltyAmount} deducted from vendor's settlement!`);
+      showToast(`Penalty of ₹${penaltyAmount} deducted from vendor's settlement!`);
       reconQ.reload();
     } catch (e) {
       alert(e.message || "Failed to apply penalty");
@@ -66,7 +66,7 @@ export default function EtmsVendorSettlement() {
       });
       setPayoutVoucher(res);
       payoutModalVendor.status = "payout_approved";
-      showToast(`🎉 Payout Voucher ${res.voucher_no} approved and logged for Accounts!`);
+      showToast(`Payout Voucher ${res.voucher_no} approved and logged for Accounts!`);
     } catch (e) {
       alert(e.message || "Failed to approve payout");
     } finally {
@@ -95,7 +95,7 @@ export default function EtmsVendorSettlement() {
             className="etms-btn etms-btn--ghost"
             onClick={() => reconQ.reload()}
           >
-            🔄 Recalculate Runs
+            Recalculate Runs
           </button>
         </div>
       </div>
@@ -197,7 +197,7 @@ export default function EtmsVendorSettlement() {
 
                 {v.penalty_amount > 0 && (
                   <div style={{ fontSize: 11, color: "var(--bad)", fontWeight: 700, marginTop: 4 }}>
-                    ⚠️ Penalty: -{fmtCurrency(v.penalty_amount)}
+                    Penalty: -{fmtCurrency(v.penalty_amount)}
                   </div>
                 )}
               </div>
@@ -231,7 +231,7 @@ export default function EtmsVendorSettlement() {
                 }}
                 onClick={() => setPayoutModalVendor(activeVendor)}
               >
-                {activeVendor.status === "payout_approved" ? "✓ Payout Approved" : "💳 Approve & Generate Payout Voucher"}
+                {activeVendor.status === "payout_approved" ? "✓ Payout Approved" : "Approve & Generate Payout Voucher"}
               </button>
             </div>
 
@@ -307,14 +307,14 @@ export default function EtmsVendorSettlement() {
                           }}
                           title="Auto-reconcile FASTag toll charges for this trip"
                         >
-                          🛣️ FASTag
+                          FASTag
                         </button>
                         <button
                           className="btn"
                           style={{ background: "var(--bad-50, rgba(217, 54, 62, 0.08))", color: "var(--bad)", fontSize: 11, fontWeight: 700, padding: "4px 8px" }}
                           onClick={() => setPenaltyModalTrip(tr)}
                         >
-                          ⚠️ Penalize
+                          Penalize
                         </button>
                       </td>
                     </tr>
@@ -349,7 +349,7 @@ export default function EtmsVendorSettlement() {
       {/* SLA Penalty Modal */}
       {penaltyModalTrip && (
         <Modal
-          title={`⚠️ Apply SLA Penalty on Trip #${penaltyModalTrip.trip_id}`}
+          title={`Apply SLA Penalty on Trip #${penaltyModalTrip.trip_id}`}
           onClose={() => setPenaltyModalTrip(null)}
           actions={
             <div style={{ display: "flex", gap: 10 }}>
@@ -409,7 +409,7 @@ export default function EtmsVendorSettlement() {
       {/* Payout Approval Voucher Modal */}
       {payoutModalVendor && (
         <Modal
-          title={`💳 Payout Voucher Release: ${payoutModalVendor.name}`}
+          title={`Payout Voucher Release: ${payoutModalVendor.name}`}
           onClose={() => { setPayoutModalVendor(null); setPayoutVoucher(null); }}
           actions={
             <div style={{ display: "flex", gap: 10 }}>
@@ -430,7 +430,7 @@ export default function EtmsVendorSettlement() {
           <div style={{ padding: "10px 0" }}>
             {payoutVoucher ? (
               <div style={{ textAlign: "center", padding: "10px 0" }}>
-                <div style={{ fontSize: 36, marginBottom: 8 }}>🎉</div>
+                <div style={{ fontSize: 36, marginBottom: 8 }}></div>
                 <div style={{ fontSize: 16, fontWeight: 800, color: "var(--ok)" }}>
                   Payment Voucher Generated Successfully!
                 </div>

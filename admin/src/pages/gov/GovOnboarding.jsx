@@ -29,7 +29,7 @@ export const HOW = [
     ],
   },
   {
-    icon: "🚕", title: "Fleet & vendor deployment",
+    icon: "car", title: "Fleet & vendor deployment",
     body: [
       "A contract deploys vehicles and drivers from the masters; the workspace keeps only the enrolment, identity stays in Enterprise Core.",
       ["Vehicle compliance is derived from the four statutory expiry dates.",

@@ -117,7 +117,7 @@ export default function EtmsBilling() {
             onClick={completeTestTrips}
             title="Mark any live/allocated test trips as completed for quick billing demo"
           >
-            ⚡ Complete Demo Trips
+            Complete Demo Trips
           </button>
         </div>
       </div>
@@ -143,13 +143,13 @@ export default function EtmsBilling() {
             className={activeTab === "calculator" ? "etms-btn etms-btn--primary" : "etms-btn etms-btn--ghost"}
             onClick={() => setActiveTab("calculator")}
           >
-            📊 Rate Card &amp; Month Close
+            Rate Card &amp; Month Close
           </button>
           <button
             className={activeTab === "invoices" ? "etms-btn etms-btn--primary" : "etms-btn etms-btn--ghost"}
             onClick={() => setActiveTab("invoices")}
           >
-            🧾 Issued Tax Invoices ({invoices.length})
+            Issued Tax Invoices ({invoices.length})
           </button>
         </div>
       </CustomerBar>
@@ -300,7 +300,7 @@ export default function EtmsBilling() {
                   disabled={loading || !cust.customerId}
                   onClick={() => runBilling(false)}
                 >
-                  {loading ? "Calculating…" : "👁️ Preview Month Close"}
+                  {loading ? "Calculating…" : "Preview Month Close"}
                 </button>
                 <button
                   className="btn"
@@ -308,7 +308,7 @@ export default function EtmsBilling() {
                   disabled={loading || !cust.customerId}
                   onClick={() => runBilling(true)}
                 >
-                  🚀 Raise Official GST Tax Invoice
+                  Raise Official GST Tax Invoice
                 </button>
               </div>
             </div>
@@ -330,7 +330,7 @@ export default function EtmsBilling() {
                       </span>
                     ) : (
                       <span className="pill warn" style={{ fontWeight: 700 }}>
-                        ⚠️ Preview Simulation Mode
+                        Preview Simulation Mode
                       </span>
                     )}
                   </div>
@@ -347,14 +347,14 @@ export default function EtmsBilling() {
                     style={{ background: "var(--brand)", color: "var(--surface)", fontWeight: 700 }}
                     onClick={() => setViewInvoice({ ...result.invoice, client: result.client, breakdown: result.trip_breakdown, period: result.period })}
                   >
-                    🖨️ View &amp; Print Tax Invoice
+                    View &amp; Print Tax Invoice
                   </button>
                 )}
               </div>
 
               {result.trip_count === 0 ? (
                 <div className="empty" style={{ padding: "30px 0" }}>
-                  No completed trips found for {result.period}. Complete active trips in <strong>Dispatcher Tower</strong> or click "⚡ Complete Demo Trips" above.
+                  No completed trips found for {result.period}. Complete active trips in <strong>Dispatcher Tower</strong> or click "Complete Demo Trips" above.
                 </div>
               ) : (
                 <>
@@ -600,7 +600,7 @@ export default function EtmsBilling() {
                           style={{ background: "var(--ink)", color: "var(--surface)", fontWeight: 600 }}
                           onClick={() => setViewInvoice(inv)}
                         >
-                          🖨️ View Invoice
+                          View Invoice
                         </button>
                       </td>
                     </tr>
@@ -626,7 +626,7 @@ export default function EtmsBilling() {
                 onClick={() => window.print()}
                 style={{ background: "var(--brand)", color: "var(--surface)", fontWeight: 700 }}
               >
-                🖨️ Print / Download PDF
+                Print / Download PDF
               </button>
               <button type="button" className="btn" onClick={() => setViewInvoice(null)}>
                 Close

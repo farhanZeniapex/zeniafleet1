@@ -1,5 +1,5 @@
 import React from "react";
-import { SvgClock, SvgBolt, SvgUser, SvgCar, SvgShield, SvgCheck } from "./DispatcherIcons.jsx";
+import { SvgClock, SvgUser, SvgCar, SvgShield, SvgCalendar } from "./DispatcherIcons.jsx";
 
 export default function DayDemandMatrixModal({
   isOpen = false,
@@ -11,17 +11,19 @@ export default function DayDemandMatrixModal({
 }) {
   if (!isOpen) return null;
 
-  // Aggregate stats per shift
   const shiftRows = shifts.map((sh) => {
     const rosters = (dayRoster || []).filter((r) => r.shift_id === sh.id);
     const unassigned = rosters.filter((r) => !r.trip_id).length;
     const routed = rosters.filter((r) => r.trip_id).length;
-    const maleCount = rosters.filter((r) => r.etms_employee?.gender === "M").length;
-    const femaleCount = rosters.filter((r) => r.etms_employee?.gender === "F").length;
-    const isOut = sh.code.includes("-OUT") || sh.direction === "logout";
+    const getGender = (r) => (r.employee?.gender || r.etms_employee?.gender || r.gender || "").toUpperCase();
+    const maleCount = rosters.filter((r) => getGender(r) === "M").length;
+    const femaleCount = rosters.filter((r) => getGender(r) === "F").length;
+    const isOut = (sh.code || "").includes("-OUT") || sh.direction === "logout";
     const dir = isOut ? "logout" : "login";
-
-    // Estimated cabs (6-seater / 8-seater mix ~ 6.5 avg capacity)
+    const cleanTime = (sh.logout_time || sh.login_time || "00:00").slice(0, 5);
+    const hr = Number(cleanTime.split(":")[0] || 0);
+    const isNight = !!sh.is_night || hr >= 20 || hr < 6;
+    const escortRequired = isNight && femaleCount > 0 ? Math.ceil(femaleCount / 6) : 0;
     const estCabs = rosters.length > 0 ? Math.ceil(rosters.length / 6.5) : 0;
 
     return {
@@ -31,11 +33,14 @@ export default function DayDemandMatrixModal({
       routed,
       maleCount,
       femaleCount,
+      escortRequired,
       direction: dir,
       estCabs,
-      cleanTime: (sh.logout_time || sh.login_time || "00:00").slice(0, 5),
+      cleanTime,
     };
   });
+
+  const totalDayPax = shiftRows.reduce((acc, s) => acc + s.total, 0);
 
   return (
     <div
@@ -81,12 +86,27 @@ export default function DayDemandMatrixModal({
         >
           <div>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <span style={{ fontSize: 18 }}>📊</span>
+              <SvgClock size={16} color="var(--text-1)" />
               <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: "var(--ink)" }}>
-                Day Demand Matrix & Fleet Requirements
+                Day Demand Matrix &amp; Fleet Requirements
               </h3>
-              <span style={{ background: "#22c55e", color: "#0f172a", fontSize: 11, fontWeight: 800, padding: "2px 8px", borderRadius: 6 }}>
-                📅 {currentDate}
+              <span
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 4,
+                  background: "var(--surface)",
+                  border: "1px solid var(--line)",
+                  color: "var(--text-1)",
+                  fontSize: 11,
+                  fontWeight: 700,
+                  padding: "2px 8px",
+                  borderRadius: 6,
+                  fontVariantNumeric: "tabular-nums",
+                }}
+              >
+                <SvgCalendar size={12} color="currentColor" />
+                <span>{currentDate}</span>
               </span>
             </div>
             <p style={{ margin: "4px 0 0", fontSize: 12, color: "var(--text-2)" }}>
@@ -97,16 +117,21 @@ export default function DayDemandMatrixModal({
           <button
             type="button"
             onClick={onClose}
+            aria-label="Close matrix"
             style={{
               background: "transparent",
               border: "none",
-              fontSize: 20,
               color: "var(--text-3)",
               cursor: "pointer",
               padding: "4px 8px",
+              display: "inline-flex",
+              alignItems: "center",
             }}
           >
-            ✕
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+              <line x1="18" y1="6" x2="6" y2="18" />
+              <line x1="6" y1="6" x2="18" y2="18" />
+            </svg>
           </button>
         </div>
 
@@ -131,7 +156,7 @@ export default function DayDemandMatrixModal({
                 return (
                   <tr key={sr.shift.id}>
                     <td>
-                      <span style={{ fontFamily: "monospace", fontWeight: 800, fontSize: 12.5, color: "var(--ink)" }}>
+                      <span style={{ fontFamily: "monospace", fontWeight: 800, fontSize: 12.5, color: "var(--ink)", fontVariantNumeric: "tabular-nums" }}>
                         {sr.cleanTime}
                       </span>
                     </td>
@@ -143,7 +168,7 @@ export default function DayDemandMatrixModal({
                       <span
                         style={{
                           background: sr.direction === "logout" ? "rgba(234, 88, 12, 0.1)" : "rgba(34, 197, 94, 0.1)",
-                          color: sr.direction === "logout" ? "#ea580c" : "#16a34a",
+                          color: sr.direction === "logout" ? "var(--wl-primary, #ea580c)" : "#16a34a",
                           padding: "2px 7px",
                           borderRadius: 6,
                           fontWeight: 700,
@@ -154,33 +179,41 @@ export default function DayDemandMatrixModal({
                         {sr.direction === "logout" ? "Drop (Logout)" : "Pick (Login)"}
                       </span>
                     </td>
-                    <td style={{ textAlign: "center" }}>
-                      <span style={{ fontWeight: 800, fontSize: 13, color: sr.total >= 40 ? "#ea580c" : "var(--ink)" }}>
-                        {sr.total} Pax {sr.total >= 40 ? "🔥" : ""}
+                    <td style={{ textAlign: "center", fontVariantNumeric: "tabular-nums" }}>
+                      <span style={{ fontWeight: 800, fontSize: 13, color: sr.total >= 40 ? "var(--wl-primary, #ea580c)" : "var(--ink)" }}>
+                        {sr.total} Pax
                       </span>
                     </td>
-                    <td style={{ textAlign: "center" }}>
-                      <span style={{ fontSize: 11, color: "var(--text-2)" }}>
-                        {sr.maleCount} 👦 / <strong style={{ color: "#7e22ce" }}>{sr.femaleCount} 🛡️ (Escort)</strong>
+                    <td style={{ textAlign: "center", fontVariantNumeric: "tabular-nums" }}>
+                      <span style={{ fontSize: 11, color: "var(--text-2)", display: "inline-flex", alignItems: "center", gap: 6 }}>
+                        <SvgUser size={12} color="currentColor" />
+                        <span>{sr.maleCount}M · {sr.femaleCount}F</span>
+                        {sr.escortRequired > 0 && (
+                          <span style={{ display: "inline-flex", alignItems: "center", gap: 3, color: "#7e22ce", fontWeight: 700 }}>
+                            <SvgShield size={12} color="currentColor" />
+                            <span>{sr.escortRequired} Escort</span>
+                          </span>
+                        )}
                       </span>
                     </td>
-                    <td style={{ textAlign: "center" }}>
-                      <span style={{ fontWeight: 700, fontFamily: "monospace", fontSize: 12 }}>
-                        🚗 {sr.estCabs} Cabs
+                    <td style={{ textAlign: "center", fontVariantNumeric: "tabular-nums" }}>
+                      <span style={{ fontWeight: 700, fontFamily: "monospace", fontSize: 12, display: "inline-flex", alignItems: "center", gap: 4 }}>
+                        <SvgCar size={13} color="currentColor" />
+                        <span>{sr.estCabs} {sr.estCabs === 1 ? "Cab" : "Cabs"}</span>
                       </span>
                     </td>
                     <td style={{ textAlign: "center" }}>
                       {sr.total === 0 ? (
                         <span style={{ background: "#f1f5f9", color: "#64748b", padding: "2px 8px", borderRadius: 4, fontWeight: 700, fontSize: 10.5 }}>
-                          ⚪ No Demand
+                          No Demand
                         </span>
                       ) : isPending ? (
                         <span style={{ background: "#fef3c7", color: "#b45309", padding: "2px 8px", borderRadius: 4, fontWeight: 700, fontSize: 10.5 }}>
-                          🟡 {sr.unassigned} Waiting
+                          {sr.unassigned} Waiting
                         </span>
                       ) : (
                         <span style={{ background: "#dcfce7", color: "#15803d", padding: "2px 8px", borderRadius: 4, fontWeight: 700, fontSize: 10.5 }}>
-                          🟢 Dispatched
+                          Dispatched
                         </span>
                       )}
                     </td>
@@ -198,7 +231,7 @@ export default function DayDemandMatrixModal({
                           onClose();
                         }}
                       >
-                        {isPending ? "⚡ Auto-Route" : "Inspect Map"}
+                        {isPending ? "Auto-Route" : "Inspect Map"}
                       </button>
                     </td>
                   </tr>
@@ -219,10 +252,11 @@ export default function DayDemandMatrixModal({
             alignItems: "center",
             fontSize: 11.5,
             color: "var(--text-2)",
+            fontVariantNumeric: "tabular-nums",
           }}
         >
           <div>
-            Total Day Demand: <strong>{(dayRoster || []).length} Passengers</strong> across {shiftRows.length} active shifts.
+            Total Day Demand: <strong>{totalDayPax} Passengers</strong> across {shiftRows.length} active shifts.
           </div>
           <button type="button" className="btn small" onClick={onClose}>
             Close Matrix

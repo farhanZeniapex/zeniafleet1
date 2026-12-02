@@ -10,20 +10,20 @@ import { Toaster, toast } from "./components/toast.jsx";
 import { applyTheme } from "./theme/brand.js";
 import NotEntitled from "./pages/NotEntitled.jsx";
 import Login from "./pages/Login.jsx";
-import LogbookDay from "./pages/LogbookDay.jsx";
-import Dashboard from "./pages/Dashboard.jsx";
-import Visitors from "./pages/Visitors.jsx";
-import Riders from "./pages/Riders.jsx";
-import Bookings from "./pages/Bookings.jsx";
-import BookingDetail from "./pages/BookingDetail.jsx";
-import Fleet from "./pages/Fleet.jsx";
-import Rates from "./pages/Rates.jsx";
-import Simulator from "./pages/Simulator.jsx";
-import Settlements from "./pages/Settlements.jsx";
-import Promos from "./pages/Promos.jsx";
-import VendorRegistrations from "./pages/VendorRegistrations.jsx";
-import Stub from "./pages/Stub.jsx";
-import AppsConsole from "./pages/apps/AppsConsole.jsx";
+const LogbookDay = lazy(() => import("./pages/LogbookDay.jsx"));
+const Dashboard = lazy(() => import("./pages/Dashboard.jsx"));
+const Visitors = lazy(() => import("./pages/Visitors.jsx"));
+const Riders = lazy(() => import("./pages/Riders.jsx"));
+const Bookings = lazy(() => import("./pages/Bookings.jsx"));
+const BookingDetail = lazy(() => import("./pages/BookingDetail.jsx"));
+const Fleet = lazy(() => import("./pages/Fleet.jsx"));
+const Rates = lazy(() => import("./pages/Rates.jsx"));
+const Simulator = lazy(() => import("./pages/Simulator.jsx"));
+const Settlements = lazy(() => import("./pages/Settlements.jsx"));
+const Promos = lazy(() => import("./pages/Promos.jsx"));
+const VendorRegistrations = lazy(() => import("./pages/VendorRegistrations.jsx"));
+const Stub = lazy(() => import("./pages/Stub.jsx"));
+const AppsConsole = lazy(() => import("./pages/apps/AppsConsole.jsx"));
 const EtmsTower = lazy(() => import("./pages/etms/EtmsTower.jsx"));
 const EtmsEmployees = lazy(() => import("./pages/etms/EtmsEmployees.jsx"));
 const EtmsRoster = lazy(() => import("./pages/etms/EtmsRoster.jsx"));
@@ -34,89 +34,91 @@ const EtmsDispatcher = lazy(() => import("./pages/etms/EtmsDispatcher.jsx"));
 const EtmsBilling = lazy(() => import("./pages/etms/EtmsBilling.jsx"));
 const EtmsSos = lazy(() => import("./pages/etms/EtmsSos.jsx"));
 const EtmsDriverMobile = lazy(() => import("./pages/etms/EtmsDriverMobile.jsx"));
+const EtmsMobileApps = lazy(() => import("./pages/etms/EtmsMobileApps.jsx"));
+const EtmsRouteHub = lazy(() => import("./pages/etms/EtmsRouteHub.jsx"));
 const EtmsEmployeeTracking = lazy(() => import("./pages/etms/EtmsEmployeeTracking.jsx"));
 const EtmsEscortDesk = lazy(() => import("./pages/etms/EtmsEscortDesk.jsx"));
 const EtmsVendorSettlement = lazy(() => import("./pages/etms/EtmsVendorSettlement.jsx"));
 const EtmsScorecard = lazy(() => import("./pages/etms/EtmsScorecard.jsx"));
-import RentalLocations from "./pages/rental/RentalLocations.jsx";
-import RentalTracking from "./pages/rental/RentalTracking.jsx";
-import RentalCompliance from "./pages/rental/RentalCompliance.jsx";
-import RentalFinance from "./pages/rental/RentalFinance.jsx";
-import RentalSettings from "./pages/rental/RentalSettings.jsx";
-import RentalOpsBoard from "./pages/rental/RentalOpsBoard.jsx";
-import RentalVendors from "./pages/rental/RentalVendors.jsx";
-import RentalCustomers from "./pages/rental/RentalCustomers.jsx";
-import RentalLoyalty from "./pages/rental/RentalLoyalty.jsx";
-import RentalInquiries from "./pages/rental/RentalInquiries.jsx";
-import RentalRateCard from "./pages/rental/RentalRateCard.jsx";
-import RentalTeam from "./pages/rental/RentalTeam.jsx";
-import RentalTV from "./pages/rental/RentalTV.jsx";
+const RentalLocations = lazy(() => import("./pages/rental/RentalLocations.jsx"));
+const RentalTracking = lazy(() => import("./pages/rental/RentalTracking.jsx"));
+const RentalCompliance = lazy(() => import("./pages/rental/RentalCompliance.jsx"));
+const RentalFinance = lazy(() => import("./pages/rental/RentalFinance.jsx"));
+const RentalSettings = lazy(() => import("./pages/rental/RentalSettings.jsx"));
+const RentalOpsBoard = lazy(() => import("./pages/rental/RentalOpsBoard.jsx"));
+const RentalVendors = lazy(() => import("./pages/rental/RentalVendors.jsx"));
+const RentalCustomers = lazy(() => import("./pages/rental/RentalCustomers.jsx"));
+const RentalLoyalty = lazy(() => import("./pages/rental/RentalLoyalty.jsx"));
+const RentalInquiries = lazy(() => import("./pages/rental/RentalInquiries.jsx"));
+const RentalRateCard = lazy(() => import("./pages/rental/RentalRateCard.jsx"));
+const RentalTeam = lazy(() => import("./pages/rental/RentalTeam.jsx"));
+const RentalTV = lazy(() => import("./pages/rental/RentalTV.jsx"));
 const UnifiedFleetTvWall = lazy(() => import("./pages/tv/UnifiedFleetTvWall.jsx"));
-import CoreLiveTracking from "./pages/core/CoreLiveTracking.jsx";
-import RentalReservations from "./pages/rental/RentalReservations.jsx";
-import RentalAvailability from "./pages/rental/RentalAvailability.jsx";
-import RentalAgreements from "./pages/rental/RentalAgreements.jsx";
-import RentalHandover from "./pages/rental/RentalHandover.jsx";
-import RentalReturns from "./pages/rental/RentalReturns.jsx";
-import RentalClaims from "./pages/rental/RentalClaims.jsx";
-import RentalLeasing from "./pages/rental/RentalLeasing.jsx";
-import SettingsWhiteLabel from "./pages/SettingsWhiteLabel.jsx";
-import CompanyDetails from "./pages/CompanyDetails.jsx";
-import SettingsSecurity from "./pages/SettingsSecurity.jsx";
-import CorporateDashboard from "./pages/corporate/CorporateDashboard.jsx";
-import CorporateBookings from "./pages/corporate/CorporateBookings.jsx";
-import CorporateClients from "./pages/corporate/CorporateClients.jsx";
-import CorporateGuests from "./pages/corporate/CorporateGuests.jsx";
-import CorporateInvoicing from "./pages/corporate/CorporateInvoicing.jsx";
-import CorporateLeads from "./pages/corporate/CorporateLeads.jsx";
-import CorporateQuotations from "./pages/corporate/CorporateQuotations.jsx";
-import CorporateStateRates from "./pages/corporate/CorporateStateRates.jsx";
-import CorporateCallsVisits from "./pages/corporate/CorporateCallsVisits.jsx";
-import CorporateVendorRecon from "./pages/corporate/CorporateVendorRecon.jsx";
-import CorporateProfitAnalytics from "./pages/corporate/CorporateProfitAnalytics.jsx";
-import CorporateMargin from "./pages/corporate/CorporateMargin.jsx";
-import CorporateOnboarding from "./pages/corporate/CorporateOnboarding.jsx";
-import FleetOnboarding from "./pages/FleetOnboarding.jsx";
-import CorporateRateCards from "./pages/corporate/CorporateRateCards.jsx";
+const CoreLiveTracking = lazy(() => import("./pages/core/CoreLiveTracking.jsx"));
+const RentalReservations = lazy(() => import("./pages/rental/RentalReservations.jsx"));
+const RentalAvailability = lazy(() => import("./pages/rental/RentalAvailability.jsx"));
+const RentalAgreements = lazy(() => import("./pages/rental/RentalAgreements.jsx"));
+const RentalHandover = lazy(() => import("./pages/rental/RentalHandover.jsx"));
+const RentalReturns = lazy(() => import("./pages/rental/RentalReturns.jsx"));
+const RentalClaims = lazy(() => import("./pages/rental/RentalClaims.jsx"));
+const RentalLeasing = lazy(() => import("./pages/rental/RentalLeasing.jsx"));
+const SettingsWhiteLabel = lazy(() => import("./pages/SettingsWhiteLabel.jsx"));
+const CompanyDetails = lazy(() => import("./pages/CompanyDetails.jsx"));
+const SettingsSecurity = lazy(() => import("./pages/SettingsSecurity.jsx"));
+const CorporateDashboard = lazy(() => import("./pages/corporate/CorporateDashboard.jsx"));
+const CorporateBookings = lazy(() => import("./pages/corporate/CorporateBookings.jsx"));
+const CorporateClients = lazy(() => import("./pages/corporate/CorporateClients.jsx"));
+const CorporateGuests = lazy(() => import("./pages/corporate/CorporateGuests.jsx"));
+const CorporateInvoicing = lazy(() => import("./pages/corporate/CorporateInvoicing.jsx"));
+const CorporateLeads = lazy(() => import("./pages/corporate/CorporateLeads.jsx"));
+const CorporateQuotations = lazy(() => import("./pages/corporate/CorporateQuotations.jsx"));
+const CorporateStateRates = lazy(() => import("./pages/corporate/CorporateStateRates.jsx"));
+const CorporateCallsVisits = lazy(() => import("./pages/corporate/CorporateCallsVisits.jsx"));
+const CorporateVendorRecon = lazy(() => import("./pages/corporate/CorporateVendorRecon.jsx"));
+const CorporateProfitAnalytics = lazy(() => import("./pages/corporate/CorporateProfitAnalytics.jsx"));
+const CorporateMargin = lazy(() => import("./pages/corporate/CorporateMargin.jsx"));
+const CorporateOnboarding = lazy(() => import("./pages/corporate/CorporateOnboarding.jsx"));
+const FleetOnboarding = lazy(() => import("./pages/FleetOnboarding.jsx"));
+const CorporateRateCards = lazy(() => import("./pages/corporate/CorporateRateCards.jsx"));
 import { FinanceOverview, FinanceCoA, FinanceJournal, FinanceLedger, FinanceTB, FinancePnL, FinanceBS, FinanceDayBook } from "./pages/finance/Finance.jsx";
-import FinanceInvoices from "./pages/finance/FinanceInvoices.jsx";
-import InvoicesHome from "./pages/invoices/InvoicesHome.jsx";
-import AllotmentBoard from "./pages/dispatch/AllotmentBoard.jsx";
-import InvoiceEditor from "./pages/invoices/InvoiceEditor.jsx";
-import InvoiceView from "./pages/invoices/InvoiceView.jsx";
-import FinanceReceivables from "./pages/finance/FinanceReceivables.jsx";
-import FinanceExpenses from "./pages/finance/FinanceExpenses.jsx";
-import FinanceWallet from "./pages/finance/FinanceWallet.jsx";
-import FinanceBanking from "./pages/finance/FinanceBanking.jsx";
-import FinanceSettlement from "./pages/finance/FinanceSettlement.jsx";
-import FinanceGst from "./pages/finance/FinanceGst.jsx";
-import DutySlip from "./pages/DutySlip.jsx";
-import SharedStatement from "./pages/gov/SharedStatement.jsx";
-import EnterpriseCore from "./pages/core/EnterpriseCore.jsx";
-import CorePricing from "./pages/core/CorePricing.jsx";
-import CoreModule from "./pages/core/CoreModule.jsx";
-import CoreSubscription from "./pages/core/CoreSubscription.jsx";
-import ZeniaShell from "./pages/platform/ZeniaShell.jsx";
-import ZeniaLogin from "./pages/platform/ZeniaLogin.jsx";
-import ControlLogin from "./pages/control/ControlLogin.jsx";
+const FinanceInvoices = lazy(() => import("./pages/finance/FinanceInvoices.jsx"));
+const InvoicesHome = lazy(() => import("./pages/invoices/InvoicesHome.jsx"));
+const AllotmentBoard = lazy(() => import("./pages/dispatch/AllotmentBoard.jsx"));
+const InvoiceEditor = lazy(() => import("./pages/invoices/InvoiceEditor.jsx"));
+const InvoiceView = lazy(() => import("./pages/invoices/InvoiceView.jsx"));
+const FinanceReceivables = lazy(() => import("./pages/finance/FinanceReceivables.jsx"));
+const FinanceExpenses = lazy(() => import("./pages/finance/FinanceExpenses.jsx"));
+const FinanceWallet = lazy(() => import("./pages/finance/FinanceWallet.jsx"));
+const FinanceBanking = lazy(() => import("./pages/finance/FinanceBanking.jsx"));
+const FinanceSettlement = lazy(() => import("./pages/finance/FinanceSettlement.jsx"));
+const FinanceGst = lazy(() => import("./pages/finance/FinanceGst.jsx"));
+const DutySlip = lazy(() => import("./pages/DutySlip.jsx"));
+const SharedStatement = lazy(() => import("./pages/gov/SharedStatement.jsx"));
+const EnterpriseCore = lazy(() => import("./pages/core/EnterpriseCore.jsx"));
+const CorePricing = lazy(() => import("./pages/core/CorePricing.jsx"));
+const CoreModule = lazy(() => import("./pages/core/CoreModule.jsx"));
+const CoreSubscription = lazy(() => import("./pages/core/CoreSubscription.jsx"));
+const ZeniaShell = lazy(() => import("./pages/platform/ZeniaShell.jsx"));
+const ZeniaLogin = lazy(() => import("./pages/platform/ZeniaLogin.jsx"));
+const ControlLogin = lazy(() => import("./pages/control/ControlLogin.jsx"));
 import { isControlHost } from "./pages/control/host.js";
-import CoreRoles from "./pages/core/CoreRoles.jsx";
-import Notifications from "./pages/core/Notifications.jsx";
-import GovDashboard from "./pages/gov/GovDashboard.jsx";
-import GovOnboarding from "./pages/gov/GovOnboarding.jsx";
-import GovTenders from "./pages/gov/GovTenders.jsx";
-import GovContracts from "./pages/gov/GovContracts.jsx";
-import GovDepartments from "./pages/gov/GovDepartments.jsx";
-import GovVendors from "./pages/gov/GovVendors.jsx";
-import GovDrivers from "./pages/gov/GovDrivers.jsx";
-import GovVehicles from "./pages/gov/GovVehicles.jsx";
-import GovLogbook from "./pages/gov/GovLogbook.jsx";
-import GovBilling from "./pages/gov/GovBilling.jsx";
-import GovRecon from "./pages/gov/GovRecon.jsx";
-import GovReports from "./pages/gov/GovReports.jsx";
-import GovBG from "./pages/gov/GovBG.jsx";
-import ZohoInvoices from "./pages/ZohoInvoices.jsx";
-import GettingStarted from "./pages/GettingStarted.jsx";
+const CoreRoles = lazy(() => import("./pages/core/CoreRoles.jsx"));
+const Notifications = lazy(() => import("./pages/core/Notifications.jsx"));
+const GovDashboard = lazy(() => import("./pages/gov/GovDashboard.jsx"));
+const GovOnboarding = lazy(() => import("./pages/gov/GovOnboarding.jsx"));
+const GovTenders = lazy(() => import("./pages/gov/GovTenders.jsx"));
+const GovContracts = lazy(() => import("./pages/gov/GovContracts.jsx"));
+const GovDepartments = lazy(() => import("./pages/gov/GovDepartments.jsx"));
+const GovVendors = lazy(() => import("./pages/gov/GovVendors.jsx"));
+const GovDrivers = lazy(() => import("./pages/gov/GovDrivers.jsx"));
+const GovVehicles = lazy(() => import("./pages/gov/GovVehicles.jsx"));
+const GovLogbook = lazy(() => import("./pages/gov/GovLogbook.jsx"));
+const GovBilling = lazy(() => import("./pages/gov/GovBilling.jsx"));
+const GovRecon = lazy(() => import("./pages/gov/GovRecon.jsx"));
+const GovReports = lazy(() => import("./pages/gov/GovReports.jsx"));
+const GovBG = lazy(() => import("./pages/gov/GovBG.jsx"));
+const ZohoInvoices = lazy(() => import("./pages/ZohoInvoices.jsx"));
+const GettingStarted = lazy(() => import("./pages/GettingStarted.jsx"));
 import { GettingStartedNavItem, WelcomeWalkthrough } from "./components/GettingStartedShell.jsx";
 
 /** Shell context: what /me said, filtered through the viewing-as lens. */
@@ -352,7 +354,7 @@ function NavGroup({ sec, open, onToggle, allNavPaths, badges }) {
 
 // Instant Module Pre-Fetcher: Eliminates 2-3s lazy-loading compilation delay across sidebar navigation
 const prefetchRoutesMap = {
-  "/w/corporate_live/transport-control-tower": () => import("./pages/etms/EtmsTower.jsx"),
+  "/w/corporate_live/transport-control-tower": () => import("./pages/etms/EtmsCommandHub.jsx"),
   "/w/corporate_live/employee-master": () => import("./pages/etms/EtmsEmployees.jsx"),
   "/w/corporate_live/roster-shifts": () => import("./pages/etms/EtmsRoster.jsx"),
   "/w/corporate_live/route-making": () => import("./pages/etms/EtmsRouteMaking.jsx"),
@@ -361,7 +363,8 @@ const prefetchRoutesMap = {
   "/w/corporate_live/dispatcher-tower": () => import("./pages/etms/EtmsDispatcher.jsx"),
   "/w/corporate_live/driver-cockpit": () => import("./pages/etms/EtmsDriverMobile.jsx"),
   "/w/corporate_live/employee-tracking": () => import("./pages/etms/EtmsEmployeeTracking.jsx"),
-  "/w/corporate_live/sos-otp-boarding": () => import("./pages/etms/EtmsSos.jsx"),
+  "/w/corporate_live/mobile-apps": () => import("./pages/etms/EtmsMobileApps.jsx"),
+  "/w/corporate_live/sos-otp-boarding": () => import("./pages/etms/EtmsSafetyHub.jsx"),
   "/w/corporate_live/escort-desk": () => import("./pages/etms/EtmsEscortDesk.jsx"),
   "/w/corporate_live/transport-billing": () => import("./pages/etms/EtmsBilling.jsx"),
   "/w/corporate_live/vendor-settlement": () => import("./pages/etms/EtmsVendorSettlement.jsx"),
@@ -730,6 +733,8 @@ function Shell({ children }) {
   const pickWorkspace = (key) => {
     workspaceSwitchingRef.current = true;
     setActiveWs(key);
+    setWorkspaceNavOpen(true);
+    localStorage.setItem("zf_workspace_nav_open", "1");
     localStorage.setItem("fleet_ops_ws", key);
     const first = (navSections(key, lensModules)[0] || {}).items?.[0];
     if (first) navigate(first.to);
@@ -808,58 +813,49 @@ function Shell({ children }) {
         <div ref={sideScrollRef} className="side__scroll">
           {/* one setup guide for the whole console; renders nothing once setup is finished */}
           <GettingStartedNavItem />
-          <div className="ws-current" title={ws.label}>
-            <span className="ws-current__icon"><Icon name={ws.icon} size={16} /></span>
-            <span className="ws-current__name" style={{ minWidth: 0 }}><b>{ws.label}</b><small>{ws.sub}</small></span>
-            <button type="button" className="ws-current__toggle" aria-label={`${workspaceNavOpen ? "Collapse" : "Expand"} ${ws.label} navigation`} aria-expanded={workspaceNavOpen}
-              onClick={() => setWorkspaceNavOpen((value) => { const next = !value; localStorage.setItem("zf_workspace_nav_open", next ? "1" : "0"); return next; })}>
-              <Icon name="chevronDown" size={14} className={workspaceNavOpen ? "is-open" : ""} />
-            </button>
-          </div>
-
-          <div className={`workspace-nav-body ${workspaceNavOpen ? "is-open" : ""}`}>
-          <nav className="side__nav">
-            {sections.map((sec, si) => {
-              if (!sec.label) return sec.items.map((n) => <NavRow key={n.to} n={n} allNavPaths={allNavPaths} badges={badges} />);
-              const holdsRoute = sec.items.some((i) => location.pathname === i.to || location.pathname.startsWith(i.to + "/"));
-              const open = openGroups[sec.label] !== undefined ? openGroups[sec.label] : holdsRoute;
-              return <NavGroup key={si} sec={sec} open={open} onToggle={() => toggleGroup(sec.label, open)} allNavPaths={allNavPaths} badges={badges} />;
-            })}
-          </nav>
-          </div>
-        </div>
-
-        {entitled.length > 0 && (
-          <div className="side__workspace-switcher">
-            <button
-              type="button"
-              className="side__group-toggle"
-              aria-expanded={workspaceSwitcherOpen}
-              onClick={() => setWorkspaceSwitcherOpen((open) => {
-                const next = !open;
-                localStorage.setItem("zf_workspace_switcher_open", next ? "1" : "0");
-                return next;
-              })}
-            >
-              <span>Switch workspace</span>
-              <Icon name="chevronDown" size={13} className={workspaceSwitcherOpen ? "is-open" : ""} />
-            </button>
-            <div className={`ws-switcher__body ${workspaceSwitcherOpen ? "is-open" : ""}`}>
-              <div className="ws-switcher">
-                {entitled.map((key) => {
-                  const w = WORKSPACES[key];
-                  if (!w) return null;
-                  return (
-                    <button key={key} className={`ws ${key === activeWs ? "ws--active" : ""}`} aria-current={key === activeWs ? "true" : undefined} onClick={() => pickWorkspace(key)}>
-                      <span className="ws__icon"><Icon name={w.icon} size={15} /></span>
-                      <span><b>{w.label}</b><small>{w.sub}</small></span>
-                    </button>
-                  );
-                })}
+          {/* Unified Module Accordion Sidebar */}
+          {(entitled.length > 0 ? entitled : [activeWs]).map((key) => {
+            const w = WORKSPACES[key];
+            if (!w) return null;
+            const isActive = key === activeWs;
+            return (
+              <div key={key} style={{ marginBottom: 4 }}>
+                {isActive ? (
+                  <>
+                    <div className="ws-current" title={w.label}>
+                      <span className="ws-current__icon"><Icon name={w.icon} size={16} /></span>
+                      <span className="ws-current__name" style={{ minWidth: 0 }}><b>{w.label}</b><small>{w.sub}</small></span>
+                      <button
+                        type="button"
+                        className="ws-current__toggle"
+                        aria-label={`${workspaceNavOpen ? "Collapse" : "Expand"} ${w.label} navigation`}
+                        aria-expanded={workspaceNavOpen}
+                        onClick={() => setWorkspaceNavOpen((value) => { const next = !value; localStorage.setItem("zf_workspace_nav_open", next ? "1" : "0"); return next; })}
+                      >
+                        <Icon name="chevronDown" size={14} className={workspaceNavOpen ? "is-open" : ""} />
+                      </button>
+                    </div>
+                    <div className={`workspace-nav-body ${workspaceNavOpen ? "is-open" : ""}`} style={{ borderLeft: "2px solid #e5e7eb", marginLeft: 6, paddingLeft: 4 }}>
+                      <nav className="side__nav">
+                        {sections.map((sec, si) => {
+                          if (!sec.label) return sec.items.map((n) => <NavRow key={n.to} n={n} allNavPaths={allNavPaths} badges={badges} />);
+                          const holdsRoute = sec.items.some((i) => location.pathname === i.to || location.pathname.startsWith(i.to + "/"));
+                          const open = openGroups[sec.label] !== undefined ? openGroups[sec.label] : holdsRoute;
+                          return <NavGroup key={si} sec={sec} open={open} onToggle={() => toggleGroup(sec.label, open)} allNavPaths={allNavPaths} badges={badges} />;
+                        })}
+                      </nav>
+                    </div>
+                  </>
+                ) : (
+                  <button type="button" className="ws" onClick={() => pickWorkspace(key)} style={{ width: "100%" }}>
+                    <span className="ws__icon"><Icon name={w.icon} size={15} /></span>
+                    <span><b>{w.label}</b><small>{w.sub}</small></span>
+                  </button>
+                )}
               </div>
-            </div>
-          </div>
-        )}
+            );
+          })}
+        </div>
 
         <div className="side__bottom">
           {tenant && (
@@ -927,6 +923,12 @@ function Shell({ children }) {
                   {activeWs === "vehicle_rental" && hasMod("rental.availability") && <MenuItem icon="settings" onClick={() => { close(); navigate("/w/vehicle_rental/settings"); }}>Rental configuration</MenuItem>}
                   {isAdminUser && (ctx?.workspaces || []).includes("enterprise_core") && <MenuItem icon="shield" onClick={() => { close(); navigate("/core/roles"); }}>Roles &amp; permissions</MenuItem>}
                   {isAdminUser && (ctx?.workspaces || []).includes("enterprise_core") && <MenuItem icon="settings" onClick={() => { close(); navigate("/core/white-label"); }}>White-label &amp; SaaS</MenuItem>}
+                  {activeWs === "corporate_live" && (
+                    <>
+                      <div className="dd__sep" />
+                      <MenuItem icon="phone" onClick={() => { close(); navigate("/w/corporate_live/mobile-apps"); }}>Mobile Apps<small>Driver &amp; Employee preview</small></MenuItem>
+                    </>
+                  )}
                   <div className="dd__sep" />
                   <MenuItem icon="logout" danger onClick={() => { clearSession(); window.location.href = "/login"; }}>Sign out</MenuItem>
                 </>
@@ -1110,7 +1112,7 @@ export default function App() {
       <Route path="/w/corporate_live/employee_master" element={<Navigate to="/w/corporate_live/employee-master" replace />} />
       <Route path="/w/corporate_live/roster-shifts" element={<Protected><EtmsRoster /></Protected>} />
       <Route path="/w/corporate_live/roster_shifts" element={<Navigate to="/w/corporate_live/roster-shifts" replace />} />
-      <Route path="/w/corporate_live/route-planning" element={<Protected><EtmsRoutePlanning /></Protected>} />
+      <Route path="/w/corporate_live/route-planning" element={<Protected><EtmsRouteHub /></Protected>} />
       <Route path="/w/corporate_live/route_planning" element={<Navigate to="/w/corporate_live/route-planning" replace />} />
       <Route path="/w/corporate_live/route-making" element={<Protected><EtmsRouteMaking /></Protected>} />
       <Route path="/w/corporate_live/route_making" element={<Navigate to="/w/corporate_live/route-making" replace />} />
@@ -1121,6 +1123,7 @@ export default function App() {
       <Route path="/w/corporate_live/dispatcher-tower" element={<Protected><EtmsDispatcher /></Protected>} />
       <Route path="/w/corporate_live/dispatcher_tower" element={<Navigate to="/w/corporate_live/dispatcher-tower" replace />} />
       <Route path="/w/corporate_live/driver-cockpit" element={<Protected><EtmsDriverMobile /></Protected>} />
+      <Route path="/w/corporate_live/mobile-apps" element={<Protected><EtmsMobileApps /></Protected>} />
       <Route path="/w/corporate_live/driver_cockpit" element={<Navigate to="/w/corporate_live/driver-cockpit" replace />} />
       <Route path="/w/corporate_live/employee-tracking" element={<Protected><EtmsEmployeeTracking /></Protected>} />
       <Route path="/w/corporate_live/employee_tracking" element={<Navigate to="/w/corporate_live/employee-tracking" replace />} />

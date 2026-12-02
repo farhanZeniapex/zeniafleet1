@@ -30,7 +30,7 @@ export const HOW = [
     ],
   },
   {
-    icon: "🚕", title: "Cab allotment",
+    icon: "car", title: "Cab allotment",
     body: [
       "A confirmed booking sits in Booking Management until it is allotted to a driver + vehicle from the master.",
       ["Own driver - your driver and cab run the trip.",

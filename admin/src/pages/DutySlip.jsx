@@ -63,7 +63,7 @@ function stampPhoto(file, geo, { crop = true } = {}) {
         ctx.drawImage(img, box.sx, box.sy, box.sw, box.sh, 0, 0, W, H);
         const now = new Date();
         const stamp = now.toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
-        const geoTxt = geo ? `📍 ${geo.lat.toFixed(5)}, ${geo.lng.toFixed(5)}` : "📍 GPS unavailable";
+        const geoTxt = geo ? `${geo.lat.toFixed(5)}, ${geo.lng.toFixed(5)}` : "GPS unavailable";
         const barH = 46;
         ctx.fillStyle = "rgba(12,16,40,0.72)";
         ctx.fillRect(0, H - barH, W, barH);
@@ -148,15 +148,15 @@ function GeoBanner({ state, geo, onEnable }) {
   if (state === "on") {
     return (
       <div className="ds-geo on">
-        <span>📍 Location on</span>
+        <span>Location on</span>
         <span className="ds-geo__co">{geo ? `${geo.lat.toFixed(4)}, ${geo.lng.toFixed(4)}` : ""}</span>
       </div>
     );
   }
-  if (state === "asking") return <div className="ds-geo ask">📍 Requesting your location…</div>;
+  if (state === "asking") return <div className="ds-geo ask">Requesting your location…</div>;
   return (
     <div className="ds-geo off">
-      <span>📍 Location is off: needed to stamp your odometer photos</span>
+      <span>Location is off: needed to stamp your odometer photos</span>
       <button onClick={onEnable}>Allow location</button>
     </div>
   );
@@ -333,7 +333,7 @@ function OdoCapture({ label, value, onChange, photo, onPhoto, geo }) {
           <div className="ds-photo__meta">
             <div className="ds-photo__ok">✓ Live photo · stamped on the image</div>
             <div className="ds-photo__line">🕐 {meta?.at ? meta.at.toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "-"}</div>
-            <div className="ds-photo__line">{(meta?.lat != null) ? `📍 ${meta.lat.toFixed(5)}, ${meta.lng.toFixed(5)}` : "📍 location unavailable: enable it above"}</div>
+            <div className="ds-photo__line">{(meta?.lat != null) ? `${meta.lat.toFixed(5)}, ${meta.lng.toFixed(5)}` : "location unavailable: enable it above"}</div>
             <button className="ds-photo__retake" onClick={retake}>Retake photo</button>
           </div>
         </div>

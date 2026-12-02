@@ -191,7 +191,9 @@ export default function EtmsRoutePlanning() {
       }));
     } catch {}
   }, [maxSeats, fleetMix, customSeaters, fleetInventory]);
-  const [showOverflowDrawer, setShowOverflowDrawer] = useState(false); // Collapsible smart alert for spillover demand
+  const [showOverflowDrawer, setShowOverflowDrawer] = useState(false);
+  const [selectedOutlierIds, setSelectedOutlierIds] = useState(() => new Set());
+  const [assignModalState, setAssignModalState] = useState(null); // Collapsible smart alert for spillover demand
   const dateInputRef = useRef(null);
   const [showSizingCalc, setShowSizingCalc] = useState(false);
   const [calcEmployees, setCalcEmployees] = useState(1000);
@@ -296,7 +298,7 @@ export default function EtmsRoutePlanning() {
   const [selectedRouteIdx, setSelectedRouteIdx] = useState(0);
   const [hoveredStop, setHoveredStop] = useState(null);
   const [mapMode, setMapMode] = useState("street"); // "street" (Leaflet real map) | "topo" (SVG grid)
-  const [viewMode, setViewMode] = useState("split"); // "split" | "table"
+  const [viewMode, setViewMode] = useState("roster"); // "roster" (Unassigned default) | "split" (Corridors & Map) | "table"
   const [isLedgerCollapsed, setIsLedgerCollapsed] = useState(false);
   const [filterException, setFilterException] = useState("all"); // "all" | "escort" | "low_occupancy" | "long_transit"
   const [searchQuery, setSearchQuery] = useState("");
@@ -381,10 +383,6 @@ export default function EtmsRoutePlanning() {
   const selectedShift = (shifts.data?.shifts || []).find((s) => s.id === Number(shiftId));
 
   // Separate active routable demand from lapsed (time over) demand based on real-time clock
-  const activeUnassigned = useMemo(() => {
-    return unassigned.filter((r) => !isRosterRideLapsed(r, (shifts.data?.shifts || []).find((s) => s.id === r.shift_id) || selectedShift));
-  }, [unassigned, shifts.data, selectedShift]);
-
   const lapsedUnassigned = useMemo(() => {
     return unassigned.filter((r) => isRosterRideLapsed(r, (shifts.data?.shifts || []).find((s) => s.id === r.shift_id) || selectedShift));
   }, [unassigned, shifts.data, selectedShift]);
@@ -559,17 +557,13 @@ export default function EtmsRoutePlanning() {
       totalKm += km;
       totalMins += mins;
 
-      let corridorName = t.notes && !t.notes.startsWith("{") ? t.notes : null;
-      if (!corridorName) {
-        const firstStopAddr = stops[0]?.point_addr || "";
-        if (firstStopAddr.toLowerCase().includes("ahmedabad") || stops.some((s) => (s.point_addr || "").toLowerCase().includes("ahmedabad") || (s.point_addr || "").toLowerCase().includes("bopal") || (s.point_addr || "").toLowerCase().includes("vastrapur"))) {
-          corridorName = "Ahmedabad Main Corridor";
-        } else if (firstStopAddr.toLowerCase().includes("gandhinagar") || stops.some((s) => (s.point_addr || "").toLowerCase().includes("gandhinagar") || (s.point_addr || "").toLowerCase().includes("sector") || (s.point_addr || "").toLowerCase().includes("sargasan"))) {
-          corridorName = "Gandhinagar City Corridor";
-        } else {
-          corridorName = `Corridor #${t.id}`;
-        }
-      }
+      const rawNote = t.notes && !t.notes.startsWith("{") ? t.notes : null;
+      const isGenericNote = !rawNote || /ahmedabad main corridor|gandhinagar city corridor/i.test(rawNote);
+      const terminalLocality = (stops[stops.length - 1]?.point_addr || stops[0]?.point_addr || "").split(",")[0]?.trim() || `Corridor #${t.id}`;
+      const shiftTm = (t.shift?.logout_time || t.shift?.login_time || "").slice(0, 5);
+      const corridorName = isGenericNote
+        ? `C-${String(idx + 1).padStart(2, "0")} · ${terminalLocality}${shiftTm ? ` (${shiftTm})` : ""}`
+        : rawNote;
 
       return {
         route_index: idx + 1,
@@ -628,6 +622,40 @@ export default function EtmsRoutePlanning() {
   }, [existingDayTrips.data, sites.data, siteId, date, direction, shiftId]);
 
   const activePlan = plan || allocatedPlan;
+
+  const routedEmployeeSet = useMemo(() => {
+    const set = new Set();
+    (activePlan?.routes || []).forEach((rt) => {
+      (rt.stops || []).forEach((st) => {
+        if (st.employee_id) set.add(`id:${st.employee_id}`);
+        if (st.id) set.add(`id:${st.id}`);
+        if (st.emp_code) set.add(`code:${String(st.emp_code).toUpperCase()}`);
+      });
+    });
+    return set;
+  }, [activePlan?.routes]);
+
+  const overflowEmployeeSet = useMemo(() => {
+    const set = new Set();
+    (activePlan?.overflow_employees || []).forEach((o) => {
+      if (o.employee_id) set.add(`id:${o.employee_id}`);
+      if (o.id) set.add(`id:${o.id}`);
+      if (o.emp_code) set.add(`code:${String(o.emp_code).toUpperCase()}`);
+    });
+    return set;
+  }, [activePlan?.overflow_employees]);
+
+  const activeUnassigned = useMemo(() => {
+    return unassigned.filter((r) => {
+      const idKey = `id:${r.employee_id || r.id}`;
+      const codeKey = r.emp_code ? `code:${String(r.emp_code).toUpperCase()}` : "";
+      if (routedEmployeeSet.has(idKey) || (codeKey && routedEmployeeSet.has(codeKey))) return false;
+      if (overflowEmployeeSet.has(idKey) || (codeKey && overflowEmployeeSet.has(codeKey))) return false;
+      return !isRosterRideLapsed(r, (shifts.data?.shifts || []).find((s) => s.id === r.shift_id) || selectedShift);
+    });
+  }, [unassigned, routedEmployeeSet, overflowEmployeeSet, shifts.data, selectedShift]);
+
+
 
   // Detect any corridor exceeding vehicle capacity in the current plan / ledger
   const overloadedRoute = useMemo(() => {
@@ -805,7 +833,7 @@ export default function EtmsRoutePlanning() {
     }
   };
 
-  // Commit and Dispatch (Single route or batch routes ➔ sends to Cab Allocation Desk)
+  // Commit and Dispatch (Single route or batch routes -> sends to Cab Allocation Desk)
   const handleCommit = async (routesToCommit = null) => {
     const routes = routesToCommit || plan?.routes;
     if (!routes || !routes.length) return;
@@ -862,7 +890,7 @@ export default function EtmsRoutePlanning() {
       }
       setSuccessInfo({
         ...res,
-        message: `✓ Successfully approved ${res.trips?.length || routes.length} corridors! Redirecting to Cab Allocation Desk...`,
+        message: `Successfully approved ${res.trips?.length || routes.length} corridors! Redirecting to Cab Allocation Desk...`,
       });
       setPlan(null);
       setRestoredFromDraft(false);
@@ -1174,7 +1202,7 @@ export default function EtmsRoutePlanning() {
       setSuccessInfo({
         created_count: 0,
         trips: [],
-        message: `✓ Reassigned ${row.employee?.name || "employee"} to selected shift.`,
+        message: `Reassigned ${row.employee?.name || "employee"} to selected shift.`,
       });
       roster.reload?.();
       dayRoster.reload?.();
@@ -1239,7 +1267,7 @@ export default function EtmsRoutePlanning() {
       setSuccessInfo({
         created_count: addedCount,
         trips: [],
-        message: `✓ Successfully enabled ${addedCount} missing commute legs for ${date}. Both IN & OUT active!`,
+        message: `Successfully enabled ${addedCount} missing commute legs for ${date}. Both IN & OUT active!`,
       });
       roster.reload?.();
       dayRoster.reload?.();
@@ -1309,6 +1337,61 @@ export default function EtmsRoutePlanning() {
   }, [activePlan?.routes, filterException, searchQuery]);
 
   // Compute stats for triage filter chips
+  const handleMergeLowPax = () => {
+    if (!activePlan?.routes?.length) return;
+    const routes = activePlan.routes.map((r) => ({ ...r, stops: [...(r.stops || [])] }));
+    const haversineKm = (aLat, aLng, bLat, bLng) => {
+      const toRad = (v) => (v * Math.PI) / 180;
+      const R = 6371;
+      const dLat = toRad(bLat - aLat);
+      const dLng = toRad(bLng - aLng);
+      const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(aLat)) * Math.cos(toRad(bLat)) * Math.sin(dLng / 2) ** 2;
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    };
+    const removedIdx = new Set();
+    let mergedCount = 0;
+    for (let i = 0; i < routes.length; i++) {
+      if (removedIdx.has(i)) continue;
+      const r = routes[i];
+      const paxStops = (r.stops || []).filter((st) => st.kind !== "site_drop" && st.kind !== "site_pickup");
+      if (paxStops.length !== 1) continue;
+      const p0 = paxStops[0];
+      if (!p0.lat || !p0.lng) continue;
+      let bestTarget = -1;
+      let bestDist = 4.0;
+      for (let j = 0; j < routes.length; j++) {
+        if (i === j || removedIdx.has(j)) continue;
+        const t = routes[j];
+        if ((t.shift_code || "") !== (r.shift_code || "")) continue;
+        const tPax = (t.stops || []).filter((st) => st.kind !== "site_drop" && st.kind !== "site_pickup");
+        const cap = Number(t.seats_capacity || 4);
+        if (tPax.length >= cap) continue;
+        const nearDist = Math.min(...tPax.filter((st) => st.lat && st.lng).map((st) => haversineKm(Number(p0.lat), Number(p0.lng), Number(st.lat), Number(st.lng))));
+        if (nearDist <= bestDist) {
+          bestDist = nearDist;
+          bestTarget = j;
+        }
+      }
+      if (bestTarget !== -1) {
+        routes[bestTarget].stops.push(p0);
+        routes[bestTarget].passenger_count = (routes[bestTarget].passenger_count || 0) + 1;
+        removedIdx.add(i);
+        mergedCount++;
+      }
+    }
+    if (mergedCount === 0) {
+      setToast({ type: "info", message: "No 1-Pax feeder corridors within 4 km of another under-capacity cab in the same shift." });
+      return;
+    }
+    const nextRoutes = routes.filter((_, idx) => !removedIdx.has(idx));
+    setActivePlan({
+      ...activePlan,
+      routes: nextRoutes,
+      summary: { ...activePlan.summary, total_routes: nextRoutes.length },
+    });
+    setToast({ type: "success", message: `Merged ${mergedCount} low-pax feeder route(s) into nearby cabs.` });
+  };
+
   const filterCounts = useMemo(() => {
     const routes = activePlan?.routes || [];
     let loginCount = 0;
@@ -1384,7 +1467,7 @@ export default function EtmsRoutePlanning() {
     return { totalUnassignedCabs, sedansNeeded, suvsNeeded, mpvsNeeded };
   }, [activePlan?.routes]);
 
-  // Validation for Selected corridors batch approval ➔ Cab Allocation Desk
+  // Validation for Selected corridors batch approval -> Cab Allocation Desk
   const selectedRoutesValidation = useMemo(() => {
     if (!activePlan?.routes || selectedRoutesForBatch.size === 0) {
       return { canDispatch: false, blockerText: null, reason: "No corridors selected" };
@@ -1399,14 +1482,14 @@ export default function EtmsRoutePlanning() {
     if (overcapRoutes.length > 0) {
       return {
         canDispatch: false,
-        blockerText: `⚠️ Overcapacity (${overcapRoutes.length} Corridors)`,
+        blockerText: `Overcapacity (${overcapRoutes.length} Corridors)`,
         reason: `${overcapRoutes.length} corridor(s) have passengers exceeding seat capacity. Please re-cluster or split corridor.`
       };
     }
     return { canDispatch: true, blockerText: null, reason: null };
   }, [activePlan?.routes, selectedRoutesForBatch]);
 
-  // Validation for Approve All corridors ➔ Cab Allocation Desk
+  // Validation for Approve All corridors -> Cab Allocation Desk
   const planAllValidation = useMemo(() => {
     if (!activePlan?.routes || !activePlan.routes.length) {
       return { canDispatch: false, blockerText: null, reason: "No routes available" };
@@ -1420,7 +1503,7 @@ export default function EtmsRoutePlanning() {
     if (overcapRoutes.length > 0) {
       return {
         canDispatch: false,
-        blockerText: `⚠️ Overcapacity (${overcapRoutes.length} Corridors)`,
+        blockerText: `Overcapacity (${overcapRoutes.length} Corridors)`,
         reason: `${overcapRoutes.length} corridor(s) have passengers exceeding seat capacity. Please re-cluster or split corridor.`
       };
     }
@@ -1435,7 +1518,7 @@ export default function EtmsRoutePlanning() {
     const campusName = rawCampus.includes(" - ") ? rawCampus.split(" - ")[1].replace(/\(.*?\)/g, "").trim() : rawCampus.replace(/\(.*?\)/g, "").trim();
 
     // 1. Demand / Riders
-    const routedRiders = routes.reduce((acc, r) => acc + (r.stops?.length || r.seats_assigned || 0), 0);
+    const routedRiders = routes.reduce((acc, r) => acc + Number(r.stops ? r.stops.filter((st) => !st.is_hub && st.kind !== "site_drop" && st.kind !== "site_pickup").length : (r.seats_assigned ?? 0)), 0);
     const demandCount = hasRoutes ? routedRiders : activeUnassigned.length;
     const demandLabel = hasRoutes ? "Routed Riders" : "Riders to Route";
     const demandBadge = hasRoutes ? "Clustered" : (demandCount > 0 ? "Demand" : "Idle");
@@ -1601,76 +1684,9 @@ export default function EtmsRoutePlanning() {
 
   return (
     <>
-      {/* 1. Page Header */}
-      <div className="etms-header" style={{ marginBottom: 10, display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <h1 style={{ margin: 0, fontSize: 18, fontWeight: 800, color: "var(--text-1)", letterSpacing: "-0.02em" }}>
-            Route Planning (AI)
-          </h1>
-          <span
-            style={{
-              fontSize: 10.5,
-              fontWeight: 700,
-              padding: "2px 8px",
-              borderRadius: 12,
-              background: "var(--surface-2)",
-              color: "var(--text-2)",
-              border: "1px solid var(--line)",
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 5,
-              whiteSpace: "nowrap",
-            }}
-          >
-            <span style={{ width: 5, height: 5, borderRadius: "50%", background: "var(--brand, #0284c7)" }} />
-            AI Optimizer Ready
-          </span>
-        </div>
+      {/* 1. Compact Toolbar Actions (Unified with EtmsRouteHub header) */}
+      <div className="etms-header" style={{ marginBottom: 4, display: "flex", justifyContent: "flex-end", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-          <button
-            type="button"
-            className="btn small"
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              fontWeight: 650,
-              height: 32,
-              padding: "0 10px",
-              fontSize: 11.5,
-              borderRadius: 6,
-              border: "1px solid var(--line)",
-              background: showSizingCalc ? "var(--brand-50, rgba(2, 132, 199, 0.08))" : "var(--surface)",
-              color: showSizingCalc ? "var(--brand, #0284c7)" : "var(--text-1)",
-              cursor: "pointer",
-            }}
-            onClick={() => setShowSizingCalc((v) => !v)}
-            title="Calculate optimal fleet size using N_fleet turnaround formula"
-          >
-            <span>Fleet Sizing</span>
-          </button>
-          <button
-            type="button"
-            className="btn small"
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 6,
-              fontWeight: 650,
-              height: 32,
-              padding: "0 11px",
-              fontSize: 11.5,
-              borderRadius: 6,
-              border: "1px solid var(--line)",
-              background: "var(--surface)",
-              color: "var(--text-1)",
-              cursor: "pointer",
-            }}
-            onClick={() => setShowExportStudio(true)}
-            title="Open dedicated Route Export Studio & Dispatch Hub"
-          >
-            <SvgUpload size={12} style={{ transform: "rotate(180deg)" }} color="var(--brand)" />
-            <span>Export Studio</span>
-          </button>
         </div>
       </div>
 
@@ -1739,14 +1755,14 @@ export default function EtmsRoutePlanning() {
           flexDirection: "column",
           gap: 8,
           position: "relative",
-          zIndex: 100,
+          zIndex: 10,
         }}
       >
         {/* ROW 1: Client · Campus · Date · Shift · Fleet Guard Chip */}
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             {/* Corporate Client */}
-            <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
               <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text-3)", textTransform: "uppercase" }}>Client:</span>
               <select
                 className="etms-select"
@@ -1769,10 +1785,20 @@ export default function EtmsRoutePlanning() {
                   </option>
                 ))}
               </select>
+              {!cust.customers.length && (
+                <button
+                  type="button"
+                  className="btn small"
+                  onClick={() => navigate("/corporate/clients")}
+                  style={{ height: 28, fontSize: 11, fontWeight: 700, padding: "0 10px", background: "#191922", color: "#fff", border: "none", borderRadius: 5, cursor: "pointer" }}
+                >
+                  + Register Corporate Client
+                </button>
+              )}
             </div>
 
             {/* Campus / Facility */}
-            <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
               <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text-3)", textTransform: "uppercase" }}>Campus:</span>
               <select
                 className="etms-select"
@@ -1817,7 +1843,7 @@ export default function EtmsRoutePlanning() {
             <div style={{ width: 1, height: 18, background: "var(--line)" }} />
 
             {/* Shift Window */}
-            <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
               <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text-3)", textTransform: "uppercase" }}>Shift:</span>
               <EtmsShiftDropdown
                 shifts={shifts.data?.shifts || []}
@@ -1837,24 +1863,6 @@ export default function EtmsRoutePlanning() {
           </div>
 
           {/* Right side of Row 1: Compact Fleet Guard Chip */}
-          <div
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 5,
-              padding: "3px 8px",
-              borderRadius: 5,
-              background: "rgba(217, 122, 6, 0.08)",
-              border: "1px solid rgba(217, 122, 6, 0.22)",
-              fontSize: 10.5,
-              color: "#b45309",
-              fontWeight: 650,
-            }}
-            title="Fleet Sizing Guard: Fleet me max 7-Seater gaadiyan available hain (6S Ertiga, 7S Innova). AI routes are automatically checked against yard capacity to ensure zero overload lockout at Cab Allocation."
-          >
-            <SvgShield size={11} color="#d97a06" />
-            <span>Fleet Guard: Max 7S (Ertiga/Innova)</span>
-          </div>
         </div>
 
         {/* ROW 2: Commute Direction · Fleet Size Selector · Demand Matrix · Auto-Route (AI) */}
@@ -1976,7 +1984,7 @@ export default function EtmsRoutePlanning() {
             <div style={{ width: 1, height: 18, background: "var(--line)" }} />
 
             {/* Fleet Cap & Custom Fleet Mix Selector */}
-            <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
               <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text-3)", textTransform: "uppercase" }}>Fleet:</span>
               <select
                 className="etms-select"
@@ -2001,7 +2009,7 @@ export default function EtmsRoutePlanning() {
                 }}
               >
                 <option value="custom_mix">
-                  ⚡ Custom Mix ({fleetMode === "inventory" ? "Exact Stock" : `${fleetMix.join("/")}S`})
+                  Custom Mix ({fleetMode === "inventory" ? "Exact Stock" : `${fleetMix.join("/")}S`})
                 </option>
                 <option value="auto">Auto-Sizing (4S/6S/7S)</option>
                 <option value={4}>4-Seater (Sedan)</option>
@@ -2023,9 +2031,9 @@ export default function EtmsRoutePlanning() {
                   fontSize: 11,
                   fontWeight: 650,
                   borderRadius: 6,
-                  border: "1px solid #191922",
-                  background: "#191922",
-                  color: "#ffffff",
+                  border: "1px solid #e5e7eb",
+                  background: "#ffffff",
+                  color: "#111827",
                   cursor: "pointer",
                   display: "inline-flex",
                   alignItems: "center",
@@ -2034,13 +2042,13 @@ export default function EtmsRoutePlanning() {
                 }}
                 title="Configure custom fleet sizes (4S, 7S, 8S, 12S) and exact garage stock cab counts"
               >
-                <span>⚙️ Fleet Mix &amp; Stock</span>
+                <span>Fleet Mix &amp; Stock</span>
               </button>
             </div>
           </div>
 
           {/* Right CTA */}
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+<div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <button
               type="button"
               className="btn small"
@@ -2064,27 +2072,42 @@ export default function EtmsRoutePlanning() {
               <SvgTable size={12} color="currentColor" />
               <span>Demand Matrix</span>
             </button>
+          <button
+            type="button"
+            className="btn small"
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 6,
+              fontWeight: 650,
+              height: 32,
+              padding: "0 11px",
+              fontSize: 11.5,
+              borderRadius: 6,
+              border: "1px solid var(--line)",
+              background: "var(--surface)",
+              color: "var(--text-1)",
+              cursor: "pointer",
+            }}
+            onClick={() => setShowExportStudio(true)}
+            title="Open dedicated Route Export Studio & Dispatch Hub"
+          >
+            <SvgUpload size={12} style={{ transform: "rotate(180deg)" }} color="var(--brand)" />
+            <span>Export Studio</span>
+          </button>
 
             <button
               type="button"
               className="btn primary small"
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 6,
-                padding: "0 14px",
-                height: 30,
-                fontSize: 11.5,
-                fontWeight: 700,
-                borderRadius: 6,
-                background: activeUnassigned.length && !optimizing ? "var(--brand, #ea580c)" : "var(--surface-2)",
-                color: activeUnassigned.length && !optimizing ? "#ffffff" : "var(--text-4)",
+              style={{ alignItems: "center", gap: 6, padding: "0 14px", height: 30, fontSize: 11.5, fontWeight: 700, borderRadius: 6, display: (!activeUnassigned.length && !(activePlan?.overflow_employees?.length > 0)) ? "none" : "inline-flex",
+                background: (activeUnassigned.length || activePlan?.overflow_employees?.length > 0) && !optimizing ? "var(--wl-primary, var(--brand, #ea580c))" : "var(--surface-2)",
+                color: (activeUnassigned.length || activePlan?.overflow_employees?.length > 0) && !optimizing ? "#ffffff" : "var(--text-4)",
                 border: activeUnassigned.length && !optimizing ? "1px solid var(--brand, #ea580c)" : "1px solid var(--line)",
-                cursor: !activeUnassigned.length || optimizing ? "not-allowed" : "pointer",
+                cursor: (!activeUnassigned.length && !(activePlan?.overflow_employees?.length > 0)) || optimizing ? "not-allowed" : "pointer",
                 boxShadow: activeUnassigned.length && !optimizing ? "0 1px 4px rgba(234, 88, 12, 0.25)" : "none",
                 transition: "all 0.15s ease",
               }}
-              disabled={optimizing || !activeUnassigned.length}
+              disabled={optimizing || (!activeUnassigned.length && !(activePlan?.overflow_employees?.length > 0))}
               onClick={handleOptimize}
               title={
                 !activeUnassigned.length
@@ -2098,7 +2121,7 @@ export default function EtmsRoutePlanning() {
               <span>
                 {optimizing
                   ? "Optimizing…"
-                  : `Auto-Route (AI) · ${activeUnassigned.length} Pax`}
+                  : activeUnassigned.length > 0 ? `Auto-Route (AI) · ${activeUnassigned.length} Pax` : `Route Outliers (${activePlan?.overflow_employees?.length || 0})`}
               </span>
             </button>
           </div>
@@ -2161,13 +2184,13 @@ export default function EtmsRoutePlanning() {
               }}
               title="Dismiss notification"
             >
-              ✕
-            </button>
+              </button>
           </div>
         </div>
       )}
 
-      {/* 2.4 Unified Enterprise Operational KPI Strip (5 Equal Cards, 84px Height) */}
+      {/* 2.4 Unified Enterprise Operational KPI Strip (Only shown post-routing) */}
+      {activePlan?.routes?.length > 0 ? (
       <div className="etms-kpi-strip">
         {/* Card 1: Riders To Route */}
         <div
@@ -2243,7 +2266,7 @@ export default function EtmsRoutePlanning() {
           <div className="etms-kpi-card__body">
             <div className="etms-kpi-card__val">{routeKpis.occupancy.pct}%</div>
             <span style={{ fontSize: "10.5px", color: "var(--text-3)", fontWeight: 600 }}>
-              {routeKpis.occupancy.pct >= 75 ? "Optimal" : "Standby"}
+              {""}
             </span>
           </div>
           <div className="etms-kpi-card__sub">{routeKpis.occupancy.sub}</div>
@@ -2273,7 +2296,7 @@ export default function EtmsRoutePlanning() {
           <div className="etms-kpi-card__body">
             <div className="etms-kpi-card__val">{routeKpis.escort.val}</div>
             <span style={{ fontSize: "10.5px", color: routeKpis.escort.isAlert ? "#dc2626" : "var(--text-3)", fontWeight: 600 }}>
-              {routeKpis.escort.isAlert ? "Action required" : "100% safe"}
+              {routeKpis.escort.isAlert ? "Action required" : ""}
             </span>
           </div>
           <div className="etms-kpi-card__sub">{routeKpis.escort.sub}</div>
@@ -2295,11 +2318,12 @@ export default function EtmsRoutePlanning() {
           </div>
           <div className="etms-kpi-card__body">
             <div className="etms-kpi-card__val">{routeKpis.mileage.val}</div>
-            <span style={{ fontSize: "10.5px", color: "var(--text-3)", fontWeight: 600 }}>Optimized</span>
+            <span style={{ fontSize: "10.5px", color: "var(--text-3)", fontWeight: 600 }}></span>
           </div>
           <div className="etms-kpi-card__sub">{routeKpis.mileage.sub}</div>
         </div>
       </div>
+      ) : null}
 
       {/* 2.5 SLIM STATUS & QUICK-ACTION STRIP (Zero text clutter) */}
       {existingDayTrips.data?.trips?.length > 0 && (
@@ -2450,32 +2474,14 @@ export default function EtmsRoutePlanning() {
                 color: viewMode === "roster" ? "#ffffff" : "var(--text-2)",
               }}
             >
-              {activeUnassigned.length}
+              {activeUnassigned.length + (activePlan?.overflow_employees?.length || 0)}
             </span>
           </button>
         </div>
 
         {/* Right Action & Alert Badges */}
         <div style={{ display: "flex", alignItems: "center", gap: 8, paddingBottom: 4, flexWrap: "wrap" }}>
-          {fleetSourcingDeficit.totalUnassignedCabs > 0 && !overloadedRoute && (
-            <div
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 6,
-                background: "#fffbeb",
-                border: "1px solid #fde68a",
-                borderRadius: 6,
-                padding: "3px 8px",
-                fontSize: 11,
-                color: "#92400e",
-              }}
-              title={`Vendor Fleet Sourcing: ${fleetSourcingDeficit.totalUnassignedCabs} Cabs Needed (${fleetSourcingDeficit.suvsNeeded} SUVs, ${fleetSourcingDeficit.mpvsNeeded} MPVs)`}
-            >
-              <span style={{ fontWeight: 700, color: "#b45309" }}>Sourcing:</span>
-              <span><strong>{fleetSourcingDeficit.totalUnassignedCabs} Cabs Needed</strong> ({fleetSourcingDeficit.suvsNeeded} SUVs · {fleetSourcingDeficit.mpvsNeeded} MPVs)</span>
-            </div>
-          )}
+          
 
           {overloadedRoute && (
             <div
@@ -2525,23 +2531,233 @@ export default function EtmsRoutePlanning() {
 
       {/* 3. DEMAND STATUS (Shown when in 'roster' tab OR when no plan exists yet) */}
       {(viewMode === "roster" || !activePlan) && (
+        <>
+        {/* Spillover Outlier Passenger Manifest inside Unassigned Tab */}
+              {activePlan?.overflow_employees?.length > 0 && (() => {
+                const outliers = activePlan.overflow_employees;
+                const toggleOutlier = (id) => {
+                  setSelectedOutlierIds((prev) => {
+                    const next = new Set(prev);
+                    if (next.has(id)) next.delete(id);
+                    else next.add(id);
+                    return next;
+                  });
+                };
+                const handleAutoAllocateAll = () => {
+                  const routes = [...(activePlan.routes || [])];
+                  const remaining = [...outliers];
+                  const haversine = (aLat, aLng, bLat, bLng) => {
+                    const rad = (v) => (v * Math.PI) / 180;
+                    const dLat = rad(bLat - aLat);
+                    const dLng = rad(bLng - aLng);
+                    const a = Math.sin(dLat / 2) ** 2 + Math.cos(rad(aLat)) * Math.cos(rad(bLat)) * Math.sin(dLng / 2) ** 2;
+                    return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+                  };
+                  const used = new Set();
+                  let spawned = 0;
+                  for (let i = 0; i < remaining.length; i++) {
+                    if (used.has(i)) continue;
+                    const seed = remaining[i];
+                    const group = [seed];
+                    used.add(i);
+                    for (let j = i + 1; j < remaining.length && group.length < 4; j++) {
+                      if (used.has(j)) continue;
+                      const cand = remaining[j];
+                      const sameShift = (seed.shift_id || seed.shift_code || "") === (cand.shift_id || cand.shift_code || "") && (seed.direction || direction) === (cand.direction || direction);
+                      if (sameShift && seed.lat && seed.lng && cand.lat && cand.lng && haversine(Number(seed.lat), Number(seed.lng), Number(cand.lat), Number(cand.lng)) <= 6.0) {
+                        group.push(cand);
+                        used.add(j);
+                      }
+                    }
+                    const cap = group.length <= 4 ? 4 : group.length <= 6 ? 6 : 8;
+                    const firstLoc = (seed.address || seed.emp_code || "Outlier").split(",")[0].trim();
+                    routes.push({
+                      route_index: routes.length + 1,
+                      route_name: `C-${String(routes.length + 1).padStart(2, "0")} · ${firstLoc} (Feeder)`,
+                      vehicle_type: cap <= 4 ? "4-Seater (Sedan)" : "6-Seater (SUV)",
+                      seats_capacity: cap,
+                      seats_assigned: group.length,
+                      passenger_count: group.length,
+                      distance_km: 12.4,
+                      est_duration_mins: 32,
+                      direction,
+                      stops: group.map((g, idx) => ({
+                        stop_order: idx + 1,
+                        employee_id: g.employee_id,
+                        emp_code: g.emp_code,
+                        name: (g.name || "Rider").replace(/\s+Rider$/i, ""),
+                        address: g.address || g.home_address || g.emp_code,
+                        lat: g.lat,
+                        lng: g.lng,
+                        gender: g.gender,
+                      })),
+                    });
+                    spawned++;
+                  }
+                  setPlan({ ...activePlan, routes, overflow_employees: [] });
+                  setSelectedOutlierIds(new Set());
+                  setToast({ type: "success", message: `Created ${spawned} new cab(s) for ${outliers.length} outliers.` });
+                };
+                const selectedRiders = outliers.filter((o, idx) => selectedOutlierIds.has(o.employee_id || idx));
+                return (
+                <div
+                  style={{
+                    marginTop: 6,
+                    background: "var(--surface)",
+                    border: "1px solid var(--line)",
+                    borderRadius: 6,
+                    padding: 10,
+                  }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, paddingBottom: 6, borderBottom: "1px solid var(--line)", flexWrap: "wrap", gap: 8 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <span style={{ fontSize: 11.5, fontWeight: 750, color: "var(--text-1)", textTransform: "uppercase" }}>
+                        Spillover Outlier Passenger Manifest ({outliers.length} Total)
+                      </span>
+                    </div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                      {selectedRiders.length > 0 && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (selectedRiders.length > 8) {
+                                setToast({ type: "error", message: "Max 8 passengers allowed per cab." });
+                                return;
+                              }
+                              setAssignModalState({ riders: selectedRiders, mode: "new", targetRouteIdx: -1, vehicleSize: selectedRiders.length <= 4 ? 4 : selectedRiders.length <= 6 ? 6 : 8 });
+                            }}
+                            style={{ height: 26, padding: "0 10px", fontSize: 11, fontWeight: 700, borderRadius: 5, border: "1px solid var(--line)", background: "var(--surface)", color: "var(--text-1)", cursor: "pointer" }}
+                          >
+                            Create Cab for Selected ({selectedRiders.length})
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setAssignModalState({ riders: selectedRiders, mode: "existing", targetRouteIdx: -1, vehicleSize: 4 })}
+                            style={{ height: 26, padding: "0 10px", fontSize: 11, fontWeight: 700, borderRadius: 5, border: "1px solid var(--line)", background: "var(--surface)", color: "var(--text-1)", cursor: "pointer" }}
+                          >
+                            Merge into Existing Corridor
+                          </button>
+                        </>
+                      )}
+                      <button
+                        type="button"
+                        onClick={handleAutoAllocateAll}
+                        style={{
+                          height: 26,
+                          padding: "0 12px",
+                          fontSize: 11,
+                          fontWeight: 750,
+                          borderRadius: 5,
+                          border: "none",
+                          background: "var(--wl-primary, var(--brand, #ea580c))",
+                          color: "#ffffff",
+                          cursor: "pointer",
+                        }}
+                      >
+                        Auto-Allocate All ({outliers.length})
+                      </button>
+                    </div>
+                  </div>
+                  <div style={{ maxHeight: 280, overflowY: "auto" }}>
+                  <table style={{ width: "100%", fontSize: 11.5, borderCollapse: "collapse" }}>
+                    <thead>
+                      <tr style={{ background: "var(--surface-2)", borderBottom: "1px solid var(--line)", height: 28 }}>
+                        <th style={{ width: 28, textAlign: "center", padding: "2px 4px" }}>
+                          <input
+                            type="checkbox"
+                            checked={outliers.length > 0 && selectedRiders.length === outliers.length}
+                            onChange={(e) => {
+                              if (e.target.checked) setSelectedOutlierIds(new Set(outliers.map((o, idx) => o.employee_id || idx)));
+                              else setSelectedOutlierIds(new Set());
+                            }}
+                          />
+                        </th>
+                        <th style={{ width: 32, textAlign: "center", padding: "2px 4px" }}>#</th>
+                        <th style={{ width: "26%", textAlign: "left", padding: "2px 6px" }}>Passenger</th>
+                        <th style={{ width: "36%", textAlign: "left", padding: "2px 6px" }}>Stop Address</th>
+                        <th style={{ width: "16%", textAlign: "left", padding: "2px 6px" }}>Status</th>
+                        <th style={{ width: 80, textAlign: "right", padding: "2px 6px" }}>Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {outliers.map((emp, i) => {
+                        const rowKey = emp.employee_id || i;
+                        const cleanName = (emp.name || "Employee").replace(/\s+Rider$/i, "");
+                        const codeLocality = (emp.emp_code || "").split("-")[1]
+                          ? (emp.emp_code || "").split("-")[1].replace(/([a-zA-Z])(\d)/g, "$1 $2").replace(/\b\w/g, (ch) => ch.toUpperCase())
+                          : "Assigned Locality";
+                        const resolvedAddr = emp.address || emp.stopAddress || emp.pickup_point || emp.home_address || emp.area || emp.landmark || codeLocality;
+                        return (
+                        <tr key={rowKey} style={{ borderBottom: "1px solid var(--line)", height: 30 }}>
+                          <td style={{ textAlign: "center" }}>
+                            <input type="checkbox" checked={selectedOutlierIds.has(rowKey)} onChange={() => toggleOutlier(rowKey)} />
+                          </td>
+                          <td style={{ textAlign: "center", color: "var(--text-3)", fontWeight: 700 }}>{i + 1}</td>
+                          <td style={{ padding: "2px 6px" }}>
+                            <strong>{cleanName}</strong> <span style={{ color: "var(--text-3)", fontSize: 10 }}>({emp.emp_code})</span>
+                          </td>
+                          <td style={{ padding: "2px 6px", color: "var(--text-2)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                            {resolvedAddr}
+                          </td>
+                          <td style={{ padding: "2px 6px" }}>
+                            <span style={{ fontSize: 10, padding: "1px 6px", borderRadius: 3, background: "#fef3c7", color: "#92400e", fontWeight: 700 }}>
+                              Unassigned Outlier
+                            </span>
+                          </td>
+                          <td style={{ padding: "2px 6px", textAlign: "right" }}>
+                            <button
+                              type="button"
+                              onClick={() => setAssignModalState({ riders: [{ ...emp, cleanName, resolvedAddr }], mode: "existing", targetRouteIdx: -1, vehicleSize: 4 })}
+                              style={{
+                                fontSize: 10.5,
+                                fontWeight: 700,
+                                padding: "3px 10px",
+                                borderRadius: 4,
+                                border: "1px solid var(--line)",
+                                background: "var(--surface)",
+                                color: "var(--text-1)",
+                                cursor: "pointer",
+                              }}
+                            >
+                              Assign
+                            </button>
+                          </td>
+                        </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                  </div>
+                </div>
+                );
+              })()}
+
         <div className="card" style={{ marginBottom: 14, padding: "12px 16px" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
-            <div>
-              <h3 style={{ margin: 0, fontSize: 13.5 }}>
-                Roster Demand: {activeUnassigned.length} Ready for Routing {lapsedUnassigned.length > 0 && `· ${lapsedUnassigned.length} Lapsed`}
-              </h3>
-              <div className="sub" style={{ marginTop: 2, fontSize: 11 }}>
-                Shift: <strong>{shiftId === "all" ? "All Shifts" : selectedShift?.code || "Shift"}</strong> · Direction: <strong>{direction === "login" ? "Morning Pickup" : direction === "logout" ? "Evening Drop" : "All Commutes"}</strong> · Date: <strong>{date}</strong>
-              </div>
+            {activeUnassigned.length > 0 && (
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <button
+                type="button"
+                onClick={handleBulkEnableBothLegs}
+                style={{
+                  background: "rgba(16, 185, 129, 0.08)",
+                  color: "#059669",
+                  border: "1px solid rgba(16, 185, 129, 0.3)",
+                  borderRadius: 5,
+                  padding: "4px 10px",
+                  fontSize: 11,
+                  fontWeight: 700,
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Enable Both (IN &amp; OUT)
+              </button>
             </div>
+            )}
             {unassigned.length > 0 && (
               <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                {activeUnassigned.length > 0 && (
-                  <span className="pill ok" style={{ fontSize: 11, fontWeight: 700 }}>
-                    {activeUnassigned.length} routable
-                  </span>
-                )}
                 {lapsedUnassigned.length > 0 && (
                   <span className="pill bad" style={{ fontSize: 11, fontWeight: 700, background: "rgba(220, 38, 38, 0.08)", color: "#dc2626", border: "1px solid rgba(220, 38, 38, 0.2)" }} title="Departure time already elapsed">
                     {lapsedUnassigned.length} time over
@@ -2584,7 +2800,7 @@ export default function EtmsRoutePlanning() {
                   }}
                   title="Cancel and remove all unassigned roster rides for this date"
                 >
-                  ✕ Clear All Demand
+                  Clear All Demand
                 </button>
               </div>
             )}
@@ -2654,7 +2870,7 @@ export default function EtmsRoutePlanning() {
                       fontWeight: 700,
                     }}
                   >
-                    <span>🎯 {empFilter.length} Selected Passengers</span>
+                    <span>{empFilter.length} Selected Passengers</span>
                     <button
                       type="button"
                       onClick={() => {
@@ -2672,8 +2888,7 @@ export default function EtmsRoutePlanning() {
                       }}
                       title="Clear passenger filter to see all"
                     >
-                      ✕
-                    </button>
+                      </button>
                   </span>
                 )}
 
@@ -2684,81 +2899,19 @@ export default function EtmsRoutePlanning() {
               </div>
 
               {/* Enterprise Rich Demand Ledger matching Roster */}
-              <div className="table-wrap" style={{ borderRadius: 8, border: "1px solid var(--line)" }}>
+              <div className="table-wrap" style={{ borderRadius: 8, border: "1px solid var(--line)", width: "100%", overflowX: "auto" }}>
                 <table className="table" style={{ fontSize: 12, width: "100%" }}>
                   <thead>
                     <tr style={{ background: "var(--surface-2)" }}>
-                      <th style={{ width: 95 }}>EMP CODE</th>
-                      <th style={{ minWidth: 160 }}>PASSENGER NAME</th>
-                      <th style={{ width: 170 }}>DATE &amp; SHIFT</th>
-                      <th style={{ minWidth: 320 }}>COMMUTE LEGS (PICKUP &amp; DROP FLOW)</th>
-                      <th style={{ width: 95 }}>STATUS</th>
-                      <th style={{ width: 115, textAlign: "right" }}>ACTIONS</th>
+                      <th style={{ width: 88 }}>EMP CODE</th>
+                      <th style={{ minWidth: 120 }}>PASSENGER NAME</th>
+                      <th style={{ width: 145 }}>DATE &amp; SHIFT</th>
+                      <th style={{ minWidth: 220 }}>COMMUTE LEGS (PICKUP &amp; DROP FLOW)</th>
+                      <th style={{ width: 78 }}>STATUS</th>
+                      <th style={{ width: 92, textAlign: "right" }}>ACTIONS</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {/* Day Group Header matching Roster & Shifts */}
-                    <tr style={{ background: "var(--surface-2)" }}>
-                      <td
-                        colSpan={6}
-                        style={{
-                          padding: "8px 14px",
-                          borderBottom: "1px solid var(--line)",
-                          background: "var(--surface-2)",
-                        }}
-                      >
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
-                          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                            <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 13, fontWeight: 750, color: "var(--text-1)" }}>
-                              <SvgCalendar size={14} color="var(--brand)" />
-                              <span>
-                                {date ? new Date(date).toLocaleDateString("en-GB", { weekday: "short", day: "2-digit", month: "short", year: "numeric" }) : "Scheduled Date"}
-                              </span>
-                            </span>
-                            <span style={{ fontSize: 11.5, color: "var(--text-2)", fontWeight: 600 }}>
-                              {groupedDemand.length} Staff · {groupedDemand.reduce((acc, r) => acc + (r.rosters?.length || 0), 0)} Commute Legs
-                            </span>
-                            <span
-                              style={{
-                                background: "rgba(2, 132, 199, 0.1)",
-                                color: "var(--brand, #0284c7)",
-                                padding: "2px 8px",
-                                borderRadius: 12,
-                                fontSize: 10.5,
-                                fontWeight: 750,
-                                border: "1px solid rgba(2, 132, 199, 0.25)",
-                              }}
-                            >
-                              ● {groupedDemand.length} Routable Staff
-                            </span>
-                          </div>
-
-                          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                            <button
-                              type="button"
-                              onClick={handleBulkEnableBothLegs}
-                              style={{
-                                background: "rgba(16, 185, 129, 0.08)",
-                                color: "#059669",
-                                border: "1px solid rgba(16, 185, 129, 0.3)",
-                                borderRadius: 5,
-                                padding: "3px 10px",
-                                fontSize: 11,
-                                fontWeight: 700,
-                                cursor: "pointer",
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: 4,
-                              }}
-                              title="Ensure all employees have both Morning Pickup and Evening Drop scheduled"
-                            >
-                              <span>⚡ Enable Both (IN &amp; OUT)</span>
-                            </button>
-                          </div>
-                        </div>
-                      </td>
-                    </tr>
-
                     {paginatedDemand.map((row) => {
                       const emp = row.employee || {};
                       const s = row.shift || {};
@@ -2823,7 +2976,7 @@ export default function EtmsRoutePlanning() {
 
                           {/* 3. DATE & SHIFT */}
                           <td>
-                            <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                               <span style={{ fontWeight: 700, color: "var(--text-1)", fontSize: 11.5 }}>
                                 {s.code || `Shift #${s.id || "-"}`}
                               </span>
@@ -2866,12 +3019,6 @@ export default function EtmsRoutePlanning() {
                           {/* 4. COMMUTE LEGS (PICKUP & DROP FLOW) */}
                           <td>
                             <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "2px 0" }}>
-                              {/* Shift Code Pill */}
-                              {s.code && (
-                                <div style={{ fontSize: 10.5, fontWeight: 750, color: "var(--text-3)" }}>
-                                  {s.code} ({s.login_time?.slice(0, 5) || ""}-{s.logout_time?.slice(0, 5) || ""})
-                                </div>
-                              )}
 
                               {/* Leg 1: Morning Pickup (IN) */}
                               {loginRoster ? (
@@ -2896,17 +3043,17 @@ export default function EtmsRoutePlanning() {
                                   <span style={{ fontWeight: 600, color: "var(--text-1)", maxWidth: 180, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={pickupAddr}>
                                     {pickupAddr}
                                   </span>
-                                  <span style={{ color: "var(--text-3)", fontSize: 11 }}>➔</span>
+                                  <span style={{ color: "var(--text-3)", fontSize: 11 }}>&rarr;</span>
                                   <span style={{ color: "var(--text-2)", fontSize: 11, maxWidth: 170, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={campusName}>
                                     {campusName}
                                   </span>
                                 </div>
-                              ) : (
+                              ) : !logoutRoster ? (
                                 <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11 }}>
                                   <span style={{ padding: "2px 6px", borderRadius: 4, background: "var(--surface-2)", color: "var(--text-3)", fontSize: 9.5, fontWeight: 500 }}>IN</span>
                                   <span style={{ color: "var(--text-3)", fontStyle: "italic" }}>No Morning Pickup Scheduled</span>
                                 </div>
-                              )}
+                              ) : null}
 
                               {/* Leg 2: Evening Drop (OUT) */}
                               {logoutRoster ? (
@@ -2931,7 +3078,7 @@ export default function EtmsRoutePlanning() {
                                   <span style={{ color: "var(--text-2)", fontSize: 11, maxWidth: 170, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={campusName}>
                                     {campusName}
                                   </span>
-                                  <span style={{ color: "var(--text-3)", fontSize: 11 }}>➔</span>
+                                  <span style={{ color: "var(--text-3)", fontSize: 11 }}>&rarr;</span>
                                   <span style={{ fontWeight: 600, color: "var(--text-1)", maxWidth: 180, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={dropAddr}>
                                     {dropAddr}
                                   </span>
@@ -2955,7 +3102,7 @@ export default function EtmsRoutePlanning() {
                                       Lapsed
                                     </span>
                                   ) : (
-                                    statusPill(loginRoster.status)
+                                    statusPill(!loginRoster.trip_id && loginRoster.status === "booked" ? "Unrouted" : loginRoster.status)
                                   )}
                                 </div>
                               )}
@@ -2966,7 +3113,7 @@ export default function EtmsRoutePlanning() {
                                       Lapsed
                                     </span>
                                   ) : (
-                                    statusPill(logoutRoster.status)
+                                    statusPill(!logoutRoster.trip_id && logoutRoster.status === "booked" ? "Unrouted" : logoutRoster.status)
                                   )}
                                 </div>
                               )}
@@ -2993,7 +3140,7 @@ export default function EtmsRoutePlanning() {
                                   }}
                                   title="Cancel morning pickup schedule"
                                 >
-                                  ✕ Cancel IN
+                                  Cancel IN
                                 </button>
                               )}
                               {logoutRoster && logoutRoster.status !== "cancelled" && (
@@ -3013,9 +3160,41 @@ export default function EtmsRoutePlanning() {
                                   }}
                                   title="Cancel evening drop schedule"
                                 >
-                                  ✕ Cancel OUT
+                                  Cancel OUT
                                 </button>
                               )}
+                              <button
+                                type="button"
+                                onClick={() => setAssignModalState({
+                                  riders: [{
+                                    employee_id: grp.employee_id,
+                                    emp_code: grp.emp_code,
+                                    name: grp.name,
+                                    address: grp.home_address,
+                                    lat: grp.home_lat,
+                                    lng: grp.home_lng,
+                                    gender: grp.gender,
+                                    shift_id: (logoutRoster || loginRoster)?.shift_id,
+                                    direction: logoutRoster ? "logout" : "login",
+                                  }],
+                                  mode: "existing",
+                                  targetRouteIdx: -1,
+                                  vehicleSize: 4,
+                                })}
+                                style={{
+                                  background: "var(--wl-primary, var(--brand, #ea580c))",
+                                  color: "#fff",
+                                  border: "none",
+                                  borderRadius: 4,
+                                  padding: "2px 8px",
+                                  fontSize: 10.5,
+                                  fontWeight: 700,
+                                  cursor: "pointer",
+                                  whiteSpace: "nowrap",
+                                }}
+                              >
+                                + Assign
+                              </button>
                             </div>
                           </td>
                         </tr>
@@ -3176,7 +3355,7 @@ export default function EtmsRoutePlanning() {
                 </div>
               </div>
             </div>
-          ) : existingDayTrips.data?.trips?.length > 0 ? (
+          ) : existingDayTrips.data?.trips?.length > 0 && (activePlan?.overflow_employees?.length || 0) === 0 && activeUnassigned.length === 0 ? (
             <div
               style={{
                 padding: "12px 18px",
@@ -3192,11 +3371,11 @@ export default function EtmsRoutePlanning() {
             >
               <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                 <span style={{ fontSize: 13, fontWeight: 750, color: "#16a34a" }}>
-                  All Passengers Allocated
+                  All Riders Routed ({existingDayTrips.data.trips.length} Corridors)
                 </span>
                 <span style={{ color: "var(--text-3)" }}>·</span>
                 <span style={{ fontSize: 12, color: "var(--text-2)" }}>
-                  {existingDayTrips.data.trips.length} active trip(s) allocated for {date}. Corridors, stops, and Leaflet GPS route map are active below.
+                  {existingDayTrips.data.trips.length} active trip(s) allocated for {date}.
                 </span>
               </div>
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
@@ -3206,7 +3385,7 @@ export default function EtmsRoutePlanning() {
                   style={{ fontSize: 11.5, fontWeight: 700, height: 28, padding: "0 12px", background: "var(--brand, #ea580c)" }}
                   onClick={() => navigate(`/w/corporate_live/cab-allocation?date=${date}`)}
                 >
-                  Cab Allocation Desk ➔
+                  Cab Allocation Desk &rarr;
                 </button>
                 {unassignedDropCount > 0 && direction === "login" && (
                   <button
@@ -3237,14 +3416,14 @@ export default function EtmsRoutePlanning() {
               </div>
 
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "center" }}>
-                {date !== "2026-12-11" && (
+                {!cust.customers.length && (
                   <button
                     type="button"
                     className="btn small"
-                    style={{ fontSize: 11.5, fontWeight: 700, borderRadius: 6, border: "1px solid var(--brand, #ea580c)", background: "rgba(234, 88, 12, 0.08)", color: "var(--brand, #ea580c)", cursor: "pointer" }}
-                    onClick={() => setDate("2026-12-11")}
+                    style={{ fontSize: 11.5, fontWeight: 700, borderRadius: 6, border: "none", background: "#191922", color: "#ffffff", cursor: "pointer", padding: "0 12px" }}
+                    onClick={() => navigate("/corporate/clients")}
                   >
-                    📅 Switch to 11 Dec 2026 (738 Riders & Active Trips)
+                    + Register Corporate Client / Campus
                   </button>
                 )}
                 <button
@@ -3275,12 +3454,14 @@ export default function EtmsRoutePlanning() {
             </div>
           )}
         </div>
+              </>
       )}
 
       {/* 4. OPTIMIZED VRP PLAN RESULTS (HIGH-DENSITY CONSOLE) */}
       {activePlan && viewMode !== "roster" && (
         <>
-          {/* FLEET INVENTORY SHORTAGE WARNING BANNER */}
+          <div style={{ display: "flex", gap: 8, alignItems: "flex-start", marginBottom: 6, flexWrap: "wrap" }}>
+{/* FLEET INVENTORY SHORTAGE WARNING BANNER */}
           {(activePlan.garage_deficit || activePlan.summary?.fleet_sourcing?.garage_deficit) && (
             (() => {
               const def = activePlan.garage_deficit || activePlan.summary?.fleet_sourcing?.garage_deficit;
@@ -3290,8 +3471,8 @@ export default function EtmsRoutePlanning() {
                     background: "rgba(220, 38, 38, 0.08)",
                     border: "1.5px solid #dc2626",
                     borderRadius: 8,
-                    padding: "10px 14px",
-                    marginBottom: 12,
+                    padding: "4px 10px",
+                    marginBottom: 0, flex: 1, minWidth: 280,
                     display: "flex",
                     justifyContent: "space-between",
                     alignItems: "center",
@@ -3300,20 +3481,22 @@ export default function EtmsRoutePlanning() {
                   }}
                 >
                   <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
-                    <span style={{ fontSize: 20, marginTop: -2 }}>⚠️</span>
+                    <span style={{ fontSize: 13 }}></span>
                     <div>
                       <div style={{ fontSize: 13, fontWeight: 750, color: "#991b1b", display: "flex", alignItems: "center", gap: 6 }}>
-                        <span>Garage Inventory Shortage: {def.total_cabs_short} Cabs Deficit ({def.total_seats_short} Seats Needed)</span>
-                        <span style={{ fontSize: 10, background: "#dc2626", color: "#fff", padding: "1px 6px", borderRadius: 4, fontWeight: 700 }}>DEFICIT ALERT</span>
-                      </div>
-                      <div style={{ fontSize: 11.5, color: "#7f1d1d", marginTop: 3 }}>
-                        Active route demand exceeds available garage inventory &amp; 3-round driver duty limits. Add vehicles in Fleet Mix &amp; Stock or dispatch Market Spot Cabs.
-                        {def.shortage_details?.length > 0 && (
-                          <span style={{ marginLeft: 6, fontWeight: 600 }}>
-                            Shortfall: {def.shortage_details.map((s) => `${s.shortage}x ${s.label} (Need: ${s.needed}, Have: ${s.available})`).join(" · ")}
+                        <span>{def.total_cabs_short} Cabs Deficit ({def.total_seats_short} Seats)</span>
+                        {activePlan.fleet_shortage_warning && (
+                          <span style={{ fontSize: 11, fontWeight: 600, color: "#b91c1c" }}>
+                            • {activePlan.fleet_shortage_warning}
+                          </span>
+                        )}
+                        {activePlan.analytics?.fleet_utilization_pct != null && (
+                          <span style={{ fontSize: 11, fontWeight: 700, background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 999, padding: "1px 8px", color: "#991b1b" }}>
+                            {activePlan.analytics.fleet_utilization_pct}% Seat Utilization
                           </span>
                         )}
                       </div>
+                      
                     </div>
                   </div>
 
@@ -3341,7 +3524,7 @@ export default function EtmsRoutePlanning() {
                       }}
                       title="Open Fleet Mix & Stock to increase garage active quota or add market vendor cabs"
                     >
-                      ⚙️ Fix Stock in Fleet Mix ➔
+                      Fix Stock in Fleet Mix &rarr;
                     </button>
                   </div>
                 </div>
@@ -3351,13 +3534,13 @@ export default function EtmsRoutePlanning() {
 
           {/* OVERFLOW POOL SMART ALERT BOX (Zero Clutter, Clean Table on Expand) */}
           {activePlan.overflow_employees?.length > 0 && (
-            <div style={{ marginBottom: 10 }}>
+            <div style={{ marginBottom: 0, flex: 1, minWidth: 280 }}>
               <div
                 style={{
                   background: "rgba(217, 119, 6, 0.08)",
                   border: "1px solid rgba(217, 119, 6, 0.3)",
                   borderRadius: 6,
-                  padding: "6px 12px",
+                  padding: "4px 10px",
                   display: "flex",
                   justifyContent: "space-between",
                   alignItems: "center",
@@ -3367,13 +3550,11 @@ export default function EtmsRoutePlanning() {
                 }}
               >
                 <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11.5, overflow: "hidden", textOverflow: "ellipsis" }}>
-                  <span style={{ fontSize: 13 }}>⚠️</span>
+                  <span style={{ fontSize: 13 }}></span>
                   <strong style={{ color: "#b45309" }}>
-                    Routing Demand Alert: {activePlan.overflow_employees.length} Unassigned Outlier{activePlan.overflow_employees.length > 1 ? "s" : ""}
+                    {activePlan.overflow_employees.length} Unassigned Outlier{activePlan.overflow_employees.length > 1 ? "s" : ""}
                   </strong>
-                  <span style={{ color: "var(--text-3)", fontSize: 11, overflow: "hidden", textOverflow: "ellipsis" }}>
-                    · Active corridors reached max capacity. Dedicated feeder cab or market dispatch recommended to prevent detour delay.
-                  </span>
+                  
                 </div>
 
                 <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
@@ -3389,9 +3570,9 @@ export default function EtmsRoutePlanning() {
                       color: "var(--text-1)",
                       cursor: "pointer",
                     }}
-                    onClick={() => setShowOverflowDrawer((prev) => !prev)}
+                    onClick={() => setViewMode("roster")}
                   >
-                    {showOverflowDrawer ? "Hide Outliers ▲" : `View ${activePlan.overflow_employees.length} Outliers ▾`}
+                    Review ({activePlan.overflow_employees.length})
                   </button>
 
                   <button
@@ -3438,59 +3619,11 @@ export default function EtmsRoutePlanning() {
                 </div>
               </div>
 
-              {/* Collapsible Smart Drawer Table for Outlier Employees */}
-              {showOverflowDrawer && (
-                <div
-                  style={{
-                    marginTop: 6,
-                    background: "var(--surface)",
-                    border: "1px solid var(--line)",
-                    borderRadius: 6,
-                    padding: 8,
-                    maxHeight: 220,
-                    overflowY: "auto",
-                  }}
-                >
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6, paddingBottom: 4, borderBottom: "1px solid var(--line)" }}>
-                    <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text-3)", textTransform: "uppercase" }}>
-                      Spillover Outlier Passenger Manifest ({activePlan.overflow_employees.length} Total)
-                    </span>
-                    <span style={{ fontSize: 10.5, color: "var(--text-3)" }}>
-                      Assign separate cabs or adjust garage mix
-                    </span>
-                  </div>
-                  <table style={{ width: "100%", fontSize: 11, borderCollapse: "collapse" }}>
-                    <thead>
-                      <tr style={{ background: "var(--surface-2)", borderBottom: "1px solid var(--line)", height: 26 }}>
-                        <th style={{ width: 32, textAlign: "center", padding: "2px 4px" }}>#</th>
-                        <th style={{ width: "28%", textAlign: "left", padding: "2px 6px" }}>Passenger</th>
-                        <th style={{ width: "42%", textAlign: "left", padding: "2px 6px" }}>Stop Address</th>
-                        <th style={{ width: "15%", textAlign: "left", padding: "2px 6px" }}>Status</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {activePlan.overflow_employees.map((emp, i) => (
-                        <tr key={emp.employee_id || i} style={{ borderBottom: "1px solid var(--line)", height: 26 }}>
-                          <td style={{ textAlign: "center", color: "var(--text-3)", fontWeight: 700 }}>{i + 1}</td>
-                          <td style={{ padding: "2px 6px" }}>
-                            <strong>{emp.name}</strong> <span style={{ color: "var(--text-3)", fontSize: 10 }}>({emp.emp_code})</span>
-                          </td>
-                          <td style={{ padding: "2px 6px", color: "var(--text-2)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                            {emp.pickup_point || emp.home_address || "-"}
-                          </td>
-                          <td style={{ padding: "2px 6px" }}>
-                            <span style={{ fontSize: 10, padding: "1px 6px", borderRadius: 3, background: "#fef3c7", color: "#92400e", fontWeight: 700 }}>
-                              Unassigned Outlier
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
+              
+          
             </div>
           )}
+          </div>
 
           {activePlan.cross_branch_opportunities?.length > 0 && (
             <div style={{ background: "rgba(2, 132, 199, 0.08)", border: "1px solid rgba(2, 132, 199, 0.3)", borderRadius: 8, padding: "8px 14px", marginBottom: 10, fontSize: 11.5, color: "#0369a1", fontWeight: 600 }}>
@@ -3649,6 +3782,27 @@ export default function EtmsRoutePlanning() {
                 >
                   Low Pax ({filterCounts.low_occupancy})
                 </button>
+                {filterCounts.low_occupancy > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleMergeLowPax}
+                    style={{
+                      height: 26,
+                      padding: "0 9px",
+                      borderRadius: 14,
+                      fontSize: 11,
+                      fontWeight: 700,
+                      border: "1px solid #ea580c",
+                      background: "rgba(234, 88, 12, 0.08)",
+                      color: "#ea580c",
+                      cursor: "pointer",
+                      whiteSpace: "nowrap",
+                    }}
+                    title="Merge low-occupancy feeder corridors into nearby same-shift cabs"
+                  >
+                    Merge Low-Pax ({filterCounts.low_occupancy})
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -3699,7 +3853,7 @@ export default function EtmsRoutePlanning() {
                     style={{ height: 28, fontSize: 11.5, fontWeight: 700, padding: "0 12px", background: "var(--brand, #ea580c)" }}
                     onClick={() => navigate(`/w/corporate_live/cab-allocation?date=${date}`)}
                   >
-                    Cab Allocation Desk ➔
+                    Cab Allocation Desk &rarr;
                   </button>
                 </div>
               ) : selectedRoutesForBatch.size > 0 ? (
@@ -3729,13 +3883,13 @@ export default function EtmsRoutePlanning() {
                     }}
                     title={selectedRoutesValidation.reason || `Approve ${selectedRoutesForBatch.size} selected corridors and send to Cab Allocation Desk`}
                   >
-                    {!selectedRoutesValidation.canDispatch ? <span>⚠️</span> : <SvgBolt size={12} color="#ffffff" />}
+                    {!selectedRoutesValidation.canDispatch ? <span></span> : <SvgBolt size={12} color="#ffffff" />}
                     <span>
                       {committing
                         ? "Sending…"
                         : !selectedRoutesValidation.canDispatch
                         ? selectedRoutesValidation.blockerText
-                        : `✓ Approve Selected (${selectedRoutesForBatch.size}) ➔ Cab Allocation`}
+                        : `Approve Selected (${selectedRoutesForBatch.size}) -> Cab Allocation`}
                     </span>
                   </button>
                   <button
@@ -3784,13 +3938,13 @@ export default function EtmsRoutePlanning() {
                     }}
                     title={planAllValidation.reason || "Approve all corridors and send to Cab Allocation Desk"}
                   >
-                    {!planAllValidation.canDispatch ? <span>⚠️</span> : <SvgBolt size={12} color="#ffffff" />}
+                    {!planAllValidation.canDispatch ? <span></span> : <SvgBolt size={12} color="#ffffff" />}
                     <span>
                       {committing
                         ? "Sending…"
                         : !planAllValidation.canDispatch
                         ? planAllValidation.blockerText
-                        : `✓ Approve All (${activePlan.routes.length}) ➔ Cab Allocation`}
+                        : `Approve All (${activePlan.routes.length}) -> Cab Allocation`}
                     </span>
                   </button>
                   <button
@@ -3836,7 +3990,7 @@ export default function EtmsRoutePlanning() {
                   }}
                   title="Discard this AI route proposal and start over"
                 >
-                  ✕ Discard Plan
+                  Discard Plan
                 </button>
               )}
             </div>
@@ -3948,7 +4102,7 @@ export default function EtmsRoutePlanning() {
       {/* CUSTOM FLEET MIX & GARAGE INVENTORY MODAL */}
       {showFleetModal && (
         <Modal
-          title="⚡ Fleet Sizing & Garage Inventory Configuration"
+          title="Fleet Sizing & Garage Inventory Configuration"
           onClose={() => setShowFleetModal(false)}
         >
           <div style={{ display: "flex", flexDirection: "column", gap: 14, minWidth: 440 }}>
@@ -4187,7 +4341,7 @@ export default function EtmsRoutePlanning() {
                   }, 60);
                 }}
               >
-                ⚡ Apply &amp; Re-Optimize Routes ➔
+                Apply &amp; Re-Optimize Routes &rarr;
               </button>
             </div>
           </div>

@@ -12,7 +12,7 @@ import { useParams } from "react-router-dom";
  * Deliberately plain: big fields, no navigation, nothing that needs explaining
  * to someone standing next to a car.
  */
-const API = import.meta.env.VITE_API_BASE || "http://localhost:5055";
+const API = import.meta.env.VITE_API_BASE || "";
 
 async function lapi(path, body) {
   const res = await fetch(`${API}/log${path}`, {

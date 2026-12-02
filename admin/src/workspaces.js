@@ -99,8 +99,7 @@ export const WORKSPACES = {
         group: "Command & Control",
         icon: "activity",
         items: [
-          { label: "Transport Control Tower", to: "/w/corporate_live/transport-control-tower", key: "etms.tower", real: true, icon: "activity" },
-          { label: "Executive Scorecard", to: "/w/corporate_live/sla-scorecard", key: "etms.scorecard", real: true, icon: "chart" },
+          { label: "Transport Control Tower", to: "/w/corporate_live/transport-control-tower", key: "etms.tower", real: true, icon: "monitor" },
         ],
       },
       {
@@ -109,7 +108,6 @@ export const WORKSPACES = {
         items: [
           { label: "Employee Master", to: "/w/corporate_live/employee-master", key: "etms.employees", real: true, icon: "users" },
           { label: "Roster & Shifts", to: "/w/corporate_live/roster-shifts", key: "etms.roster", real: true, icon: "calendar" },
-          { label: "Route Making", to: "/w/corporate_live/route-making", key: "etms.routes", real: true, icon: "route" },
           { label: "Route Planning (AI)", to: "/w/corporate_live/route-planning", key: "etms.routes", real: true, icon: "route" },
         ],
       },
@@ -119,16 +117,13 @@ export const WORKSPACES = {
         items: [
           { label: "Cab Allocation", to: "/w/corporate_live/cab-allocation", key: "etms.allocation", real: true, icon: "car" },
           { label: "Dispatcher Tower", to: "/w/corporate_live/dispatcher-tower", key: "etms.dispatcher", real: true, icon: "monitor" },
-          { label: "Driver Mobile Cockpit", to: "/w/corporate_live/driver-cockpit", key: "etms.driver_app", real: true, icon: "phone" },
-          { label: "Employee Commute App", to: "/w/corporate_live/employee-tracking", key: "etms.passenger_app", real: true, icon: "pin" },
         ],
       },
       {
         group: "Safety & Compliance",
         icon: "shield",
         items: [
-          { label: "SOS & Incident Desk", to: "/w/corporate_live/sos-otp-boarding", key: "etms.sos", real: true, icon: "alert" },
-          { label: "Escort Guard Desk", to: "/w/corporate_live/escort-desk", key: "etms.escort_desk", real: true, icon: "shield" },
+          { label: "Safety & Escort Desk", to: "/w/corporate_live/sos-otp-boarding", key: "etms.sos", real: true, icon: "shield" },
         ],
       },
       {

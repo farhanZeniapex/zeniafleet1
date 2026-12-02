@@ -237,7 +237,7 @@ const uncrossWaypoints2Opt = (points) => {
 
 export default function EtmsRouteMakingMap({
   corridor,
-  hubCoord = [23.185768, 72.618352],
+  hubCoord = null,
   campusName = "Corporate Campus Hub",
   onStopDragEnd,
   selectedStopId,
@@ -268,6 +268,7 @@ export default function EtmsRouteMakingMap({
   const [avoidanceZones, setAvoidanceZones] = useState([]);
   const [customWaypoints, setCustomWaypoints] = useState([]);
   const [dismissedAiPill, setDismissedAiPill] = useState(false);
+  const [showUnrouted, setShowUnrouted] = useState(false);
 
   const drawRouteModeRef = useRef(drawRouteMode);
   const avoidanceModeRef = useRef(avoidanceMode);
@@ -318,6 +319,7 @@ export default function EtmsRouteMakingMap({
       waypointLayerGroupRef.current = L.layerGroup().addTo(map);
 
       mapInstanceRef.current = map;
+      window.__etmsRouteMap = map;
     }
 
     return () => {
@@ -534,8 +536,12 @@ export default function EtmsRouteMakingMap({
     layerGroup.clearLayers();
 
     // 1. ALWAYS Plot Campus Hub (even when 0 corridors exist!)
-    const hubLat = Number(corridor?.site?.lat || (Array.isArray(hubCoord) ? hubCoord[0] : null) || 23.185768);
-    const hubLng = Number(corridor?.site?.lng || (Array.isArray(hubCoord) ? hubCoord[1] : null) || 72.618352);
+    const hasValidHub = Boolean((corridor?.site?.lat && corridor?.site?.lng) || (Array.isArray(hubCoord) && hubCoord[0] && hubCoord[1]));
+    const hubLat = Number(corridor?.site?.lat || (Array.isArray(hubCoord) ? hubCoord[0] : null) || 22.5);
+    const hubLng = Number(corridor?.site?.lng || (Array.isArray(hubCoord) ? hubCoord[1] : null) || 72.9);
+    if (!hasValidHub && map) {
+      map.setView([22.5, 72.9], 6);
+    }
     if (!Number.isNaN(hubLat) && !Number.isNaN(hubLng)) {
       const hubMarker = L.marker([hubLat, hubLng], {
         icon: createStopIcon(0, false, false, false, true),
@@ -609,9 +615,9 @@ export default function EtmsRouteMakingMap({
       }).addTo(layerGroup);
 
       marker.bindTooltip(
-        `<div style="font-size:11px;font-weight:700;color:#0f172a;">Stop #${s.seq || idx + 1}: ${s.point_addr || s.name || "Stop"}</div>
-         <div style="font-size:10px;color:#64748b;">${s.passenger_name || s.name} · ${s.eta || "-"}</div>
-         ${isOutlier ? `<div style="font-size:10px;font-weight:800;color:#dc2626;margin-top:2px;">⚠️ OUTLIER: Located ${s.outlier_km || 50}km from Hub!</div>` : ""}
+        `<div style="font-size:11px;font-weight:700;color:#0f172a;">Stop #${s.stop_order || s.seq || idx + 1}: ${s.employee_name || s.etms_employee?.name || s.passenger_name || s.name || "Stop"}</div>
+         <div style="font-size:10px;color:#64748b;">${s.address || s.etms_employee?.pickup_point || s.point_addr || "Location"} · ${s.eta || "-"}</div>
+         ${isOutlier ? `<div style="font-size:10px;font-weight:800;color:#dc2626;margin-top:2px;">OUTLIER: Located ${s.outlier_km || 50}km from Hub!</div>` : ""}
          <div style="font-size:9.5px;color:#ea580c;margin-top:2px;">Drag pin to update location</div>`,
         { direction: "top", offset: [0, -14] }
       );
@@ -784,7 +790,7 @@ export default function EtmsRouteMakingMap({
             height: 36,
           }}
         >
-          <span style={{ fontSize: 13 }}>✏️</span>
+          <span style={{ fontSize: 13 }}></span>
           <span style={{ fontSize: 11, fontWeight: 800, color: "#f97316", whiteSpace: "nowrap" }}>
             {customWaypoints.length === 0
               ? "Click Map to Start (Point A)"
@@ -812,7 +818,7 @@ export default function EtmsRouteMakingMap({
                 whiteSpace: "nowrap",
               }}
             >
-              ⚡ Load Stops
+              Load Stops
             </button>
           )}
 
@@ -854,7 +860,7 @@ export default function EtmsRouteMakingMap({
                 whiteSpace: "nowrap",
               }}
             >
-              🗑️ Clear
+              Clear
             </button>
           )}
 
@@ -982,7 +988,7 @@ export default function EtmsRouteMakingMap({
             gap: 5,
           }}
         >
-          <span>✏️</span>
+          <span></span>
           <span>{drawRouteMode ? "Drawing Active..." : "Pencil: Draw Route"}</span>
         </button>
 
@@ -1058,7 +1064,7 @@ export default function EtmsRouteMakingMap({
             gap: 5,
           }}
         >
-          <span>⚠️</span>
+          <span></span>
           <span>{avoidanceMode ? "Click Map to Mark" : "Avoidance Zone"}</span>
         </button>
 
@@ -1110,6 +1116,28 @@ export default function EtmsRouteMakingMap({
 
         <button
           type="button"
+          onClick={() => setShowUnrouted?.((p) => !p)}
+          title="Toggle Unrouted Riders on Map"
+          style={{
+            border: "1px solid rgba(255, 255, 255, 0.2)",
+            background: showUnrouted ? "#ea580c" : "rgba(15, 23, 42, 0.88)",
+            backdropFilter: "blur(8px)",
+            color: "#ffffff",
+            fontSize: 11,
+            fontWeight: 700,
+            padding: "5px 10px",
+            borderRadius: 6,
+            cursor: "pointer",
+            display: "flex",
+            alignItems: "center",
+            gap: 4,
+          }}
+        >
+          <span>{showUnrouted ? "Hide Unrouted Riders" : "Show Unrouted Riders"}</span>
+        </button>
+
+        <button
+          type="button"
           onClick={handleResetView}
           title="Recenter & fit map view"
           style={{
@@ -1155,7 +1183,7 @@ export default function EtmsRouteMakingMap({
             animation: "fadeIn 0.2s ease-in-out",
           }}
         >
-          <span style={{ fontSize: 13, flexShrink: 0 }}>💡</span>
+          <span style={{ fontSize: 13, flexShrink: 0 }}></span>
           <span style={{ fontSize: 11, color: "#e2e8f0", fontWeight: 600 }}>
             {aiSuggestion.message}
           </span>

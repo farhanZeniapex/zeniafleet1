@@ -457,22 +457,6 @@ export default function DispatcherActiveCockpit({
           </button>
           <button
             type="button"
-            onClick={() => setViewTab("map")}
-            style={{
-              padding: "2px 8px",
-              fontSize: 11,
-              fontWeight: viewTab === "map" ? 700 : 500,
-              background: viewTab === "map" ? "#191922" : "transparent",
-              color: viewTab === "map" ? "#ffffff" : "var(--text-2)",
-              border: "none",
-              borderRadius: 3,
-              cursor: "pointer",
-            }}
-          >
-            Route Radar
-          </button>
-          <button
-            type="button"
             onClick={() => setViewTab("split")}
             style={{
               padding: "2px 8px",
@@ -485,7 +469,7 @@ export default function DispatcherActiveCockpit({
               cursor: "pointer",
             }}
           >
-            Split View
+            Unified Split View
           </button>
         </div>
 
@@ -501,7 +485,7 @@ export default function DispatcherActiveCockpit({
               const cleanPhone = phone.length === 10 ? `91${phone}` : phone;
               const shiftCode = detail.etms_shift?.code || "GEN";
               const veh = detail.fleet_vehicle?.registration_number || "";
-              const msg = `*ZeniaFleet Driver Run Sheet*\nTrip #${detail.id} · Shift ${shiftCode} (${detail.direction})\nVehicle: ${veh}\nStops: ${stops.length} Passengers\n\n👉 *Open Mobile Cockpit & GPS Navigation:*\n${link}`;
+              const msg = `*ZeniaFleet Driver Run Sheet*\nTrip #${detail.id} · Shift ${shiftCode} (${detail.direction})\nVehicle: ${veh}\nStops: ${stops.length} Passengers\n\n*Open Mobile Cockpit & GPS Navigation:*\n${link}`;
               const waUrl = cleanPhone
                 ? `https://api.whatsapp.com/send?phone=${cleanPhone}&text=${encodeURIComponent(msg)}`
                 : `https://api.whatsapp.com/send?text=${encodeURIComponent(msg)}`;

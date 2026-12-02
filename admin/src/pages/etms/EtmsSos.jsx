@@ -100,7 +100,7 @@ export default function EtmsSos() {
 
   const statusBadge = (s) => {
     const map = {
-      raised: { bg: "var(--bad-50, rgba(217, 54, 62, 0.08))", color: "var(--bad)", border: "#fecaca", label: "🚨 PANIC RAISED" },
+      raised: { bg: "var(--bad-50, rgba(217, 54, 62, 0.08))", color: "var(--bad)", border: "#fecaca", label: "PANIC RAISED" },
       acknowledged: { bg: "var(--warn-50, rgba(217, 122, 6, 0.08))", color: "var(--warn)", border: "var(--warn-50, rgba(217, 122, 6, 0.15))", label: "⏳ ACKNOWLEDGED" },
       resolved: { bg: "var(--ok-50, rgba(30, 142, 90, 0.08))", color: "var(--ok)", border: "var(--ok-50, rgba(30, 142, 90, 0.15))", label: "✓ RESOLVED" },
       false_alarm: { bg: "var(--surface-2)", color: "var(--text-3)", border: "var(--line)", label: "FALSE ALARM" },
@@ -155,7 +155,7 @@ export default function EtmsSos() {
             onClick={handleSimulateSos}
             title="Simulate realistic panic signal from employee app"
           >
-            {simulating ? "Triggering…" : "🚨 Simulate Panic SOS"}
+            {simulating ? "Triggering…" : <><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{verticalAlign:"-2px",marginRight:4}}><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>Simulate Panic SOS</>}
           </button>
           <button
             className="etms-btn etms-btn--primary"
@@ -179,7 +179,7 @@ export default function EtmsSos() {
       {activeRaised.length > 0 && (
         <div className="etms-banner etms-banner--bad" style={{ marginBottom: 20 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-            <span style={{ fontSize: 22 }}>🚨</span>
+            <span style={{ fontSize: 22 }}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{verticalAlign:"-2px",marginRight:4}}><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></span>
             <div>
               <div style={{ fontWeight: 700, fontSize: 14, color: "var(--text-1)" }}>
                 CRITICAL: {activeRaised.length} Active Panic Alert(s) Unacknowledged!
@@ -204,7 +204,7 @@ export default function EtmsSos() {
         <div className="etms-kpi">
           <div className="etms-kpi__top">
             <span className="etms-kpi__label">Active SOS Incidents</span>
-            <span className="etms-kpi__icon">🚨</span>
+            <span className="etms-kpi__icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{verticalAlign:"-2px",marginRight:4}}><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></span>
           </div>
           <div className="etms-kpi__value">
             {activeRaised.length} <span style={{ fontSize: 13, fontWeight: 500, color: "var(--text-3)" }}>/ {sosRows.length} Total</span>
@@ -218,7 +218,7 @@ export default function EtmsSos() {
         <div className="etms-kpi">
           <div className="etms-kpi__top">
             <span className="etms-kpi__label">Night Trips Monitored</span>
-            <span className="etms-kpi__icon">🌙</span>
+            <span className="etms-kpi__icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{verticalAlign:"-2px",marginRight:4}}><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg></span>
           </div>
           <div className="etms-kpi__value">
             {nightTrips.length}
@@ -232,7 +232,7 @@ export default function EtmsSos() {
         <div className="etms-kpi">
           <div className="etms-kpi__top">
             <span className="etms-kpi__label">Escort Missing (At-Risk)</span>
-            <span className="etms-kpi__icon">🛡️</span>
+            <span className="etms-kpi__icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{verticalAlign:"-2px",marginRight:4}}><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span>
           </div>
           <div className="etms-kpi__value">
             {criticalNightRuns.length}
@@ -246,7 +246,7 @@ export default function EtmsSos() {
         <div className="etms-kpi">
           <div className="etms-kpi__top">
             <span className="etms-kpi__label">Licensed Security Escorts</span>
-            <span className="etms-kpi__icon">👮</span>
+            <span className="etms-kpi__icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{verticalAlign:"-2px",marginRight:4}}><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span>
           </div>
           <div className="etms-kpi__value">
             {escorts.length}
@@ -264,19 +264,19 @@ export default function EtmsSos() {
           className={`etms-tab ${activeTab === "incidents" ? "active" : ""}`}
           onClick={() => setActiveTab("incidents")}
         >
-          🚨 Panic Incidents &amp; SLA Logs ({sosRows.length})
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{verticalAlign:"-2px",marginRight:4}}><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>Panic Incidents &amp; SLA Logs ({sosRows.length})
         </button>
         <button
           className={`etms-tab ${activeTab === "night_board" ? "active" : ""}`}
           onClick={() => setActiveTab("night_board")}
         >
-          🌙 Night Women-Safety Board ({nightTrips.length})
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{verticalAlign:"-2px",marginRight:4}}><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>Night Women-Safety Board ({nightTrips.length})
         </button>
         <button
           className={`etms-tab ${activeTab === "escorts" ? "active" : ""}`}
           onClick={() => setActiveTab("escorts")}
         >
-          🛡️ Security Escort Registry ({escorts.length})
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{verticalAlign:"-2px",marginRight:4}}><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>Security Escort Registry ({escorts.length})
         </button>
       </div>
 
@@ -287,7 +287,7 @@ export default function EtmsSos() {
 
           {!sosRows.length ? (
             <div className="empty" style={{ padding: "30px 0" }}>
-              No emergency panic alerts recorded. System is quiet and safe. Click "🚨 Simulate Panic SOS" to test response SLA.
+              No emergency panic alerts recorded. System is quiet and safe. Click "<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{verticalAlign:"-2px",marginRight:4}}><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>Simulate Panic SOS" to test response SLA.
             </div>
           ) : (
             <div className="table-wrap">
@@ -334,11 +334,11 @@ export default function EtmsSos() {
                           )}
                         </div>
                         <div className="sub" style={{ fontSize: 11 }}>
-                          📞 {s.employee?.phone || "-"}
+                          {s.employee?.phone || "-"}
                         </div>
                         {s.employee?.emergency_contact && (
                           <div style={{ fontSize: 11, color: "var(--brand)", marginTop: 2 }}>
-                            🆘 Next-of-Kin: <strong>{s.employee.emergency_contact}</strong>
+                            Next-of-Kin: <strong>{s.employee.emergency_contact}</strong>
                           </div>
                         )}
                         {s.map_url && (
@@ -348,7 +348,7 @@ export default function EtmsSos() {
                             rel="noreferrer"
                             style={{ fontSize: 11, color: "var(--brand)", textDecoration: "underline", display: "inline-block", marginTop: 2 }}
                           >
-                            📍 View Live GPS Pin on Google Maps ↗
+                            View Live GPS Pin on Google Maps ↗
                           </a>
                         )}
                       </td>
@@ -470,11 +470,11 @@ export default function EtmsSos() {
                         <strong style={{ fontSize: 15 }}>Trip #{n.trip_id}</strong>
                         <code>{n.slip_code}</code>
                         <span className="pill warn" style={{ fontSize: 10 }}>
-                          🌙 Night Shift
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{verticalAlign:"-2px",marginRight:4}}><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>Night Shift
                         </span>
                         {n.has_escort ? (
                           <span className="pill ok" style={{ fontSize: 10, fontWeight: 700 }}>
-                            🛡️ Escort Assigned
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{verticalAlign:"-2px",marginRight:4}}><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>Escort Assigned
                           </span>
                         ) : (
                           <span className="pill muted" style={{ fontSize: 10 }}>
@@ -501,7 +501,7 @@ export default function EtmsSos() {
                             display: "inline-block",
                           }}
                         >
-                          ⚠️ {n.risk_alert}
+                          {n.risk_alert}
                         </div>
                       )}
                     </div>
@@ -588,7 +588,7 @@ export default function EtmsSos() {
                     <tr key={esc.id}>
                       <td>#{esc.id}</td>
                       <td><strong>{esc.name}</strong></td>
-                      <td>📞 {esc.phone || "-"}</td>
+                      <td>{esc.phone || "-"}</td>
                       <td><span className="pill muted">{esc.gender === "F" ? "Female Guard" : "Male Guard"}</span></td>
                       <td>{esc.vendor_id ? `Agency #${esc.vendor_id}` : "Pulpit Security Services"}</td>
                       <td><span className="pill ok">Active on Roster</span></td>

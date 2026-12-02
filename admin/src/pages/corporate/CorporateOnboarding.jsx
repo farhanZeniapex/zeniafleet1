@@ -29,7 +29,7 @@ export const HOW = [
     ],
   },
   {
-    icon: "🚕", title: "Cab allotment",
+    icon: "car", title: "Cab allotment",
     body: [
       "A confirmed booking is allotted to whoever runs it: your own driver, or a vendor's cab.",
       ["Pay the driver - your driver drove it; pay them directly.",
