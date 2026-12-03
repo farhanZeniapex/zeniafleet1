@@ -306,6 +306,7 @@ router.post("/clients", async (req, res) => {
 router.patch("/clients/:id", async (req, res) => {
   const row = await models.customers.findOne({ where: sc(req, { id: req.params.id }) });
   if (!row) return fail(res, 404, "Client not found");
+  const prevClientName = String(row.name || "").trim();
   const data = { updated_at: new Date() };
   const DATE_FIELDS = new Set(["contract_start", "contract_end", "rate_card_effective"]);
   for (const f of ["name", "entity_type", "gstin", "pan", "address", "home_state", "service_types", "billing_cycle",
@@ -329,9 +330,21 @@ router.patch("/clients/:id", async (req, res) => {
       const siteAddr = data.address || row.address;
       const coords = await resolveSiteCoords(siteAddr);
       if (site) {
+        let nextSiteName = site.name || `${row.name} - Main Campus`;
+        if (data.name !== undefined && row.name) {
+          const curSiteName = String(site.name || "").trim();
+          const newClientName = String(row.name).trim();
+          if (!curSiteName || (prevClientName && curSiteName.toLowerCase() === prevClientName.toLowerCase())) {
+            nextSiteName = `${newClientName} - Main Campus`;
+          } else if (prevClientName && curSiteName.toLowerCase().startsWith(`${prevClientName.toLowerCase()} - `)) {
+            nextSiteName = `${newClientName}${curSiteName.slice(prevClientName.length)}`;
+          } else if (prevClientName && curSiteName.toLowerCase().startsWith(`${prevClientName.toLowerCase()} · `)) {
+            nextSiteName = `${newClientName}${curSiteName.slice(prevClientName.length)}`;
+          }
+        }
         await site.update({
           address: siteAddr || site.address,
-          name: site.name || `${row.name} - Main Campus`,
+          name: nextSiteName,
           lat: coords.lat || site.lat,
           lng: coords.lng || site.lng,
         });

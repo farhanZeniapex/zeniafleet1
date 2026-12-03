@@ -800,6 +800,9 @@ export default function EtmsRoster() {
           flexWrap: "wrap",
           gap: 10,
           marginBottom: 10,
+          position: "relative",
+          zIndex: 40,
+          overflow: "visible",
         }}
       >
         {/* Left: Title, Badge, Client & Campus Dropdowns */}
@@ -872,7 +875,7 @@ export default function EtmsRoster() {
         {/* Right: Consolidated Action Buttons Strip */}
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
           {/* 1. Manage Commute Grouped Dropdown */}
-          <div ref={manageMenuRef} style={{ position: "relative" }}>
+          <div ref={manageMenuRef} style={{ position: "relative", zIndex: 45 }}>
             <button
               type="button"
               className="btn small"
@@ -907,8 +910,8 @@ export default function EtmsRoster() {
                   background: "var(--surface)",
                   border: "1px solid var(--line)",
                   borderRadius: 10,
-                  boxShadow: "0 8px 24px rgba(0,0,0,0.12)",
-                  zIndex: 100,
+                  boxShadow: "0 10px 28px rgba(0,0,0,0.14)",
+                  zIndex: 120,
                   padding: 4,
                   fontSize: 12,
                 }}
@@ -1252,7 +1255,7 @@ export default function EtmsRoster() {
           overflow: "visible",
           boxShadow: "0 1px 3px rgba(0,0,0,0.03)",
           position: "relative",
-          zIndex: 100,
+          zIndex: 20,
         }}
       >
         {/* Commute Dates (Smart Range Calendar) */}

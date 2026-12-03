@@ -38,6 +38,7 @@ export default function EtmsTower() {
 
   // UI state
   const [selectedTripId, setSelectedTripId] = useState(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [selectedCorridorId, setSelectedCorridorId] = useState(null);
   const [clientFilter, setClientFilter] = useState("all");
   const [shiftFilter, setShiftFilter] = useState("all");
@@ -777,11 +778,11 @@ export default function EtmsTower() {
             }}
           />
 
-          {/* Slide-over Detailed Corridor Drawer */}
-          {activeSelectedCorridor && (
+          {/* Slide-over Detailed Corridor Drawer (closing keeps corridor selected on map) */}
+          {drawerOpen && activeSelectedCorridor && (
             <EtmsCorridorDrawer
               corridor={activeSelectedCorridor}
-              onClose={() => setSelectedCorridorId(null)}
+              onClose={() => setDrawerOpen(false)}
               onNoShowAction={handleNoShowAction}
               onBreakdownRescue={handleBreakdownRescue}
             />
@@ -944,7 +945,7 @@ export default function EtmsTower() {
                           <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
                             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>
                             <span style={{ fontFamily: "monospace", fontWeight: 700, color: "var(--text-1)" }}>{vehReg}</span>
-                            <span>({vehModel})</span>
+                            {vehModel && vehModel !== vehReg && <span>({vehModel})</span>}
                           </span>
                           <span>·</span>
                           <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
@@ -971,17 +972,19 @@ export default function EtmsTower() {
                       </div>
                     </div>
 
-                    {/* Smart Vehicle & Seat Allocation Occupancy Bar */}
-                    <div style={{ marginBottom: 6, background: "var(--surface-2)", borderRadius: 6, padding: "5px 8px" }}>
-                      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10.5, marginBottom: 3 }}>
+                    {/* Compact Seat & Boarding Summary */}
+                    <div style={{ marginBottom: 5, background: "var(--surface-2)", borderRadius: 6, padding: "4px 8px" }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 10, marginBottom: 3, gap: 6 }}>
                         <span style={{ fontWeight: 600, color: "var(--text-2)" }}>
-                          Seat Allocation: <strong>{vehOccupied} / {vehCapacity} Seats</strong>
+                          Seats: <strong>{vehOccupied}/{vehCapacity}</strong> ({occRate}%) · Onboard: <strong>{boardedCount}/{stops.length}</strong>
                         </span>
-                        <span style={{ fontWeight: 700, color: occRate >= 80 ? "var(--ok, #16a34a)" : "var(--brand, #ea580c)" }}>
-                          {occRate}% Filled
-                        </span>
+                        {stops.length > boardedCount && (
+                          <span style={{ color: isDelayed ? "#d97706" : "var(--brand, #ea580c)", fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                            Next: {stops.find((s) => s.status !== "boarded")?.passenger_name || `#${boardedCount + 1}`}
+                          </span>
+                        )}
                       </div>
-                      <div style={{ height: 5, background: "var(--line)", borderRadius: 999, overflow: "hidden" }}>
+                      <div style={{ height: 4, background: "var(--line)", borderRadius: 999, overflow: "hidden" }}>
                         <div
                           style={{
                             height: "100%",
@@ -991,41 +994,6 @@ export default function EtmsTower() {
                             transition: "width 0.3s ease",
                           }}
                         />
-                      </div>
-                    </div>
-
-                    {/* Rider Boarding Micro-Stepper */}
-                    <div style={{ marginBottom: 6, padding: "5px 8px", background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 6 }}>
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 10, color: "var(--text-3)", marginBottom: 4 }}>
-                        <span>
-                          Rider Boarding: <strong style={{ color: "var(--text-1)" }}>{boardedCount} of {stops.length} Onboard</strong>
-                        </span>
-                        {stops.length > boardedCount && (
-                          <span style={{ color: isDelayed ? "#d97706" : "var(--brand, #ea580c)", fontWeight: 700 }}>
-                            Next: {stops.find((s) => s.status !== "boarded")?.passenger_name || `Stop #${boardedCount + 1}`}
-                          </span>
-                        )}
-                      </div>
-                      <div style={{ display: "flex", gap: 3, height: 4 }}>
-                        {stops.length > 0 ? (
-                          stops.map((s, sIdx) => {
-                            const isB = s.status === "boarded";
-                            const isNext = !isB && sIdx === boardedCount;
-                            return (
-                              <div
-                                key={sIdx}
-                                style={{
-                                  flex: 1,
-                                  borderRadius: 2,
-                                  background: isB ? "#16a34a" : isNext ? (isDelayed ? "#d97706" : "var(--brand, #ea580c)") : "var(--line)",
-                                }}
-                                title={`${s.passenger_name || `Stop ${sIdx + 1}`}: ${isB ? "Boarded" : isNext ? "Next Stop" : "Upcoming"}`}
-                              />
-                            );
-                          })
-                        ) : (
-                          <div style={{ flex: 1, background: "var(--line)", borderRadius: 2 }} />
-                        )}
                       </div>
                     </div>
 
@@ -1094,6 +1062,7 @@ export default function EtmsTower() {
                           onClick={(e) => {
                             e.stopPropagation();
                             setSelectedCorridorId(c.id);
+                            setDrawerOpen(false);
                           }}
                           className="btn small ghost"
                           style={{ padding: "1px 6px", fontSize: 10, height: 22 }}
@@ -1105,6 +1074,7 @@ export default function EtmsTower() {
                           onClick={(e) => {
                             e.stopPropagation();
                             setSelectedCorridorId(c.id);
+                            setDrawerOpen(true);
                           }}
                           className="btn small primary"
                           style={{ padding: "1px 8px", fontSize: 10, height: 22 }}

@@ -27,6 +27,7 @@ module.exports = (sequelize, DataTypes) => {
     pickup_point: { type: DataTypes.STRING(240), allowNull: true },
     pickup_lat: { type: DataTypes.DECIMAL(10, 7), allowNull: true },
     pickup_lng: { type: DataTypes.DECIMAL(10, 7), allowNull: true },
+    geo_status: { type: DataTypes.STRING(32), allowNull: false, defaultValue: "VERIFIED" },
     // Shift assignment — links employee to their usual shift for roster auto-fill
     // e.g. "NIGHT-0230", "GEN-0900", "MOR-0700"
     shift_code: { type: DataTypes.STRING(48), allowNull: true },

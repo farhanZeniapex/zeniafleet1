@@ -1,6 +1,7 @@
 import React from "react";
 import { useNavigate } from "react-router-dom";
 import { VehicleBadge, EscortPill, fmtPhone, cleanCorridorName } from "../_shared.jsx";
+import { formatDurationHm } from "./shiftUtils.jsx";
 import {
   SvgCar,
   SvgUser,
@@ -14,7 +15,7 @@ import {
 import EtmsRouteLeafletMap from "../EtmsRouteLeafletMap.jsx";
 
 function fmtEtaShort(eta) {
-  if (!eta) return "08:30 AM";
+  if (!eta) return "-";
   const str = String(eta).trim();
   if (/^\d{1,2}:\d{2}(\s?[AP]M)?$/i.test(str)) return str;
   const d = new Date(str);
@@ -47,6 +48,7 @@ export default function RoutePlanningInspector({
   onUpdateVehicleDriver = () => {},
   isLedgerCollapsed = false,
   onToggleLedgerCollapse = null,
+  pairedPartner = null,
 }) {
   const navigate = useNavigate();
   const [focusedStop, setFocusedStop] = React.useState(null);
@@ -86,7 +88,7 @@ export default function RoutePlanningInspector({
       lat: Number(site.lat),
       lng: Number(site.lng),
       kind: isLogout ? "site_pickup" : "site_drop",
-      eta: isLogout ? "Departure" : (route.est_duration_mins ? `+${route.est_duration_mins}m` : "Office Arrival"),
+      eta: isLogout ? "Departure" : ((route.duration_min ?? route.est_duration_mins) ? `+${formatDurationHm(route.duration_min ?? route.est_duration_mins)}` : "Office Arrival"),
     } : null;
 
     if (!campusStop) return raw;
@@ -102,6 +104,7 @@ export default function RoutePlanningInspector({
 
   return (
     <div
+      className="min-w-0"
       style={{
         display: "flex",
         flexDirection: "column",
@@ -112,19 +115,16 @@ export default function RoutePlanningInspector({
         boxSizing: "border-box",
       }}
     >
-      {/* 1. ULTRA-COMPACT SMART CONTROL STRIP (Single Line, 0 Wasted Space) */}
+      {/* 1. COMPACT 2-ROW SMART CONTROL STRIP */}
       <div
         style={{
           background: "var(--surface)",
           borderRadius: 8,
           border: isOvercapacity ? "1.5px solid #f87171" : "1px solid var(--line)",
-          padding: "5px 10px",
+          padding: "7px 10px",
           display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          flexWrap: "wrap",
+          flexDirection: "column",
           gap: 6,
-          minHeight: 36,
           width: "100%",
           maxWidth: "100%",
           minWidth: 0,
@@ -132,168 +132,103 @@ export default function RoutePlanningInspector({
           boxShadow: "0 1px 3px rgba(0,0,0,0.03)",
         }}
       >
-        {/* Left: Corridor Identity · Direction · Capacity · Sized Vehicle */}
-        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", minWidth: 0 }}>
-          <span
-            style={{
-              width: 8,
-              height: 8,
-              borderRadius: "50%",
-              background: palette.stroke,
-              flexShrink: 0,
-            }}
-          />
-          <strong style={{ color: "var(--ink)", fontSize: 12.5, whiteSpace: "nowrap" }}>
-            Corridor {route.route_index}
-          </strong>
-          <span
-            style={{
-              fontSize: 10,
-              fontWeight: 700,
-              background: "var(--surface-2)",
-              color: "var(--text-2)",
-              border: "1px solid var(--line)",
-              padding: "1px 6px",
-              borderRadius: 4,
-              flexShrink: 0,
-            }}
-          >
-            {isLogout ? "Drop" : "Pickup"}
-          </span>
-          <span
-            style={{
-              fontFamily: "'IBM Plex Mono', monospace",
-              fontWeight: 700,
-              fontSize: 10.5,
-              color: isOvercapacity ? "#dc2626" : "var(--ink)",
-              background: isOvercapacity ? "#fee2e2" : "var(--surface-2)",
-              border: isOvercapacity ? "1px solid #f87171" : "1px solid var(--line)",
-              padding: "1px 6px",
-              borderRadius: 4,
-            }}
-          >
-            {assignedCount}/{seatsCapacity} Pax
-          </span>
-          <span style={{ color: "var(--text-3)", fontSize: 11 }}>
-            {route.distance_km} km · {route.est_duration_mins}m
-          </span>
-          <span
-            style={{
-              fontFamily: "inherit",
-              fontWeight: 650,
-              fontSize: 10.5,
-              padding: "1px 6px",
-              borderRadius: 4,
-              background: "var(--surface-2)",
-              color: "var(--text-2)",
-              border: "1px solid var(--line)",
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 4,
-              whiteSpace: "nowrap",
-            }}
-            title="Vehicle sized for this corridor by AI router"
-          >
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{verticalAlign:"-2px",marginRight:4}}><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/></svg>
-            <span>{route.vehicle_class || `${seatsCapacity}S Fleet`}</span>
-          </span>
-          {hasEscort && (
+        {/* Row 1: Corridor Identity (Left) + Approve Action (Top-Right) */}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 8,
+            flexWrap: "wrap",
+            width: "100%",
+            minWidth: 0,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap", minWidth: 0 }}>
+            <span
+              style={{
+                width: 8,
+                height: 8,
+                borderRadius: "50%",
+                background: palette.stroke,
+                flexShrink: 0,
+              }}
+            />
+            <strong style={{ color: "var(--ink)", fontSize: 12.5, whiteSpace: "nowrap" }}>
+              Route {route.route_index}
+            </strong>
             <span
               style={{
                 fontSize: 10,
                 fontWeight: 700,
-                color: "#9333ea",
-                background: "rgba(147, 51, 234, 0.1)",
-                border: "1px solid #d8b4fe",
-                padding: "1px 5px",
+                background: "var(--surface-2)",
+                color: "var(--text-2)",
+                border: "1px solid var(--line)",
+                padding: "1px 6px",
+                borderRadius: 4,
+                flexShrink: 0,
+              }}
+            >
+              {isLogout ? "Drop" : "Pickup"}
+            </span>
+            <span
+              style={{
+                fontFamily: "'IBM Plex Mono', monospace",
+                fontWeight: 700,
+                fontSize: 10.5,
+                color: isOvercapacity ? "#dc2626" : "var(--ink)",
+                background: isOvercapacity ? "#fee2e2" : "var(--surface-2)",
+                border: isOvercapacity ? "1px solid #f87171" : "1px solid var(--line)",
+                padding: "1px 6px",
                 borderRadius: 4,
               }}
             >
-              Escort
+              {assignedCount}/{seatsCapacity} Pax
             </span>
-          )}
-        </div>
-
-        {/* Right: View Switchers · Map Mode · Corridor Action */}
-        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", flexShrink: 0 }}>
-
-          {/* View Mode */}
-          <div style={{ display: "inline-flex", background: "var(--surface-2)", borderRadius: 5, padding: 1.5, border: "1px solid var(--line)" }}>
-            <button
-              type="button"
-              style={{
-                padding: "2px 7px",
-                fontSize: 10.5,
-                fontWeight: 700,
-                background: inspectorView === "map" ? "var(--wl-primary, #0284c7)" : "transparent",
-                color: inspectorView === "map" ? "#ffffff" : "var(--text-2)",
-                border: "none",
-                borderRadius: 3.5,
-                cursor: "pointer",
-              }}
-              onClick={() => setInspectorView("map")}
-              title="Full Map View"
-            >
-              Map & Corridors
-            </button>
-            <button
-              type="button"
-              style={{
-                padding: "2px 7px",
-                fontSize: 10.5,
-                fontWeight: 700,
-                background: inspectorView === "manifest" ? "var(--wl-primary, #0284c7)" : "transparent",
-                color: inspectorView === "manifest" ? "#ffffff" : "var(--text-2)",
-                border: "none",
-                borderRadius: 3.5,
-                cursor: "pointer",
-              }}
-              onClick={() => setInspectorView("manifest")}
-              title="Passenger Boarding Manifest"
-            >
-              Manifest ({stops.length})
-            </button>
-          </div>
-
-          {/* Street / Topo */}
-          <div style={{ display: "inline-flex", background: "var(--surface-2)", borderRadius: 5, padding: 1.5, border: "1px solid var(--line)" }}>
-            <button
-              type="button"
-              style={{
-                padding: "2px 7px",
-                fontSize: 10.5,
-                fontWeight: 700,
-                background: mapMode === "street" ? "var(--ink)" : "transparent",
-                color: mapMode === "street" ? "#ffffff" : "var(--text-2)",
-                border: "none",
-                borderRadius: 3.5,
-                cursor: "pointer",
-              }}
-              onClick={() => setMapMode("street")}
-            >
-              Street
-            </button>
-            <button
-              type="button"
-              style={{
-                padding: "2px 7px",
-                fontSize: 10.5,
-                fontWeight: 700,
-                background: mapMode === "topo" ? "var(--ink)" : "transparent",
-                color: mapMode === "topo" ? "#ffffff" : "var(--text-2)",
-                border: "none",
-                borderRadius: 3.5,
-                cursor: "pointer",
-              }}
-              onClick={() => setMapMode("topo")}
-            >
-              Topo
-            </button>
-          </div>
-
-          {/* Action */}
-          {route.is_allocated ? (
+            <span style={{ color: "var(--text-3)", fontSize: 11, whiteSpace: "nowrap" }}>
+              {route.distance_km} km · {formatDurationHm(route.duration_min ?? route.est_duration_mins)}
+            </span>
             <span
+              style={{
+                fontFamily: "inherit",
+                fontWeight: 650,
+                fontSize: 10.5,
+                padding: "1px 6px",
+                borderRadius: 4,
+                background: "var(--surface-2)",
+                color: "var(--text-2)",
+                border: "1px solid var(--line)",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 4,
+                whiteSpace: "nowrap",
+              }}
+              title="Vehicle sized for this corridor by AI router"
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{verticalAlign:"-2px",marginRight:4}}><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/></svg>
+              <span>{route.vehicle_class || `${seatsCapacity}S Fleet`}</span>
+            </span>
+            {hasEscort && (
+              <span
+                style={{
+                  fontSize: 10,
+                  fontWeight: 700,
+                  color: "#9333ea",
+                  background: "rgba(147, 51, 234, 0.1)",
+                  border: "1px solid #d8b4fe",
+                  padding: "1px 5px",
+                  borderRadius: 4,
+                }}
+              >
+                Escort
+              </span>
+            )}
+          </div>
+
+          {/* Primary Action pinned on Row 1 Right */}
+          {route.is_approved || route.is_allocated ? (
+            <span
+              className="shrink-0"
               style={{
                 background: "var(--surface-2)",
                 color: "var(--ink)",
@@ -307,10 +242,11 @@ export default function RoutePlanningInspector({
                 display: "inline-flex",
                 alignItems: "center",
                 gap: 4,
+                flexShrink: 0,
               }}
             >
-              <span style={{ width: 5, height: 5, borderRadius: "50%", background: route.trip_status === "on_trip" ? "#16a34a" : "#ea580c" }} />
-              <span>{route.trip_status || "Allocated"} · #{route.trip_id}</span>
+              <span style={{ width: 5, height: 5, borderRadius: "50%", background: "#059669" }} />
+              <span>Approved · Trip #{route.trip_id || route.trip_number || route.route_index}</span>
             </span>
           ) : (
             <button
@@ -320,6 +256,7 @@ export default function RoutePlanningInspector({
                 onApproveRoute(route);
               }}
               disabled={committing || hasBlocker}
+              className="shrink-0"
               style={{
                 background: hasBlocker ? "var(--surface-2)" : "var(--brand, #ea580c)",
                 color: hasBlocker ? "var(--text-4, #94a3b8)" : "#ffffff",
@@ -332,6 +269,7 @@ export default function RoutePlanningInspector({
                 display: "inline-flex",
                 alignItems: "center",
                 gap: 4,
+                flexShrink: 0,
                 boxShadow: hasBlocker ? "none" : "0 1px 3px rgba(234, 88, 12, 0.25)",
               }}
               title="Approve corridor and send to Cab Allocation Desk"
@@ -340,6 +278,148 @@ export default function RoutePlanningInspector({
               <span>{committing ? "Sending…" : "Approve →"}</span>
             </button>
           )}
+        </div>
+
+        {/* Row 2: Paired Leg Toggle (Left) + View/Map Switches (Right) */}
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "flex-end",
+            gap: 8,
+            width: "100%",
+            minWidth: 0,
+          }}
+        >
+          {pairedPartner && (
+            <div style={{ display: "inline-flex", background: "var(--surface-2)", borderRadius: 5, padding: 1.5, border: "1px solid var(--line)" }}>
+              {(() => {
+                const inLeg = !isLogout ? { idx: routeIndex, time: route.leg_time || "10:00 AM" } : { idx: pairedPartner.originalIndex, time: pairedPartner.leg_time || "10:00 AM" };
+                const outLeg = isLogout ? { idx: routeIndex, time: route.leg_time || "07:01 PM" } : { idx: pairedPartner.originalIndex, time: pairedPartner.leg_time || "07:01 PM" };
+                return (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => onSelectRoute(inLeg.idx)}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 4,
+                        padding: "2px 8px",
+                        fontSize: 10.5,
+                        fontWeight: 700,
+                        border: "none",
+                        borderRadius: 3.5,
+                        cursor: "pointer",
+                        background: !isLogout ? "#059669" : "transparent",
+                        color: !isLogout ? "#ffffff" : "#065f46",
+                      }}
+                    >
+                      <span style={{ width: 6, height: 6, borderRadius: "50%", background: !isLogout ? "#ffffff" : "#10b981" }} />
+                      Morning Pickup ({inLeg.time})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onSelectRoute(outLeg.idx)}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 4,
+                        padding: "2px 8px",
+                        fontSize: 10.5,
+                        fontWeight: 700,
+                        border: "none",
+                        borderRadius: 3.5,
+                        cursor: "pointer",
+                        background: isLogout ? "#ea580c" : "transparent",
+                        color: isLogout ? "#ffffff" : "#c2410c",
+                      }}
+                    >
+                      <span style={{ width: 6, height: 6, borderRadius: "50%", background: isLogout ? "#ffffff" : "#f97316" }} />
+                      Evening Drop ({outLeg.time})
+                    </button>
+                  </>
+                );
+              })()}
+            </div>
+          )}
+
+          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+            {/* View Mode */}
+            <div style={{ display: "inline-flex", background: "var(--surface-2)", borderRadius: 5, padding: 1.5, border: "1px solid var(--line)" }}>
+              <button
+                type="button"
+                style={{
+                  padding: "2px 7px",
+                  fontSize: 10.5,
+                  fontWeight: 700,
+                  background: inspectorView === "map" ? "var(--wl-primary, #0284c7)" : "transparent",
+                  color: inspectorView === "map" ? "#ffffff" : "var(--text-2)",
+                  border: "none",
+                  borderRadius: 3.5,
+                  cursor: "pointer",
+                }}
+                onClick={() => setInspectorView("map")}
+                title="Full Map View"
+              >
+                Map & Routes
+              </button>
+              <button
+                type="button"
+                style={{
+                  padding: "2px 7px",
+                  fontSize: 10.5,
+                  fontWeight: 700,
+                  background: inspectorView === "manifest" ? "var(--wl-primary, #0284c7)" : "transparent",
+                  color: inspectorView === "manifest" ? "#ffffff" : "var(--text-2)",
+                  border: "none",
+                  borderRadius: 3.5,
+                  cursor: "pointer",
+                }}
+                onClick={() => setInspectorView("manifest")}
+                title="Passenger Boarding Manifest"
+              >
+                Manifest ({stops.length})
+              </button>
+            </div>
+
+            {/* Street / Topo */}
+            <div style={{ display: "inline-flex", background: "var(--surface-2)", borderRadius: 5, padding: 1.5, border: "1px solid var(--line)" }}>
+              <button
+                type="button"
+                style={{
+                  padding: "2px 7px",
+                  fontSize: 10.5,
+                  fontWeight: 700,
+                  background: mapMode === "street" ? "var(--ink)" : "transparent",
+                  color: mapMode === "street" ? "#ffffff" : "var(--text-2)",
+                  border: "none",
+                  borderRadius: 3.5,
+                  cursor: "pointer",
+                }}
+                onClick={() => setMapMode("street")}
+              >
+                Street
+              </button>
+              <button
+                type="button"
+                style={{
+                  padding: "2px 7px",
+                  fontSize: 10.5,
+                  fontWeight: 700,
+                  background: mapMode === "topo" ? "var(--ink)" : "transparent",
+                  color: mapMode === "topo" ? "#ffffff" : "var(--text-2)",
+                  border: "none",
+                  borderRadius: 3.5,
+                  cursor: "pointer",
+                }}
+                onClick={() => setMapMode("topo")}
+              >
+                Topo
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -360,7 +440,7 @@ export default function RoutePlanningInspector({
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12, flexWrap: "wrap", gap: 8 }}>
             <div>
               <strong style={{ fontSize: 13, color: "var(--ink)", textTransform: "uppercase", letterSpacing: "0.03em" }}>
-                Corridor {route.route_index} · Boarding & Passenger Manifest ({stops.length} Pax)
+                Route {route.route_index} · Boarding & Passenger Manifest ({stops.length} Pax)
               </strong>
               <div style={{ fontSize: 11, color: "var(--text-3)", marginTop: 2 }}>
                 {isLogout ? "Office Departure Hub:" : "Campus Arrival Hub:"} <strong>{plan?.site?.name || "Capitol Icon Campus"}</strong> · Flow: {isLogout ? "Office ➔ Evening Drops" : "Morning Pickups ➔ Office"}
@@ -409,7 +489,7 @@ export default function RoutePlanningInspector({
                     const displaySeq = isCampus ? "Hub" : (s.seq > 0 ? s.seq : passSeq);
                     const isFemale = s.gender === "F" || s.is_female;
                     const stopAddr = s.address || s.point_addr || "Pickup Point";
-                    const formattedTime = fmtEtaShort(s.eta);
+                    const formattedTime = fmtEtaShort(s.eta_time || s.eta);
 
                     return (
                       <tr
@@ -640,7 +720,7 @@ export default function RoutePlanningInspector({
                   const displaySeq = isCampus ? "Hub" : (s.seq > 0 ? s.seq : passSeq);
                   const isFemale = s.gender === "F" || s.is_female;
                   const isStopHovered = hoveredStop?.employee_id === s.employee_id;
-                  const formattedTime = fmtEtaShort(s.eta);
+                  const formattedTime = fmtEtaShort(s.eta_time || s.eta);
 
                   return (
                     <div
@@ -922,7 +1002,7 @@ export default function RoutePlanningInspector({
                     const displaySeq = isCampus ? "Hub" : (s.seq > 0 ? s.seq : passSeq);
                     const isFemale = s.gender === "F" || s.is_female;
                     const isStopHovered = hoveredStop?.employee_id === s.employee_id;
-                    const formattedTime = fmtEtaShort(s.eta);
+                    const formattedTime = fmtEtaShort(s.eta_time || s.eta);
 
                     return (
                       <div

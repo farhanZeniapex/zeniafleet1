@@ -9,8 +9,14 @@ import "leaflet.markercluster/dist/MarkerCluster.Default.css";
 import { getSnappedRoadRoute, estimateDeadReckoningPosition } from "./etmsRouting.js";
 
 function formatShortLocation(address = "", city = "") {
-  const target = `${address || ""} ${city || ""}`.trim();
+  const addrStr = String(address || "").trim();
+  const cityStr = String(city || "").trim();
+  const target =
+    addrStr && cityStr && !addrStr.toLowerCase().includes(cityStr.toLowerCase())
+      ? `${addrStr}, ${cityStr}`
+      : (addrStr || cityStr);
   if (!target) return "Gandhinagar / Ahmedabad";
+  const clip = (s) => (s.length > 36 ? `${s.slice(0, 34).trim()}…` : s);
 
   // Specific locality detection (instant clean recognition)
   if (/adalaj/i.test(target)) return "Adalaj, Gandhinagar";
@@ -32,7 +38,7 @@ function formatShortLocation(address = "", city = "") {
     .map((p) => p.trim())
     .filter(Boolean);
 
-  if (parts.length <= 2) return target;
+  if (parts.length <= 2) return clip(target);
 
   const clean = parts.filter(
     (p) =>
@@ -42,10 +48,10 @@ function formatShortLocation(address = "", city = "") {
   );
 
   if (clean.length >= 2) {
-    return clean.slice(-2).join(", ");
+    return clip(clean.slice(-2).join(", "));
   }
-  if (clean.length === 1) return clean[0];
-  return parts.slice(-2).join(", ");
+  if (clean.length === 1) return clip(clean[0]);
+  return clip(parts.slice(-2).join(", "));
 }
 
 function formatShortHubLabel(name = "") {
@@ -98,6 +104,7 @@ export default function EtmsStreetRadarMap({
   // Debounce for double‑tap prevention (300 ms)
   const lastTapRef = useRef(0);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [fsCardClosed, setFsCardClosed] = useState(false);
   const routeCacheRef = useRef({});
   const wrapperRef = useRef(null);
   const mapContainerRef = useRef(null);
@@ -151,7 +158,8 @@ export default function EtmsStreetRadarMap({
         }
 
         // Prefer backend pre-computed OSRM geometry (eliminates client-side OSRM rate limits)
-        if (Array.isArray(corr.snapped_polyline) && corr.snapped_polyline.length > 2) {
+        const minSnappedPts = Math.max(12, (corr.stops?.length || 0) * 3);
+        if (Array.isArray(corr.snapped_polyline) && corr.snapped_polyline.length >= minSnappedPts) {
           routeCacheRef.current[key] = corr.snapped_polyline;
           if (corr.corridor_id) routeCacheRef.current[corr.corridor_id] = corr.snapped_polyline;
           if (corr.id) routeCacheRef.current[corr.id] = corr.snapped_polyline;
@@ -205,7 +213,7 @@ export default function EtmsStreetRadarMap({
     const map = L.map(mapContainerRef.current, {
       center: [hub?.lat || 23.1864, hub?.lng || 72.6178],
       zoom: 12,
-      minZoom: 11,
+      minZoom: 4,
       maxZoom: 19,
       zoomControl: false,
       attributionControl: false,
@@ -250,13 +258,24 @@ export default function EtmsStreetRadarMap({
       onSelectCorridor(null);
     });
 
+    let fsTimer = null;
+    requestAnimationFrame(() => {
+      fsTimer = setTimeout(() => {
+        if (mapInstanceRef.current) {
+          mapInstanceRef.current.invalidateSize({ animate: false });
+        }
+      }, 150);
+    });
+
     return () => {
+      if (fsTimer) clearTimeout(fsTimer);
       map.remove();
       mapInstanceRef.current = null;
       layerGroupRef.current = null;
       stopClusterRef.current = null;
+      prevPayloadHashRef.current = "";
     };
-  }, []);
+  }, [isFullscreen]);
 
   // Update map elements when corridors or selection changes
   useEffect(() => {
@@ -336,8 +355,8 @@ export default function EtmsStreetRadarMap({
             <div style="font-weight: 600; font-size: 11px; color: #475569; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 2px;">
               ${camp}
             </div>` : ''}
-            <div style="font-size: 11px; color: #0284c7; display: flex; align-items: center; gap: 4px; margin: 4px 0 5px; font-weight: 650; white-space: nowrap;">
-              <span></span> <span>${shortLoc}</span>
+            <div title="${shortLoc}" style="font-size: 11px; color: #0284c7; margin: 4px 0 5px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%;">
+              ${shortLoc}
             </div>
             <div style="display: inline-flex; align-items: center; gap: 4px; font-size: 10px; font-weight: 700; color: ${highlightColor}; background: ${highlightColor}14; padding: 2px 7px; border-radius: 4px; border: 1px solid ${highlightColor}33;">
               <span></span> Geofence: ${h.geofence_radius_m || 200}m
@@ -380,11 +399,11 @@ export default function EtmsStreetRadarMap({
       const isSelected = String(selectedCorridorId) === String(corr.corridor_id || corr.id);
       const corridorColor = corr.eta_drift_alert ? "#ef4444" : (corr.color || "#2563eb");
 
-      // Dim non-selected corridors when a corridor is focused
-      const routeWeight = isSelected ? 6.5 : (hasFocus ? 2.5 : 3.5);
-      const glowWeight = isSelected ? 12 : (hasFocus ? 4 : 6);
-      const glowOpacity = isSelected ? 0.45 : (hasFocus ? 0.05 : 0.15);
-      const lineOpacity = isSelected ? 1.0 : (hasFocus ? 0.18 : 0.75);
+      // Subtle, crisp polyline weights (dim non-selected corridors when focused)
+      const routeWeight = isSelected ? 4 : (hasFocus ? 2 : 3);
+      const glowWeight = isSelected ? 8 : (hasFocus ? 3 : 5);
+      const glowOpacity = isSelected ? 0.18 : (hasFocus ? 0.04 : 0.08);
+      const lineOpacity = isSelected ? 0.88 : (hasFocus ? 0.18 : 0.68);
 
       // A. Corridor Polyline Route (Road-Snapped)
       const key = corr.corridor_id || corr.id || corr.trip_id;
@@ -396,7 +415,7 @@ export default function EtmsStreetRadarMap({
         routeCacheRef.current[key] ||
         routeCacheRef.current[corr.corridor_id] ||
         routeCacheRef.current[corr.id] ||
-        (corr.polyline && corr.polyline.length > 1 ? corr.polyline : []);
+        (corr.polyline && corr.polyline.length >= Math.max(12, (corr.stops?.length || 0) * 3) ? corr.polyline : []);
       if (routeCoords.length > 0) {
         if (!hasFocus || isSelected) {
           routeCoords.forEach((pt) => allBounds.push(pt));
@@ -419,8 +438,8 @@ export default function EtmsStreetRadarMap({
           color: corridorColor,
           weight: routeWeight,
           opacity: lineOpacity,
-          dashArray: isSelected ? "10, 10" : "8, 14",
-          className: isSelected ? "zf-tv-flow-line-fast" : "zf-tv-flow-line",
+          dashArray: isSelected ? "7, 11" : "6, 12",
+          className: "zf-tv-flow-line",
           lineJoin: "round",
           lineCap: "round",
         }).addTo(layerGroup);
@@ -441,7 +460,7 @@ export default function EtmsStreetRadarMap({
             const arrowIcon = L.divIcon({
               className: "zf-corridor-chevron-marker",
               html: `
-                <div style="transform: rotate(${Math.round(cssRotation)}deg); color: ${corridorColor}; font-size: 11px; font-weight: 900; line-height: 1; text-shadow: 0 0 4px #000000, 0 0 8px ${corridorColor}; opacity: ${isSelected ? 1 : 0.65}; pointer-events: none;">
+                <div style="transform: rotate(${Math.round(cssRotation)}deg); color: ${corridorColor}; font-size: 9.5px; font-weight: 700; line-height: 1; text-shadow: 0 1px 2px rgba(0,0,0,0.5); opacity: ${isSelected ? 0.85 : 0.55}; pointer-events: none;">
                   ➤
                 </div>
               `,
@@ -496,13 +515,13 @@ export default function EtmsStreetRadarMap({
         const stopIcon = L.divIcon({
           className: "etms-leaflet-stop-marker",
           html: `
-            <div class="etms-stop-pill ${isBoarded ? "etms-stop-pill--boarded" : ""}" style="border-color: ${corridorColor}; ${stopDimStyle}">
+            <div class="etms-stop-pill ${isBoarded ? "etms-stop-pill--boarded" : ""}" style="width:20px; height:20px; font-size:10px; font-weight:600; border-width:1.5px; border-color: ${corridorColor}; ${stopDimStyle}">
               ${isBoarded ? "✓" : stop.seq}
               ${specialBadge}
             </div>
           `,
-          iconSize: [26, 26],
-          iconAnchor: [13, 13],
+          iconSize: [22, 22],
+          iconAnchor: [11, 11],
         });
 
         const stopTarget = stopClusterRef.current || layerGroup;
@@ -528,7 +547,7 @@ export default function EtmsStreetRadarMap({
             e.originalEvent.stopPropagation();
             e.originalEvent.preventDefault();
           }
-          onSelectCorridor(corr);
+          onSelectCorridor(corr.corridor_id || corr.id);
         });
       });
 
@@ -563,16 +582,16 @@ export default function EtmsStreetRadarMap({
         const cabIcon = L.divIcon({
           className: "etms-leaflet-cab-marker",
           html: `
-            <div class="etms-cab-icon-box" style="border-color: ${corridorColor}; ${dr.isEstimated ? "opacity: 0.65; border-style: dashed;" : ""} ${cabDimStyle}">
+            <div class="etms-cab-icon-box" style="width:32px; height:32px; border-width:1.5px; border-color: ${corridorColor}; ${dr.isEstimated ? "opacity: 0.65; border-style: dashed;" : ""} ${cabDimStyle}">
               <div class="etms-cab-heading-arrow" style="border-bottom-color: ${corridorColor}; transform: translateX(-50%) rotate(${heading}deg);"></div>
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="${corridorColor}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="8" rx="2"/><path d="M5 11l2-5h10l2 5"/><circle cx="7" cy="15" r="1.5"/><circle cx="17" cy="15" r="1.5"/></svg>
-              <div class="${badgeClass}">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="${corridorColor}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="8" rx="2"/><path d="M5 11l2-5h10l2 5"/><circle cx="7" cy="15" r="1.5"/><circle cx="17" cy="15" r="1.5"/></svg>
+              <div class="${badgeClass}" style="font-size:8.5px; font-weight:600; padding:1px 4px;">
                 ${badgeText}
               </div>
             </div>
           `,
-          iconSize: [44, 44],
-          iconAnchor: [22, 22],
+          iconSize: [34, 34],
+          iconAnchor: [17, 17],
         });
 
         const cabMarker = L.marker([cabLat, cabLng], {
@@ -724,6 +743,8 @@ export default function EtmsStreetRadarMap({
     }
   };
 
+  useEffect(() => { setFsCardClosed(false); }, [selectedCorridorId, localSelectedId]);
+
   const selectedCorridorObj = (corridors || []).find(
     (c) => (c.corridor_id || c.id || c.trip_id) === effectiveSelectedId
   );
@@ -753,14 +774,14 @@ export default function EtmsStreetRadarMap({
       <div
         style={{
           position: "absolute",
-          top: isFullscreen ? 68 : 10,
-          left: isFullscreen ? 275 : 54,
-          maxWidth: isFullscreen ? "calc(100% - 460px)" : "calc(100% - 230px)",
+          top: isFullscreen ? 14 : 10,
+          left: isFullscreen ? 54 : 50,
+          maxWidth: isFullscreen ? "calc(100% - 420px)" : "calc(100% - 195px)",
           zIndex: 1000,
           display: "flex",
           alignItems: "center",
-          gap: 6,
-          flexWrap: "nowrap",
+          gap: 5,
+          flexWrap: "wrap",
           pointerEvents: "auto",
         }}
       >
@@ -948,10 +969,9 @@ export default function EtmsStreetRadarMap({
           <select
             value={effectiveSelectedId || ""}
             onChange={(e) => {
-              const val = e.target.value ? Number(e.target.value) : null;
+              const val = e.target.value || null;
               setLocalSelectedId(val);
-              const found = (corridors || []).find((c) => (c.corridor_id || c.id || c.trip_id) === val) || null;
-              onSelectCorridor(found);
+              onSelectCorridor(val);
             }}
             style={{
               background: "#ffffff",
@@ -1016,7 +1036,7 @@ export default function EtmsStreetRadarMap({
       </div>
 
       {/* Smart Interactive Ride Detail Card in Fullscreen */}
-      {isFullscreen && selectedCorridorObj && (
+      {isFullscreen && !fsCardClosed && selectedCorridorObj && (
         <div
           style={{
             position: "absolute",
@@ -1052,8 +1072,7 @@ export default function EtmsStreetRadarMap({
             <button
               type="button"
               onClick={() => {
-                setLocalSelectedId(null);
-                onSelectCorridor(null);
+                setFsCardClosed(true);
               }}
               style={{ border: "1px solid #e5e7eb", background: "#f8fafc", color: "#334155", borderRadius: 6, padding: "2px 8px", fontSize: 12, fontWeight: 700, cursor: "pointer" }}
               title="Close detail card"

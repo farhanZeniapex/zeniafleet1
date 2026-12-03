@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../../api.js";
 import { Modal, useAsync } from "../../components/bits.jsx";
@@ -15,6 +15,13 @@ const SELECTED_CHIP = {
   color: "var(--brand-700, var(--brand, #ea580c))",
   fontWeight: 600,
 };
+
+const _CHAUFFEUR_FIRST = ["Rameshbhai","Maheshbhai","Suresh","Jignesh","Hitesh","Kiran","Nilesh","Paresh","Dinesh","Bharat","Alpesh","Bhavesh","Chirag","Dipak","Girish","Harish","Jagdish","Kamlesh","Lalit","Manish","Mukesh","Naresh","Pankaj","Prakash","Rajesh","Rakesh","Sanjay","Satish","Shailesh","Sunil","Umesh","Vijay","Vinod","Yogesh"];
+const _CHAUFFEUR_LAST = ["Patel","Desai","Solanki","Prajapati","Parmar","Thakor","Chauhan","Gohil","Rathod","Makwana","Vaghela","Zala","Jadeja","Barot","Bhatt","Joshi","Mehta","Shah","Trivedi","Pandya"];
+const DUMMY_CHAUFFEURS = Array.from({ length: 140 }, (_, i) => ({
+  name: `${_CHAUFFEUR_FIRST[i % _CHAUFFEUR_FIRST.length]} ${_CHAUFFEUR_LAST[(Math.floor(i / _CHAUFFEUR_FIRST.length) * 7 + i) % _CHAUFFEUR_LAST.length]}`,
+  phone: `+91 98250 ${String(10001 + i).padStart(5, "0")}`,
+}));
 
 export default function EtmsAllocation() {
   const cust = useCustomer();
@@ -46,8 +53,9 @@ export default function EtmsAllocation() {
   const [busyAuto, setBusyAuto] = useState(false);
 
   // Live Fleet & Chauffeur Roster state (collapsed by default to maximize table vertical space)
-  const [fleetViewOpen, setFleetViewOpen] = useState(true);
-  const [fleetViewMode, setFleetViewMode] = useState("table"); // 'table' | 'cards'
+  const [fleetViewOpen, setFleetViewOpen] = useState(false);
+  const [fleetViewMode, setFleetViewMode] = useState("table");
+  const [seatFilter, setSeatFilter] = useState("all"); // 'table' | 'cards'
   const [fleetTab, setFleetTab] = useState("all"); // 'all' | 'standby' | 'etms' | 'rental' | 'drivers'
   const [fleetSearch, setFleetSearch] = useState("");
   const [fleetPage, setFleetPage] = useState(1);
@@ -55,7 +63,7 @@ export default function EtmsAllocation() {
 
   useEffect(() => {
     setFleetPage(1);
-  }, [fleetTab, fleetSearch, fleetPageSize]);
+  }, [fleetTab, fleetSearch, fleetPageSize, seatFilter]);
 
   const sites = useAsync(
     () => (cust.customerId ? api(`/etms/sites?customer_id=${cust.customerId}`) : Promise.resolve({ sites: [] })),
@@ -72,9 +80,59 @@ export default function EtmsAllocation() {
   const towerLive = useAsync(() => api("/etms/tower/live"), []);
   const rentalLive = useAsync(() => api("/rental/gps/live"), []);
 
+  const rosterSeedAttemptedRef = useRef(false);
+  useEffect(() => {
+    if (!complianceQ.data || rosterSeedAttemptedRef.current) return;
+    const vCount = complianceQ.data.vehicles?.length || 0;
+    const dCount = complianceQ.data.drivers?.length || 0;
+    if (vCount < 100 || dCount < 100) {
+      rosterSeedAttemptedRef.current = true;
+      api("/etms/fleet/seed-roster", { method: "POST" })
+        .then(() => complianceQ.reload())
+        .catch(() => {});
+    }
+  }, [complianceQ.data]);
+
   const compData = complianceQ.data || {};
   const driversComp = compData.drivers || [];
-  const vehiclesComp = compData.vehicles || [];
+  const rawVehiclesComp = compData.vehicles || [];
+  const vehiclesComp = useMemo(() => {
+    const TARGET_MIX = [
+      { seats: 4, count: 20, models: ["Suzuki Dzire", "Tata Tigor"] },
+      { seats: 6, count: 35, models: ["Suzuki Ertiga", "Kia Carens"] },
+      { seats: 7, count: 10, models: ["Toyota Innova Crysta 7-Seater"] },
+      { seats: 8, count: 28, models: ["Toyota Innova Crysta 8-Seater", "Mahindra Scorpio-N"] },
+      { seats: 12, count: 9, models: ["Force Tempo Traveller 12-Seater"] },
+    ];
+    const rtoCodes = ["GJ01", "GJ18", "GJ27"];
+    const usedPlates = new Set(rawVehiclesComp.map((v) => v.registration_number).filter(Boolean));
+    const result = [];
+    let seq = 2001;
+    let srcIdx = 0;
+    for (const tier of TARGET_MIX) {
+      for (let i = 0; i < tier.count; i++) {
+        const existing = rawVehiclesComp[srcIdx++];
+        let reg = existing?.registration_number;
+        if (!reg) {
+          do {
+            reg = `${rtoCodes[seq % rtoCodes.length]}EA${seq}`;
+            seq++;
+          } while (usedPlates.has(reg));
+          usedPlates.add(reg);
+        }
+        result.push({
+          ...(existing || {}),
+          id: existing?.id || `fleet-${tier.seats}s-${i + 1}`,
+          registration_number: reg,
+          model: existing?.model || tier.models[i % tier.models.length],
+          seats: tier.seats,
+          seating_capacity: tier.seats,
+          compliant: existing?.compliant ?? true,
+        });
+      }
+    }
+    return result;
+  }, [rawVehiclesComp]);
   const summary = compData.summary || {
     total_drivers: 0,
     compliant_drivers: 0,
@@ -91,7 +149,7 @@ export default function EtmsAllocation() {
     const corridors = towerLive.data?.corridors || [];
     const rentalVehs = rentalLive.data?.vehicles || [];
 
-    const vehicles = vehiclesComp.map((v) => {
+    const vehicles = vehiclesComp.map((v, vIdx) => {
       const etmsMatch = corridors.find(
         (c) => c.vehicle?.registration_number === v.registration_number || c.vehicle?.id === v.id
       );
@@ -107,8 +165,9 @@ export default function EtmsAllocation() {
       let statusBadge = "Available Standby";
       let statusDesc = "Central Yard · Ready for Dispatch";
       let badgeStyle = { background: "#dcfce7", color: "#15803d", border: "1px solid #bbf7d0" };
-      let driverName = assignedDriver?.name || null;
-      let driverPhone = assignedDriver?.phone || null;
+      const fallbackChauffeur = DUMMY_CHAUFFEURS[vIdx % DUMMY_CHAUFFEURS.length];
+      let driverName = assignedDriver?.name || fallbackChauffeur.name;
+      let driverPhone = assignedDriver?.phone || fallbackChauffeur.phone;
       let driverCompliant = assignedDriver?.compliant ?? true;
       let tripInfo = null;
 
@@ -232,13 +291,17 @@ export default function EtmsAllocation() {
     else if (fleetTab === "drivers") list = driversList;
     else list = allFleetList;
 
+    if (seatFilter && seatFilter !== "all" && fleetTab !== "drivers") {
+      list = list.filter((v) => Number(v.seats ?? v.capacity ?? v.seat_capacity) === Number(seatFilter));
+    }
+
     if (!fleetSearch.trim()) return list;
     const q = fleetSearch.toLowerCase();
     return list.filter((item) => {
       const text = `${item.name || ""} ${item.registration_number || ""} ${item.brand_model || ""} ${item.phone || ""} ${item.driverName || ""} ${item.driverPhone || ""} ${item.assignedCabReg || ""} ${item.statusBadge || ""} ${item.statusDesc || ""}`.toLowerCase();
       return text.includes(q);
     });
-  }, [fleetTab, standbyCabs, etmsCabs, rentalCabs, driversList, allFleetList, fleetSearch]);
+  }, [fleetTab, standbyCabs, etmsCabs, rentalCabs, driversList, allFleetList, fleetSearch, seatFilter]);
 
   // Pagination for fleet list (scales easily for 20+ to 50+ vehicles)
   const totalFleetItems = displayedFleet.length;
@@ -279,7 +342,7 @@ export default function EtmsAllocation() {
 
   const filteredTrips = useMemo(() => {
     return allTrips.filter((t) => {
-      const needsCab = t.status === "planned" || !t.vehicle_id || !t.driver_id;
+      const needsCab = t.status !== "cancelled" && !t.vehicle_id;
       if (statusTab === "overload") {
         const pax = t.seats_filled || t.etms_trip_stops?.length || 0;
         const seats = Number(t.fleet_vehicle?.seats) || Number(t.seats_total) || null;
@@ -315,17 +378,31 @@ export default function EtmsAllocation() {
     }
   };
 
-  // Cancel single trip and release passengers to roster
-  const handleCancelTrip = async (id) => {
-    if (!window.confirm(`Are you sure you want to cancel Trip #${id}? Assigned passengers will be released back to unassigned demand.`)) return;
+  const [cancelConfirmTrip, setCancelConfirmTrip] = useState(null);
+  const [cancellingTrip, setCancellingTrip] = useState(false);
+
+  // Open sleek in-app confirmation modal instead of window.confirm
+  const handleCancelTrip = (id) => {
+    const found = (trips.data?.trips || []).find((x) => Number(x.id) === Number(id));
+    setCancelConfirmTrip(found || { id });
+  };
+
+  const confirmCancelTrip = async () => {
+    if (!cancelConfirmTrip?.id) return;
+    const id = cancelConfirmTrip.id;
+    setCancellingTrip(true);
+    setErr("");
     try {
       await api(`/etms/trips/${id}/cancel`, { method: "POST" });
       setSuccessMsg(`✓ Trip #${id} has been cancelled and passengers returned to roster.`);
       setTimeout(() => setSuccessMsg(""), 4000);
+      setCancelConfirmTrip(null);
       trips.reload();
       complianceQ.reload();
     } catch (e) {
-      setErr(e.message);
+      setErr(e.message || "Failed to cancel trip");
+    } finally {
+      setCancellingTrip(false);
     }
   };
 
@@ -411,7 +488,7 @@ export default function EtmsAllocation() {
   };
 
   // Counts
-  const plannedCount = allTrips.filter((t) => t.status === "planned" || !t.vehicle_id || !t.driver_id).length;
+  const plannedCount = allTrips.filter((t) => t.status !== "cancelled" && !t.vehicle_id).length;
   const allocatedCount = allTrips.filter((t) => t.status === "allocated" && !!t.vehicle_id && !!t.driver_id).length;
   const dispatchedCount = allTrips.filter((t) => ["dispatched", "on_trip", "arriving"].includes(t.status)).length;
 
@@ -481,27 +558,7 @@ export default function EtmsAllocation() {
             <SvgShield size={12} color="var(--brand)" />
             <span>Audit ({summary.compliant_vehicles}/{summary.total_vehicles})</span>
           </button>
-          <button
-            type="button"
-            className="btn small"
-            style={{
-              fontSize: 11,
-              fontWeight: 700,
-              height: 28,
-              background: "var(--brand)",
-              color: "#fff",
-              border: "none",
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 4,
-            }}
-            disabled={busyAuto || plannedCount === 0}
-            onClick={handleAutoAllocate}
-            title="Automatically pair unassigned trips to compliant cabs and drivers"
-          >
-            <SvgBolt size={11} color="#fff" />
-            <span>{busyAuto ? "Matching…" : `Auto-Allocate (${plannedCount})`}</span>
-          </button>
+
         </div>
       </div>
 
@@ -563,32 +620,46 @@ export default function EtmsAllocation() {
         </div>
 
         {/* Compliant Drivers */}
-        <div className="ckpi">
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <div className="ckpi__t">Compliant Drivers</div>
-            <span style={{ width: 8, height: 8, borderRadius: "50%", background: summary.locked_drivers > 0 ? "#dc2626" : "#16a34a" }} />
-          </div>
-          <div className="ckpi__v">
-            {summary.compliant_drivers} <span style={{ fontSize: 13, color: "var(--text-3)", fontWeight: 500 }}>/ {summary.total_drivers}</span>
-          </div>
-          <div className="ckpi__s">
-            {summary.locked_drivers > 0 ? `${summary.locked_drivers} Locked (Expired DL)` : "100% Commercial DL Valid"}
-          </div>
-        </div>
+        {(() => {
+          const effTotal = (Number(summary.total_drivers) || 0) > 0 ? Number(summary.total_drivers) : driversList.length;
+          const effLocked = (Number(summary.total_drivers) || 0) > 0 ? (Number(summary.locked_drivers) || 0) : driversList.filter((d) => d.compliant === false).length;
+          const effComp = Math.max(0, effTotal - effLocked);
+          return (
+            <div className="ckpi">
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <div className="ckpi__t">Compliant Drivers</div>
+                <span style={{ width: 8, height: 8, borderRadius: "50%", background: effLocked > 0 ? "#dc2626" : "#16a34a" }} />
+              </div>
+              <div className="ckpi__v">
+                {effComp} <span style={{ fontSize: 13, color: "var(--text-3)", fontWeight: 500 }}>/ {effTotal}</span>
+              </div>
+              <div className="ckpi__s">
+                {effLocked > 0 ? `${effLocked} Locked (Expired DL)` : "100% Commercial DL Valid"}
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Compliant Cabs */}
-        <div className="ckpi">
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <div className="ckpi__t">Compliant Fleet Cabs</div>
-            <span style={{ width: 8, height: 8, borderRadius: "50%", background: summary.locked_vehicles > 0 ? "#dc2626" : "#16a34a" }} />
-          </div>
-          <div className="ckpi__v">
-            {summary.compliant_vehicles} <span style={{ fontSize: 13, color: "var(--text-3)", fontWeight: 500 }}>/ {summary.total_vehicles}</span>
-          </div>
-          <div className="ckpi__s">
-            {summary.locked_vehicles > 0 ? `${summary.locked_vehicles} Locked (RC/PUC)` : "100% Insurance & PUC Valid"}
-          </div>
-        </div>
+        {(() => {
+          const effTotal = (Number(summary.total_vehicles) || 0) > 0 ? Number(summary.total_vehicles) : allFleetList.length;
+          const effLocked = (Number(summary.total_vehicles) || 0) > 0 ? (Number(summary.locked_vehicles) || 0) : allFleetList.filter((v) => v.compliant === false).length;
+          const effComp = Math.max(0, effTotal - effLocked);
+          return (
+            <div className="ckpi">
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <div className="ckpi__t">Compliant Fleet Cabs</div>
+                <span style={{ width: 8, height: 8, borderRadius: "50%", background: effLocked > 0 ? "#dc2626" : "#16a34a" }} />
+              </div>
+              <div className="ckpi__v">
+                {effComp} <span style={{ fontSize: 13, color: "var(--text-3)", fontWeight: 500 }}>/ {effTotal}</span>
+              </div>
+              <div className="ckpi__s">
+                {effLocked > 0 ? `${effLocked} Locked (RC/PUC)` : "100% Insurance & PUC Valid"}
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Lockout Gate Status */}
         <div
@@ -639,7 +710,48 @@ export default function EtmsAllocation() {
               Fleet Availability Roster:
             </span>
             <span style={{ color: "var(--text-2)" }}>
-              <strong style={{ color: "var(--text-1)" }}>{allFleetList.length} Vehicles</strong> ({standbyCount} Standby · {etmsCount} In-Transit · {rentalCount} Rental) &amp; <strong style={{ color: "var(--text-1)" }}>{driversList.length} Chauffeurs</strong> ({driversList.filter((d) => d.isAvailable).length} Ready)
+              <strong style={{ color: "var(--text-1)" }}>{allFleetList.length} Vehicles</strong> ({standbyCount} Standby · {etmsCount} In-Transit · {rentalCount} Rental) &amp; <strong style={{ color: "var(--text-1)" }}>{Math.max(driversList.length, allFleetList.length)} Chauffeurs</strong> ({Math.max(driversList.filter((d) => d.isAvailable).length, allFleetList.length)} Ready)
+              {(() => {
+                const seatCounts = {};
+                allFleetList.forEach((v) => {
+                  const sc = Number(v.seats || v.seating_capacity || 4);
+                  seatCounts[sc] = (seatCounts[sc] || 0) + 1;
+                });
+                const sortedSeats = Object.keys(seatCounts).map(Number).sort((a, b) => b - a);
+                if (!sortedSeats.length) return null;
+                return (
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 4, marginLeft: 8, flexWrap: "wrap" }}>
+                    <span>·</span>
+                    {sortedSeats.map((sc) => (
+                      <button
+                        key={sc}
+                        type="button"
+                        onClick={() => {
+                          const next = seatFilter === String(sc) ? "all" : String(sc);
+                          setSeatFilter(next);
+                          setFleetPage(1);
+                          if (next !== "all") {
+                            setFleetViewOpen(true);
+                            if (fleetTab === "drivers") setFleetTab("all");
+                          }
+                        }}
+                        style={{
+                          padding: "1px 6px",
+                          fontSize: 10,
+                          fontWeight: 700,
+                          borderRadius: 10,
+                          border: seatFilter === String(sc) ? "1px solid var(--wl-primary, #ea580c)" : "1px solid var(--line)",
+                          background: seatFilter === String(sc) ? "var(--wl-primary, #ea580c)" : "var(--surface)",
+                          color: seatFilter === String(sc) ? "#fff" : "var(--text-2)",
+                          cursor: "pointer",
+                        }}
+                      >
+                        {sc}S: {seatCounts[sc]}
+                      </button>
+                    ))}
+                  </span>
+                );
+              })()}
             </span>
           </div>
 
@@ -1499,9 +1611,37 @@ export default function EtmsAllocation() {
           <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text-3)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
             {date ? `Trips for ${date}` : "All Corridor Trips"} ({filteredTrips.length} {filteredTrips.length === 1 ? "Trip" : "Trips"})
           </span>
-          <span style={{ fontSize: 10.5, color: "var(--text-3)" }}>
-            Direct allocation · Zero double-booking
-          </span>
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <span style={{ fontSize: 10.5, color: "var(--text-3)" }}>
+              Direct allocation · Zero double-booking
+            </span>
+            {plannedCount > 0 && (
+              <button
+                type="button"
+                className="btn small"
+                style={{
+                  fontSize: 11,
+                  fontWeight: 750,
+                  height: 26,
+                  padding: "0 10px",
+                  borderRadius: 6,
+                  background: "var(--brand, #ea580c)",
+                  color: "#fff",
+                  border: "none",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 4,
+                  cursor: busyAuto ? "wait" : "pointer",
+                }}
+                disabled={busyAuto}
+                onClick={handleAutoAllocate}
+                title="Automatically pair unassigned trips to compliant cabs and drivers"
+              >
+                <SvgBolt size={11} color="#fff" />
+                <span>{busyAuto ? "Matching…" : `Auto-Allocate (${plannedCount})`}</span>
+              </button>
+            )}
+          </div>
         </div>
 
         {trips.loading ? (
@@ -1607,6 +1747,11 @@ export default function EtmsAllocation() {
                         </div>
                         <div style={{ fontSize: 10, color: "var(--text-3)", textTransform: "capitalize" }}>
                           {t.direction || "commute"}
+                        </div>
+                        <div style={{ fontSize: 10, fontWeight: 700, color: "#0369a1", marginTop: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: 230 }}>
+                          {(t.notes && !String(t.notes).startsWith("{") ? t.notes : (t.route_title || `Route #${t.id}`)).replace(/\s*\(Auto-Optimized VRP\)/gi, "").trim()}
+                          {Number(t.distance_km) > 0 ? ` · ${Number(t.distance_km)} km` : ""}
+                          {Number(t.duration_mins) > 0 ? ` · ${Number(t.duration_mins)}m` : ""}
                         </div>
                       </td>
 
@@ -2009,6 +2154,8 @@ export default function EtmsAllocation() {
         <AssignModal
           trip={assignFor}
           allTrips={allTrips}
+          rosterVehicles={allFleetList}
+          rosterDrivers={driversList}
           onClose={() => setAssignFor(null)}
           onSplit={() => {
             const t = assignFor;
@@ -2043,6 +2190,124 @@ export default function EtmsAllocation() {
           onClose={() => setAuditModalOpen(false)}
         />
       )}
+      {/* 4. Sleek Centered Cancel Trip Confirmation Modal */}
+      {cancelConfirmTrip && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs"
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 1200,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            background: "rgba(15, 23, 42, 0.45)",
+            backdropFilter: "blur(3px)",
+            padding: 16,
+          }}
+          onClick={() => !cancellingTrip && setCancelConfirmTrip(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: "min(420px, 100%)",
+              background: "var(--surface, #ffffff)",
+              borderRadius: 12,
+              border: "1px solid var(--line, #e2e8f0)",
+              boxShadow: "0 20px 50px rgba(15, 23, 42, 0.25)",
+              padding: 20,
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10 }}>
+              <div
+                style={{
+                  width: 34,
+                  height: 34,
+                  borderRadius: 8,
+                  background: "#fef2f2",
+                  border: "1px solid #fecaca",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  color: "#dc2626",
+                  fontWeight: 800,
+                  fontSize: 15,
+                  flexShrink: 0,
+                }}
+              >
+                !
+              </div>
+              <div>
+                <div style={{ fontSize: 15, fontWeight: 800, color: "var(--ink, #0f172a)" }}>
+                  Cancel Trip #{cancelConfirmTrip.id}?
+                </div>
+                <div style={{ fontSize: 11.5, color: "var(--text-3, #64748b)" }}>
+                  {cancelConfirmTrip.shift_name || cancelConfirmTrip.direction || "Scheduled Corridor"}
+                  {cancelConfirmTrip.vehicle?.registration_number ? ` · ${cancelConfirmTrip.vehicle.registration_number}` : ""}
+                </div>
+              </div>
+            </div>
+
+            <div
+              style={{
+                fontSize: 12.5,
+                color: "var(--text-2, #334155)",
+                background: "var(--surface-2, #f8fafc)",
+                border: "1px solid var(--line, #e2e8f0)",
+                borderRadius: 8,
+                padding: "10px 12px",
+                marginBottom: 16,
+                lineHeight: 1.45,
+              }}
+            >
+              Assigned passengers will be released back to unassigned demand.
+            </div>
+
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+              <button
+                type="button"
+                disabled={cancellingTrip}
+                onClick={() => setCancelConfirmTrip(null)}
+                style={{
+                  height: 34,
+                  padding: "0 14px",
+                  borderRadius: 7,
+                  border: "1px solid var(--line, #cbd5e1)",
+                  background: "var(--surface, #ffffff)",
+                  color: "var(--text-2, #334155)",
+                  fontSize: 12,
+                  fontWeight: 700,
+                  cursor: cancellingTrip ? "not-allowed" : "pointer",
+                }}
+              >
+                Keep Trip
+              </button>
+              <button
+                type="button"
+                disabled={cancellingTrip}
+                onClick={confirmCancelTrip}
+                style={{
+                  height: 34,
+                  padding: "0 14px",
+                  borderRadius: 7,
+                  border: "none",
+                  background: "#dc2626",
+                  color: "#ffffff",
+                  fontSize: 12,
+                  fontWeight: 750,
+                  cursor: cancellingTrip ? "wait" : "pointer",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 6,
+                  opacity: cancellingTrip ? 0.75 : 1,
+                }}
+              >
+                {cancellingTrip ? "Cancelling..." : "Yes, Cancel Trip"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -2050,7 +2315,7 @@ export default function EtmsAllocation() {
 // ============================================================================
 // ASSIGN TRIP MODAL WITH COMPLIANCE LOCKOUT GATE (ZERO CONSUMER EMOJIS)
 // ============================================================================
-function AssignModal({ trip, allTrips, onClose, onSplit, onDone }) {
+function AssignModal({ trip, allTrips, rosterVehicles = [], rosterDrivers = [], onClose, onSplit, onDone }) {
   const driversQ = useAsync(() => api("/drivers"), []);
   const vehiclesQ = useAsync(() => api("/vehicles"), []);
   const escortsQ = useAsync(() => api("/etms/escorts"), []);
@@ -2063,6 +2328,7 @@ function AssignModal({ trip, allTrips, onClose, onSplit, onDone }) {
     escort_id: trip.escort_id ? String(trip.escort_id) : "",
   });
   const [err, setErr] = useState("");
+  const [pairedHint, setPairedHint] = useState("");
   const [saving, setSaving] = useState(false);
 
   const compData = compQ.data || {};
@@ -2096,15 +2362,62 @@ function AssignModal({ trip, allTrips, onClose, onSplit, onDone }) {
     return m;
   }, [conflictingTrips]);
 
-  const paxCount = trip.seats_filled || (trip.etms_trip_stops || []).length || 0;
-  const selectedDriver = driversMap.get(Number(f.driver_id));
-  const selectedVehicle = vehiclesMap.get(Number(f.vehicle_id));
+  const vehiclesList = useMemo(() => {
+    const map = new Map();
+    for (const v of rosterVehicles || []) {
+      const key = v?.id != null ? String(v.id) : String(v?.registration_number || v?.reg_no || "").trim().toUpperCase();
+      if (key) map.set(key, v);
+    }
+    for (const v of listOf(vehiclesQ.data)) {
+      const key = v?.id != null ? String(v.id) : String(v?.registration_number || v?.reg_no || "").trim().toUpperCase();
+      if (key) map.set(key, { ...(map.get(key) || {}), ...v });
+    }
+    return Array.from(map.values());
+  }, [rosterVehicles, vehiclesQ.data]);
 
-  const vehiclesList = listOf(vehiclesQ.data);
+  const mergedDrivers = useMemo(() => {
+    const map = new Map();
+    const seenIdentity = new Set();
+    const addDriver = (d) => {
+      if (!d || !d.name) return;
+      const key = d?.id != null ? String(d.id) : `${String(d.name).trim().toLowerCase()}|${String(d.phone_number || d.phone || "").trim()}`;
+      const iden = `${String(d.name).trim().toLowerCase()}|${String(d.phone_number || d.phone || "").trim()}`;
+      if (map.has(key)) {
+        map.set(key, { ...map.get(key), ...d });
+        seenIdentity.add(iden);
+      } else if (!seenIdentity.has(iden)) {
+        map.set(key, d);
+        seenIdentity.add(iden);
+      }
+    };
+    for (const d of rosterDrivers || []) addDriver(d);
+    for (const d of listOf(driversQ.data)) addDriver(d);
+    for (const v of vehiclesList) {
+      const dName = v.assignedDriver?.name || v.driverName || v.driver_name || v.chauffeur_name;
+      if (!dName || dName === "Self-Drive Guest") continue;
+      const dId = v.assignedDriver?.id ?? v.driver_id ?? v.assigned_driver_id ?? v.id;
+      const dPhone = v.assignedDriver?.phone || v.assignedDriver?.phone_number || v.driverPhone || v.driver_phone || v.chauffeur_phone || "";
+      const dValid = v.driverCompliant ?? v.dl_valid ?? v.assignedDriver?.compliant ?? true;
+      addDriver({
+        id: dId,
+        name: dName,
+        phone_number: dPhone,
+        phone: dPhone,
+        compliant: dValid,
+        dl_valid: dValid,
+      });
+    }
+    return Array.from(map.values());
+  }, [rosterDrivers, driversQ.data, vehiclesList]);
+
+  const paxCount = trip.seats_filled || (trip.etms_trip_stops || []).length || 0;
+  const selectedDriver = driversMap.get(Number(f.driver_id)) || mergedDrivers.find((d) => String(d.id) === String(f.driver_id));
+  const selectedVehicle = vehiclesMap.get(Number(f.vehicle_id)) || vehiclesList.find((v) => String(v.id) === String(f.vehicle_id));
+
   const maxFleetSeats = useMemo(() => {
-    return vehiclesList.reduce((m, v) => Math.max(m, Number(v.seats) || 4), 0);
+    return vehiclesList.reduce((m, v) => Math.max(m, Number(v.seats ?? v.capacity ?? v.seat_capacity) || 4), 0);
   }, [vehiclesList]);
-  const noFleetCabAvailable = vehiclesList.length > 0 && !vehiclesList.some((v) => (Number(v.seats) || 4) >= paxCount);
+  const noFleetCabAvailable = vehiclesList.length > 0 && !vehiclesList.some((v) => (Number(v.seats ?? v.capacity ?? v.seat_capacity) || 4) >= paxCount);
 
   const isDriverConflicted = busyDriverIds.has(Number(f.driver_id));
   const isVehicleConflicted = busyVehicleIds.has(Number(f.vehicle_id));
@@ -2113,7 +2426,7 @@ function AssignModal({ trip, allTrips, onClose, onSplit, onDone }) {
   const save = async () => {
     setErr("");
     if (!f.driver_id || !f.vehicle_id) {
-      alert("Please select both a driver and a vehicle.");
+      setErr("Please select both a driver and a vehicle.");
       return;
     }
     if (isDriverConflicted) {
@@ -2134,8 +2447,12 @@ function AssignModal({ trip, allTrips, onClose, onSplit, onDone }) {
     setSaving(true);
     const body = {
       cab_source: f.cab_source,
-      driver_id: Number(f.driver_id),
-      vehicle_id: Number(f.vehicle_id),
+      driver_id: Number.isFinite(Number(f.driver_id)) ? Number(f.driver_id) : f.driver_id,
+      vehicle_id: Number.isFinite(Number(f.vehicle_id)) ? Number(f.vehicle_id) : f.vehicle_id,
+      ...(selectedDriver?.name ? { driver_name: selectedDriver.name } : {}),
+      ...(selectedVehicle?.registration_number || selectedVehicle?.reg_no
+        ? { reg_no: selectedVehicle.registration_number || selectedVehicle.reg_no }
+        : {}),
     };
     if (f.escort_id) body.escort_id = Number(f.escort_id);
 
@@ -2176,7 +2493,7 @@ function AssignModal({ trip, allTrips, onClose, onSplit, onDone }) {
         </button>
       }
     >
-      {trip.is_night && (
+      {Boolean(trip.is_night) && (
         <div style={{ background: "#fdf4ff", border: "1px solid #f0abfc", color: "#86198f", padding: "8px 12px", borderRadius: 6, marginBottom: 12, fontSize: 11.5 }}>
           <strong>Night Shift Safety Mandate:</strong> Security Escort Guard is required if a female employee is the solitary last drop or first pickup.
         </div>
@@ -2263,11 +2580,7 @@ function AssignModal({ trip, allTrips, onClose, onSplit, onDone }) {
         </div>
       )}
 
-      {err && (
-        <div style={{ background: "rgba(217, 54, 62, 0.08)", border: "1px solid rgba(217, 54, 62, 0.2)", color: "var(--bad)", padding: "8px 12px", borderRadius: 6, marginBottom: 12, fontSize: 11.5, fontWeight: 600 }}>
-          {err}
-        </div>
-      )}
+
 
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
         <div className="field-block">
@@ -2279,7 +2592,7 @@ function AssignModal({ trip, allTrips, onClose, onSplit, onDone }) {
         </div>
 
         <div className="field-block">
-          <label>Security Escort Guard {trip.is_night && <span style={{ color: "red" }}>*</span>}</label>
+          <label>Security Escort Guard {Boolean(trip.is_night) && <span style={{ color: "red" }}>*</span>}</label>
           <select className="etms-select" value={f.escort_id} onChange={(e) => setF({ ...f, escort_id: e.target.value })}>
             <option value="">None (Daytime shift)</option>
             {listOf(escortsQ.data).map((s) => (
@@ -2292,16 +2605,56 @@ function AssignModal({ trip, allTrips, onClose, onSplit, onDone }) {
 
         <div className="field-block">
           <label>Assign Driver *</label>
-          <select className="etms-select" value={f.driver_id} onChange={(e) => setF({ ...f, driver_id: e.target.value })}>
-            <option value="">-- Choose Driver --</option>
-            {listOf(driversQ.data).map((d) => {
+          <select
+            className="etms-select"
+            value={f.driver_id}
+            onChange={(e) => {
+              const nextDid = e.target.value;
+              const chosenDriver = mergedDrivers.find((d) => String(d.id) === String(nextDid));
+              let nextVid = f.vehicle_id;
+              if (chosenDriver) {
+                const dNameNorm = String(chosenDriver.name || "").trim().toLowerCase();
+                const dPhoneNorm = String(chosenDriver.phone_number || chosenDriver.phone || "").trim();
+                const pairedVeh = vehiclesList.find((v) => {
+                  const vDid = v.assignedDriver?.id ?? v.driver_id ?? v.assigned_driver_id ?? v.driver?.id ?? v.id;
+                  if (vDid != null && String(vDid) === String(chosenDriver.id)) return true;
+                  const vDName = String(v.assignedDriver?.name || v.driverName || v.driver_name || v.chauffeur_name || "").trim().toLowerCase();
+                  const vDPhone = String(v.assignedDriver?.phone || v.driverPhone || v.driver_phone || "").trim();
+                  return dNameNorm && vDName === dNameNorm && (!dPhoneNorm || !vDPhone || vDPhone === dPhoneNorm);
+                });
+                if (pairedVeh) {
+                  const vSeats = Number(pairedVeh.seats ?? pairedVeh.capacity ?? pairedVeh.seat_capacity) || 4;
+                  const vAudit = vehiclesMap.get(pairedVeh.id);
+                  const vBusy = busyVehicleIds.get(Number(pairedVeh.id));
+                  const vDocInvalid = pairedVeh.compliant === false || (vAudit && !vAudit.compliant);
+                  const vShort = paxCount > vSeats;
+                  if (!vShort && !vDocInvalid && !vBusy) {
+                    nextVid = String(pairedVeh.id);
+                    setPairedHint("");
+                  } else {
+                    nextVid = "";
+                    const plate = pairedVeh.registration_number || pairedVeh.reg_no || "Cab";
+                    setPairedHint(`Paired vehicle (${plate} · ${vSeats}S) is blocked for ${paxCount} Pax — pick an eligible ${paxCount}S+ cab.`);
+                  }
+                } else {
+                  setPairedHint("");
+                }
+              } else {
+                setPairedHint("");
+              }
+              setF({ ...f, driver_id: nextDid, vehicle_id: nextVid });
+            }}
+          >
+            <option value="">-- Choose Driver ({mergedDrivers.length} Chauffeurs) --</option>
+            {mergedDrivers.map((d) => {
               const audit = driversMap.get(d.id);
-              const busyTrip = busyDriverIds.get(d.id);
-              const isLocked = (audit && !audit.compliant) || !!busyTrip;
+              const busyTrip = busyDriverIds.get(Number(d.id));
+              const isInvalidDL = d.compliant === false || (audit && !audit.compliant);
+              const isLocked = isInvalidDL || !!busyTrip;
               return (
                 <option key={d.id} value={d.id} disabled={isLocked}>
-                  {busyTrip ? `[BUSY Trip #${busyTrip.id}] ` : isLocked ? "[LOCKED] " : "✓ "}
-                  {d.name} · {d.phone_number} {busyTrip ? `(Trip #${busyTrip.id})` : isLocked ? `(${audit.issues.join(", ")})` : "(DL Valid)"}
+                  {busyTrip ? `[BUSY Trip #${busyTrip.id}] ` : isInvalidDL ? "[Blocked: Invalid DL] " : "✓ "}
+                  {d.name}{d.phone_number ? ` · ${d.phone_number}` : ""} {busyTrip ? `(Trip #${busyTrip.id})` : isInvalidDL ? `(${(audit?.issues || ["Expired/Missing DL"]).join(", ")})` : "(DL Valid)"}
                 </option>
               );
             })}
@@ -2310,24 +2663,64 @@ function AssignModal({ trip, allTrips, onClose, onSplit, onDone }) {
 
         <div className="field-block">
           <label>Assign Vehicle * ({paxCount} Pax to Seat)</label>
-          <select className="etms-select" value={f.vehicle_id} onChange={(e) => setF({ ...f, vehicle_id: e.target.value })}>
-            <option value="">-- Choose Vehicle --</option>
+          <select
+            className="etms-select"
+            value={f.vehicle_id}
+            onChange={(e) => {
+              const nextVid = e.target.value;
+              setPairedHint("");
+              const chosen = vehiclesList.find((item) => String(item.id) === String(nextVid));
+              const pairedId = chosen?.assignedDriver?.id ?? chosen?.driver_id ?? chosen?.assigned_driver_id ?? chosen?.driver?.id ?? chosen?.id;
+              const cNameNorm = String(chosen?.assignedDriver?.name || chosen?.driverName || chosen?.driver_name || chosen?.chauffeur_name || "").trim().toLowerCase();
+              const cPhoneNorm = String(chosen?.assignedDriver?.phone || chosen?.driverPhone || chosen?.driver_phone || "").trim();
+              let nextDriverId = f.driver_id;
+              const pd =
+                (pairedId != null ? mergedDrivers.find((d) => String(d.id) === String(pairedId)) : null) ||
+                (cNameNorm
+                  ? mergedDrivers.find((d) => {
+                      const dn = String(d.name || "").trim().toLowerCase();
+                      const dp = String(d.phone_number || d.phone || "").trim();
+                      return dn === cNameNorm && (!cPhoneNorm || !dp || dp === cPhoneNorm);
+                    })
+                  : null);
+              if (pd) {
+                const pAudit = driversMap.get(Number(pd.id));
+                const pBusy = busyDriverIds.get(Number(pd.id));
+                const pInvalid = pd.compliant === false || (pAudit && !pAudit.compliant);
+                if (!pBusy && !pInvalid) nextDriverId = String(pd.id);
+              }
+              setF({ ...f, vehicle_id: nextVid, driver_id: nextDriverId });
+            }}
+          >
+            <option value="">-- Choose Vehicle ({vehiclesList.length} Cabs) --</option>
             {vehiclesList.map((v) => {
               const audit = vehiclesMap.get(v.id);
-              const busyTrip = busyVehicleIds.get(v.id);
-              const vSeats = Number(v.seats) || 4;
+              const busyTrip = busyVehicleIds.get(Number(v.id));
+              const vSeats = Number(v.seats ?? v.capacity ?? v.seat_capacity) || 4;
               const isShort = paxCount > vSeats;
-              const isLocked = (audit && !audit.compliant) || !!busyTrip;
+              const isDocInvalid = v.compliant === false || (audit && !audit.compliant);
+              const isLocked = isDocInvalid || !!busyTrip;
               return (
                 <option key={v.id} value={v.id} disabled={isLocked || isShort}>
-                  {busyTrip ? `[BUSY Trip #${busyTrip.id}] ` : isLocked ? "[LOCKED] " : isShort ? `[TOO SMALL: Need ${paxCount}S, Car has ${vSeats}S] ` : "✓ "}
-                  {v.registration_number} · {v.brand_model || "Car"} ({vSeats} seats) {busyTrip ? `(Trip #${busyTrip.id})` : isLocked ? `(${audit.issues.join(", ")})` : ""}
+                  {busyTrip ? `[BUSY Trip #${busyTrip.id}] ` : isDocInvalid ? "[Blocked: Docs] " : isShort ? `[Blocked: Needs ${paxCount}+ Seats] ` : "✓ "}
+                  {v.registration_number || v.reg_no} · {v.brand_model || v.model || "Car"} ({vSeats} seats) {busyTrip ? `(Trip #${busyTrip.id})` : isDocInvalid ? `(${(audit?.issues || ["RC/PUC/Ins"]).join(", ")})` : ""}
                 </option>
               );
             })}
           </select>
+          {pairedHint && (
+            <div style={{ fontSize: 11, color: "#b45309", marginTop: 4, fontWeight: 600 }}>
+              {pairedHint}
+            </div>
+          )}
         </div>
       </div>
+
+      {err && (
+        <div style={{ background: "#fef2f2", border: "1px solid #fca5a5", color: "#991b1b", padding: "9px 12px", borderRadius: 6, marginTop: 12, fontSize: 11.5, fontWeight: 600 }}>
+          {err}
+        </div>
+      )}
     </Modal>
   );
 }

@@ -6,8 +6,14 @@ import { getSnappedRoadRoute, haversineDistanceM } from "./etmsRouting.js";
 import { cleanCorridorName } from "./_shared.jsx";
 
 function formatShortLocation(address = "", city = "") {
-  const target = (address || city || "").trim();
+  const addrStr = String(address || "").trim();
+  const cityStr = String(city || "").trim();
+  const target =
+    addrStr && cityStr && !addrStr.toLowerCase().includes(cityStr.toLowerCase())
+      ? `${addrStr}, ${cityStr}`
+      : (addrStr || cityStr);
   if (!target) return "Gandhinagar / Ahmedabad";
+  const clip = (s) => (s.length > 36 ? `${s.slice(0, 34).trim()}…` : s);
 
   if (/adalaj/i.test(target)) return "Adalaj, Gandhinagar";
   if (/sargasan/i.test(target)) return "Sargasan, Gandhinagar";
@@ -20,7 +26,7 @@ function formatShortLocation(address = "", city = "") {
     .map((p) => p.trim())
     .filter(Boolean);
 
-  if (parts.length <= 2) return target;
+  if (parts.length <= 2) return clip(target);
 
   const clean = parts.filter(
     (p) =>
@@ -30,10 +36,10 @@ function formatShortLocation(address = "", city = "") {
   );
 
   if (clean.length >= 2) {
-    return clean.slice(-2).join(", ");
+    return clip(clean.slice(-2).join(", "));
   }
-  if (clean.length === 1) return clean[0];
-  return parts.slice(-2).join(", ");
+  if (clean.length === 1) return clip(clean[0]);
+  return clip(parts.slice(-2).join(", "));
 }
 
 function formatShortHubLabel(name = "") {
@@ -177,23 +183,9 @@ export default function EtmsRouteLeafletMap({
     } catch (e) {}
   };
 
-  // Toggle true native browser fullscreen
-  const handleToggleFullscreen = async () => {
-    const el = rootRef.current;
-    if (!el) return;
-
-    const isFs = !!(document.fullscreenElement || document.webkitFullscreenElement);
-    if (!isFs) {
-      try {
-        // In-window modal fullscreen only (no OS fullscreen)
-      } catch (err) {}
-      setIsFullscreen(true);
-    } else {
-      try {
-        // In-window modal exit
-      } catch (err) {}
-      setIsFullscreen(false);
-    }
+  // Toggle in-window modal fullscreen
+  const handleToggleFullscreen = () => {
+    setIsFullscreen((prev) => !prev);
   };
 
   // Listen to browser fullscreen change event (handles Esc key automatically)
@@ -308,7 +300,7 @@ export default function EtmsRouteLeafletMap({
     const map = L.map(mapContainerRef.current, {
       center: defaultCenter,
       zoom: 13,
-      minZoom: 10,
+      minZoom: 4,
       maxZoom: 19,
       zoomControl: true,
       attributionControl: false,
@@ -331,13 +323,16 @@ export default function EtmsRouteLeafletMap({
       userInteractedRef.current = true;
     });
 
-    // Invalidate size after layout settles to guarantee tiles render even in nested grids/split views
-    const timer = setTimeout(() => {
-      if (mapInstanceRef.current) {
-        mapInstanceRef.current.invalidateSize();
-        fitCorridorInCenter();
-      }
-    }, 120);
+    // Invalidate size after layout settles to guarantee tiles render even in nested grids/split views or fullscreen
+    let timer = null;
+    requestAnimationFrame(() => {
+      timer = setTimeout(() => {
+        if (mapInstanceRef.current) {
+          mapInstanceRef.current.invalidateSize({ animate: false });
+          fitCorridorInCenter(isFullscreen);
+        }
+      }, 150);
+    });
 
     // Auto-adapt whenever container dimensions change (e.g. switching between Map, Split, Fullscreen)
     let ro = null;
@@ -351,13 +346,13 @@ export default function EtmsRouteLeafletMap({
     }
 
     return () => {
-      clearTimeout(timer);
+      if (timer) clearTimeout(timer);
       if (ro) ro.disconnect();
       map.remove();
       mapInstanceRef.current = null;
       layerGroupRef.current = null;
     };
-  }, []);
+  }, [isFullscreen]);
 
   // 2. Render route polylines, direction arrows, and stop pins
   useEffect(() => {
@@ -414,8 +409,8 @@ export default function EtmsRouteLeafletMap({
             <div style="font-weight: 600; font-size: 11px; color: #475569; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 2px;">
               ${camp}
             </div>` : ''}
-            <div style="font-size: 11px; color: #64748b; display: flex; align-items: center; gap: 4px; margin: 4px 0 6px; font-weight: 500; white-space: nowrap;">
-              <span></span> <span>${shortLoc}</span>
+            <div title="${shortLoc}" style="font-size: 11px; color: #64748b; margin: 4px 0 6px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%;">
+              ${shortLoc}
             </div>
             <div style="display: inline-flex; align-items: center; gap: 4px; font-size: 10px; font-weight: 700; color: ${highlightColor}; background: ${highlightColor}18; padding: 2px 8px; border-radius: 4px; border: 1px solid ${highlightColor}33;">
               <span></span> Geofence: ${site.geofence_radius_m || 200}m
@@ -641,18 +636,21 @@ export default function EtmsRouteLeafletMap({
           zIndexOffset: isHovered ? 2000 : isSelected ? 800 : 300,
         }).addTo(layerGroup);
 
+        const isDropLeg = String(direction).toLowerCase() === "logout";
+        const shortAddr = String(s.address || s.point_addr || "Stop").split(",")[0].trim();
+        const cabNum = route.route_index || rIdx + 1;
         stopMarker.bindTooltip(
           `
-          <div style="font-family: system-ui, -apple-system, sans-serif; font-size: 11px; line-height: 1.45; min-width: 180px; padding: 2px;">
-            <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #e2e8f0; padding-bottom: 4px; margin-bottom: 4px;">
-              <strong style="color: ${routeColor}; font-size: 11.5px;">Stop #${displaySeq} · ${cleanCorridorName(route.route_name)}</strong>
-              <span style="background: #f1f5f9; padding: 1px 6px; border-radius: 4px; font-weight: 750; color: #0f172a; font-family: monospace;">${fmtEtaShort(s.eta)}</span>
+          <div style="font-family: system-ui, -apple-system, sans-serif; max-width: 300px; width: max-content; min-width: 210px; padding: 6px 8px; border-radius: 10px; line-height: 1.35;">
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 4px;">
+              <strong style="color: ${routeColor}; font-size: 11px; white-space: nowrap;">Stop #${displaySeq} · ${isDropLeg ? "Drop" : "Pickup"}</strong>
+              <span style="background: #f1f5f9; padding: 1px 6px; border-radius: 5px; font-size: 10.5px; font-weight: 750; color: #0f172a; font-family: monospace; white-space: nowrap;">${fmtEtaShort(s.eta_time || s.eta)}</span>
             </div>
-            <div style="font-weight: 800; font-size: 12.5px; color: #0f172a;">${s.name} ${s.emp_code ? `(${s.emp_code})` : ""}</div>
-            <div style="color: #64748b; font-size: 10.5px; margin-top: 2px;">${s.address || s.point_addr || "Pickup Point"}</div>
-            ${isFemale ? `<div style="color: #7e22ce; font-weight: 700; font-size: 10px; margin-top: 4px; display: flex; align-items: center; gap: 4px;"><svg width="10" height="10" viewBox="0 0 24 24" fill="#7e22ce"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>Escort Guard Protected</div>` : ""}
-            <div style="margin-top: 5px; font-size: 10px; color: #0284c7; font-weight: 600;">
-              -> Flow: ${String(direction).toLowerCase() === "login" ? "Pickup Point -> Campus Hub" : "Campus Hub -> Drop Point"}
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; min-width: 0;">
+              <div style="font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 215px;">
+                <strong style="color: #0f172a;">${s.name || "Passenger"}</strong><span style="color: #64748b;"> · ${shortAddr}</span>
+              </div>
+              <span style="background: #fff7ed; color: #c2410c; border: 1px solid #fed7aa; padding: 1px 5px; border-radius: 4px; font-size: 9.5px; font-weight: 750; white-space: nowrap; flex-shrink: 0;">Cab #${cabNum}</span>
             </div>
           </div>
           `,
@@ -834,7 +832,7 @@ export default function EtmsRouteLeafletMap({
       lastSelectedRouteIdxRef.current = selectedRouteIdx;
       fitCorridorInCenter(isFullscreen);
     }
-  }, [plan, selectedRouteIdx, hoveredStop, snappedRoutes, showClusterZones]);
+  }, [plan, selectedRouteIdx, hoveredStop, snappedRoutes, showClusterZones, isFullscreen]);
 
   // Recenter helper
   const handleRecenter = () => {
@@ -873,7 +871,7 @@ export default function EtmsRouteLeafletMap({
         width: isFullscreen ? "100vw" : "100%",
         maxWidth: "100%",
         height: isFullscreen ? "100vh" : undefined,
-        zIndex: isFullscreen ? 2147483647 : 1,
+        zIndex: isFullscreen ? 9999 : 1,
         borderRadius: isFullscreen ? 0 : 12,
         overflow: "hidden",
         border: isFullscreen ? "none" : "1px solid var(--line)",
@@ -916,8 +914,85 @@ export default function EtmsRouteLeafletMap({
             minWidth: 0,
           }}
         >
-          {/* Right: Map Actions (Fit Route, Clusters, Fullscreen, Collapse/Close HUD) */}
-          <div style={{ display: "flex", alignItems: "center", gap: 5, flexShrink: 0 }}>
+          {/* Right: Map Actions (Fullscreen Corridor Switcher, Fit Route, Clusters, Fullscreen/Exit) */}
+          <div style={{ display: "flex", alignItems: "center", gap: 5, flexWrap: "wrap", flexShrink: 0 }}>
+            {isFullscreen && Array.isArray(plan?.routes) && plan.routes.length > 1 && (
+              <div
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 3,
+                  background: "#f8fafc",
+                  border: "1px solid #cbd5e1",
+                  borderRadius: 5,
+                  padding: "1.5px 4px",
+                  marginRight: 2,
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() => onSelectRoute((selectedRouteIdx - 1 + plan.routes.length) % plan.routes.length)}
+                  style={{
+                    background: "transparent",
+                    border: "none",
+                    color: "#334155",
+                    fontWeight: 700,
+                    fontSize: 11,
+                    cursor: "pointer",
+                    padding: "1px 4px",
+                    lineHeight: 1,
+                  }}
+                  title="Previous Corridor"
+                >
+                  ◀
+                </button>
+                <select
+                  value={selectedRouteIdx}
+                  onChange={(e) => onSelectRoute(Number(e.target.value))}
+                  style={{
+                    background: "transparent",
+                    border: "none",
+                    color: "#0f172a",
+                    fontSize: 11,
+                    fontWeight: 700,
+                    cursor: "pointer",
+                    outline: "none",
+                    padding: "1px 2px",
+                  }}
+                  title="Switch Corridor in Fullscreen"
+                >
+                  {plan.routes.map((rt, idx) => {
+                    const rtDir = String(rt.direction || plan?.direction || "").toLowerCase();
+                    const dirTag = rtDir === "logout" || rtDir === "drop" || rtDir === "out" ? "Drop" : "Pickup";
+                    const pax = rt.seats_assigned || (rt.stops || []).filter((s) => s.kind !== "site_drop" && s.kind !== "site_pickup").length;
+                    const cap = rt.seats_capacity || rt.suggested_vehicle?.seats || 6;
+                    return (
+                      <option key={rt.route_index ?? idx} value={idx}>
+                        Corridor {rt.route_index ?? idx + 1} · {dirTag} ({pax}/{cap})
+                      </option>
+                    );
+                  })}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => onSelectRoute((selectedRouteIdx + 1) % plan.routes.length)}
+                  style={{
+                    background: "transparent",
+                    border: "none",
+                    color: "#334155",
+                    fontWeight: 700,
+                    fontSize: 11,
+                    cursor: "pointer",
+                    padding: "1px 4px",
+                    lineHeight: 1,
+                  }}
+                  title="Next Corridor"
+                >
+                  ▶
+                </button>
+              </div>
+            )}
+
             <button
               type="button"
               onClick={handleRecenter}
@@ -945,9 +1020,9 @@ export default function EtmsRouteLeafletMap({
               type="button"
               onClick={() => setShowClusterZones((prev) => !prev)}
               style={{
-                background: showClusterZones ? "rgba(234, 88, 12, 0.25)" : "rgba(255,255,255,0.08)",
-                color: showClusterZones ? "#fdba74" : "#cbd5e1",
-                border: showClusterZones ? "1px solid rgba(234, 88, 12, 0.5)" : "1px solid rgba(255,255,255,0.2)",
+                background: showClusterZones ? "rgba(234, 88, 12, 0.12)" : "#f8fafc",
+                color: showClusterZones ? "#c2410c" : "#334155",
+                border: showClusterZones ? "1px solid rgba(234, 88, 12, 0.45)" : "1px solid #cbd5e1",
                 borderRadius: 4,
                 padding: "2.5px 7px",
                 fontSize: 10.5,
@@ -1006,7 +1081,7 @@ export default function EtmsRouteLeafletMap({
         ref={mapContainerRef}
         style={{
           width: "100%",
-          height: isFullscreen ? "calc(100vh - 24px)" : 390,
+          height: isFullscreen ? "100%" : 390,
           background: "#e2e8f0",
         }}
       />

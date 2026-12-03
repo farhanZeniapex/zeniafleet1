@@ -24,6 +24,8 @@ import {
 } from "./components/DispatcherIcons.jsx";
 import RoutePlanningLedger from "./components/RoutePlanningLedger.jsx";
 import RoutePlanningInspector from "./components/RoutePlanningInspector.jsx";
+import RouteScenarioModal from "./components/RouteScenarioModal.jsx";
+import { getVehicleClassInfo } from "./services/routeEngine.js";
 const RouteExportStudioLazy = lazy(() => import("./components/RouteExportStudio.jsx"));
 const RouteExportStudio = (props) => (
   <Suspense fallback={null}><RouteExportStudioLazy {...props} /></Suspense>
@@ -32,8 +34,28 @@ const DayDemandMatrixModalLazy = lazy(() => import("./components/DayDemandMatrix
 const DayDemandMatrixModal = (props) => (
   <Suspense fallback={null}><DayDemandMatrixModalLazy {...props} /></Suspense>
 );
-import { formatShiftLabel, EtmsShiftDropdown } from "./components/shiftUtils.jsx";
+import { formatShiftLabel, formatDurationHm, EtmsShiftDropdown } from "./components/shiftUtils.jsx";
 import "./etms.css";
+
+export function formatSmartRouteTitle(route, num) {
+  if (route?.display_title && /^[A-Z]{2,4}\s+—\s+/.test(route.display_title)) {
+    return `Route ${num} · ${route.display_title}`;
+  }
+  const stops = (route?.stops || []).filter(
+    (s) => s.employee_id || (s.kind !== "site_drop" && s.kind !== "site_pickup")
+  );
+  const isOut = String(route?.direction || "").toLowerCase() === "logout";
+  const anchor = isOut ? stops[stops.length - 1] : stops[0];
+  const rawAddr = String(anchor?.address || route?.belt_label || "Zone").trim();
+  const parts = rawAddr.split(/[,\s]+/).filter((t) => t && !/^\d{5,6}$/.test(t));
+  const cityToken = parts.length > 1 ? parts[parts.length - 1] : (parts[0] || "LOC");
+  const cityCode =
+    route?.city_code ||
+    cityToken.replace(/[^a-zA-Z]/g, "").slice(0, 3).toUpperCase().padEnd(3, "X");
+  const areaTokens = parts.length > 1 ? parts.slice(0, -1) : parts;
+  const landmark = (areaTokens.slice(-3).join(" ") || cityToken).slice(0, 26);
+  return `Route ${num} · ${cityCode} — ${landmark || "Zone"}`;
+}
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -175,7 +197,7 @@ export default function EtmsRoutePlanning() {
 
   const [maxSeats, setMaxSeats] = useState(() => savedFleetCfg?.maxSeats || "auto");
   const [showFleetModal, setShowFleetModal] = useState(false);
-  const [fleetMode, setFleetMode] = useState("mix"); // "mix" (allowed sizes) | "inventory" (exact stock count)
+  const [fleetMode, setFleetMode] = useState(() => savedFleetCfg?.fleetMode || "inventory"); // "mix" | "inventory"
   const [fleetMix, setFleetMix] = useState(() => Array.isArray(savedFleetCfg?.fleetMix) ? savedFleetCfg.fleetMix : [12, 8, 4]);
   const [customSeaters, setCustomSeaters] = useState(() => Array.isArray(savedFleetCfg?.customSeaters) ? savedFleetCfg.customSeaters : [4, 6, 7, 8, 12]);
   const [newSeaterInput, setNewSeaterInput] = useState("");
@@ -185,12 +207,13 @@ export default function EtmsRoutePlanning() {
     try {
       localStorage.setItem("etms_fleet_config_v1", JSON.stringify({
         maxSeats,
+        fleetMode,
         fleetMix,
         customSeaters,
         fleetInventory,
       }));
     } catch {}
-  }, [maxSeats, fleetMix, customSeaters, fleetInventory]);
+  }, [maxSeats, fleetMode, fleetMix, customSeaters, fleetInventory]);
   const [showOverflowDrawer, setShowOverflowDrawer] = useState(false);
   const [selectedOutlierIds, setSelectedOutlierIds] = useState(() => new Set());
   const [assignModalState, setAssignModalState] = useState(null); // Collapsible smart alert for spillover demand
@@ -240,7 +263,7 @@ export default function EtmsRoutePlanning() {
   // Storage key for keeping uncommitted AI route plan persistent across page refreshes and navigation
   const planStorageKey = useMemo(() => {
     if (!cust.customerId || !siteId || !date) return null;
-    return `zenia_etms_draft_plan_${cust.customerId}_${siteId}_${date}_${direction}_${shiftId}`;
+    return `zenia_etms_draft_plan_${cust.customerId}_${siteId}_${date}_${direction}_${shiftId}_v3`;
   }, [cust.customerId, siteId, date, direction, shiftId]);
 
   const [restoredFromDraft, setRestoredFromDraft] = useState(false);
@@ -288,6 +311,7 @@ export default function EtmsRoutePlanning() {
   const [demandPage, setDemandPage] = useState(1);
   const [demandPageSize, setDemandPageSize] = useState(25);
   const [demandSearch, setDemandSearch] = useState("");
+  const [unassignedLegFilter, setUnassignedLegFilter] = useState("all"); // "all" | "login" | "logout"
 
   // Reset pagination when filter criteria change
   useEffect(() => {
@@ -298,12 +322,104 @@ export default function EtmsRoutePlanning() {
   const [selectedRouteIdx, setSelectedRouteIdx] = useState(0);
   const [hoveredStop, setHoveredStop] = useState(null);
   const [mapMode, setMapMode] = useState("street"); // "street" (Leaflet real map) | "topo" (SVG grid)
-  const [viewMode, setViewMode] = useState("roster"); // "roster" (Unassigned default) | "split" (Corridors & Map) | "table"
+  const [viewMode, setViewMode] = useState("split"); // "split" (Routes & Map default) | "roster" (Unassigned) | "table"
+  const userPickedTabRef = useRef(false);
   const [isLedgerCollapsed, setIsLedgerCollapsed] = useState(false);
   const [filterException, setFilterException] = useState("all"); // "all" | "escort" | "low_occupancy" | "long_transit"
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedRoutesForBatch, setSelectedRoutesForBatch] = useState(new Set());
+  const [lockedRouteIds, setLockedRouteIds] = useState(new Set());
+  const [selectedRouteIds, setSelectedRouteIds] = useState(new Set());
+  const [selectedUnassignedIds, setSelectedUnassignedIds] = useState(new Set());
+  const [addingToRouteIdx, setAddingToRouteIdx] = useState("");
+  const [scenarioModalOpen, setScenarioModalOpen] = useState(false);
+  const [scenarioLoading, setScenarioLoading] = useState(false);
+  const [scenarioError, setScenarioError] = useState(null);
+  const [scenarioPayload, setScenarioPayload] = useState({ scenarios: [], locked_count: 0, unlocked_count: 0 });
+  const [customScenarios, setCustomScenarios] = useState(() => {
+    try {
+      const raw = localStorage.getItem("etms_custom_scenarios");
+      return raw ? JSON.parse(raw) : [];
+    } catch (_) {
+      return [];
+    }
+  });
+  const [fleetPopoverOpen, setFleetPopoverOpen] = useState(false);
+  const [customCabSeats, setCustomCabSeats] = useState("");
+  const [customCabLabel, setCustomCabLabel] = useState("");
+  const [customCabQty, setCustomCabQty] = useState(1);
+  const [scenarioApplying, setScenarioApplying] = useState(false);
+  const [selectedManifestEmpIds, setSelectedManifestEmpIds] = useState(new Set());
+  const [bulkMoveTargetIdx, setBulkMoveTargetIdx] = useState("");
+  const [syncPairedMove, setSyncPairedMove] = useState(true);
   const [demandMatrixOpen, setDemandMatrixOpen] = useState(false);
+
+  const getRouteUid = (r, fallbackIdx = 0) =>
+    String(r?.id ?? r?.trip_id ?? `${r?.direction || "login"}-${r?.route_index ?? fallbackIdx}`);
+
+  const getEmpSig = (r) =>
+    (r?.stops || [])
+      .filter((s) => s.employee_id)
+      .map((s) => Number(s.employee_id))
+      .sort((a, b) => a - b)
+      .join(",");
+
+  const toggleLockRoute = (uid) => {
+    const routesList = activePlan?.routes || [];
+    const targetIdx = routesList.findIndex((r, idx) => getRouteUid(r, idx) === uid);
+    const target = targetIdx >= 0 ? routesList[targetIdx] : null;
+    const targetSig = target ? getEmpSig(target) : "";
+    const targetPairId = target?.pair_id ? String(target.pair_id) : "";
+
+    const linkedUids = [uid];
+    if (target) {
+      routesList.forEach((r, idx) => {
+        const rUid = getRouteUid(r, idx);
+        if (rUid === uid) return;
+        const samePairId = targetPairId && r.pair_id && String(r.pair_id) === targetPairId;
+        const sameSig = targetSig && getEmpSig(r) === targetSig;
+        if (samePairId || sameSig) linkedUids.push(rUid);
+      });
+    }
+
+    setLockedRouteIds((prev) => {
+      const next = new Set(prev);
+      const shouldLock = !next.has(uid);
+      for (const id of linkedUids) {
+        if (shouldLock) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    setSelectedManifestEmpIds(new Set());
+    setBulkMoveTargetIdx("");
+  }, [selectedRouteIdx]);
+
+  const toggleSelectRouteId = (uidsOrUid, forceChecked = null) => {
+    const uids = Array.isArray(uidsOrUid) ? uidsOrUid.map(String) : [String(uidsOrUid)];
+    setSelectedRouteIds((prev) => {
+      const next = new Set(prev);
+      const shouldCheck = forceChecked !== null ? Boolean(forceChecked) : !uids.every((id) => next.has(id));
+      const routesList = activePlan?.routes || [];
+      const approvedUids = new Set(
+        routesList.filter((r) => r.is_approved).map((r, idx) => getRouteUid(r, idx))
+      );
+      for (const id of uids) {
+        if (approvedUids.has(id)) continue;
+        if (shouldCheck) next.add(id);
+        else next.delete(id);
+      }
+      const batchNext = new Set();
+      routesList.forEach((r, idx) => {
+        if (next.has(getRouteUid(r, idx))) batchNext.add(r.route_index);
+      });
+      setSelectedRoutesForBatch(batchNext);
+      return next;
+    });
+  };
   const [showExportStudio, setShowExportStudio] = useState(false);
 
   // Fetch sites for this client
@@ -403,96 +519,8 @@ export default function EtmsRoutePlanning() {
     return (sites.data?.sites || []).find((s) => s.id === siteId)?.name || "Vishva Enterprise - Adalaj Corporate Campus";
   }, [sites.data, siteId]);
 
-  // Group unassigned rides by Employee & Date for clean dual-leg commute roster display
-  const groupedDemand = useMemo(() => {
-    const list = dayRoster.data?.roster || [];
-    const shiftList = shifts.data?.shifts || [];
-    const map = new Map();
-
-    list.forEach((r) => {
-      if (r.trip_id || r.status === "cancelled") return;
-      if (shiftId && shiftId !== "all" && r.shift_id !== Number(shiftId)) return;
-
-      const empId = r.employee_id || r.etms_employee?.id;
-      const key = `${empId}_${r.ride_date || date}`;
-
-      if (!map.has(key)) {
-        map.set(key, {
-          key,
-          id: r.id,
-          employee_id: empId,
-          employee: r.etms_employee,
-          ride_date: r.ride_date || date,
-          shift: r.etms_shift || shiftList.find((sh) => sh.id === r.shift_id) || selectedShift || {},
-          loginRoster: null,
-          logoutRoster: null,
-          rosters: [],
-        });
-      }
-
-      const entry = map.get(key);
-      entry.rosters.push(r);
-      if (r.direction === "login") {
-        entry.loginRoster = r;
-      } else if (r.direction === "logout") {
-        entry.logoutRoster = r;
-      } else {
-        if (!entry.loginRoster) entry.loginRoster = r;
-        else if (!entry.logoutRoster) entry.logoutRoster = r;
-      }
-
-      if (!entry.shift?.id && (r.etms_shift || r.shift_id)) {
-        entry.shift = r.etms_shift || shiftList.find((sh) => sh.id === r.shift_id) || {};
-      }
-    });
-
-    let rows = Array.from(map.values());
-    if (direction === "login") {
-      rows = rows.filter((row) => !!row.loginRoster);
-    } else if (direction === "logout") {
-      rows = rows.filter((row) => !!row.logoutRoster);
-    }
-    if (empFilter && empFilter.length > 0) {
-      rows = rows.filter((row) => empFilter.includes(Number(row.employee_id || row.employee?.id)));
-    }
-
-    return rows.sort((a, b) => {
-      const codeA = a.employee?.emp_code || String(a.employee_id);
-      const codeB = b.employee?.emp_code || String(b.employee_id);
-      return codeA.localeCompare(codeB, undefined, { numeric: true });
-    });
-  }, [dayRoster.data, shifts.data, shiftId, direction, selectedShift, date]);
-
-  const filteredDemand = useMemo(() => {
-    let list = groupedDemand;
-    if (demandSearch.trim()) {
-      const q = demandSearch.toLowerCase();
-      list = list.filter((row) => {
-        const emp = row.employee || {};
-        const name = String(emp.name || "").toLowerCase();
-        const code = String(emp.emp_code || row.employee_id || "").toLowerCase();
-        const dept = String(emp.department || "").toLowerCase();
-        const phone = String(emp.phone || "").toLowerCase();
-        const addr = String(row.loginRoster?.pickup_point || row.logoutRoster?.pickup_point || emp.pickup_point || emp.home_address || "").toLowerCase();
-        const sCode = String(row.shift?.code || "").toLowerCase();
-        return name.includes(q) || code.includes(q) || dept.includes(q) || phone.includes(q) || addr.includes(q) || sCode.includes(q);
-      });
-    }
-    return list;
-  }, [groupedDemand, demandSearch]);
-
-  const totalDemandPages = Math.max(1, Math.ceil(filteredDemand.length / demandPageSize));
-  const paginatedDemand = useMemo(() => {
-    const start = (demandPage - 1) * demandPageSize;
-    return filteredDemand.slice(start, start + demandPageSize);
-  }, [filteredDemand, demandPage, demandPageSize]);
-
-  // Dynamic Commute Legs Calculation based on Real Database Roster
-  const allShifts = shifts.data?.shifts || [];
   const allRosterRides = dayRoster.data?.roster || [];
   const totalDayPax = allRosterRides.length;
-  const unassignedRides = allRosterRides.filter((r) => !r.trip_id && r.status !== "cancelled");
-  const totalUnassignedDay = unassignedRides.length;
 
   const countsByShiftId = useMemo(() => {
     const m = {};
@@ -520,40 +548,71 @@ export default function EtmsRoutePlanning() {
     let totalMins = 0;
 
     const routes = filteredTrips.map((t, idx) => {
-      const stops = (t.etms_trip_stops || []).map((s) => ({
-        id: s.id,
-        stop_id: s.id,
-        seq: s.seq,
-        kind: s.kind,
-        employee_id: s.employee_id,
-        name: s.etms_employee?.name || `Passenger #${s.seq}`,
-        emp_code: s.etms_employee?.emp_code,
-        phone: s.etms_employee?.phone,
-        gender: s.etms_employee?.gender || (s.is_female ? "F" : "M"),
-        is_female: !!(s.is_female || s.etms_employee?.gender === "F"),
-        point_addr: s.point_addr,
-        address: s.point_addr || s.address,
-        lat: Number(s.lat) || (t.etms_site?.lat ? Number(t.etms_site.lat) : 23.1857),
-        lng: Number(s.lng) || (t.etms_site?.lng ? Number(t.etms_site.lng) : 72.6183),
-        boarding_status: s.boarding_status,
-        eta: (() => {
+      const rawSortedStops = [...(t.etms_trip_stops || [])].sort((a, b) => (Number(a.seq) || 0) - (Number(b.seq) || 0));
+      const kmPre = Number(t.distance_km) || 0;
+      const stopBufPre = Math.round(rawSortedStops.length * 1.5);
+      const totalMinsPre = Number(t.duration_mins) || Math.max(10, Math.round((kmPre / 40) * 60) + stopBufPre);
+      const driveMinPre = Math.max(1, totalMinsPre - stopBufPre);
+      const isOutTrip = String(t.direction || "login").toLowerCase() === "logout";
+      const parseShiftMinsLocal = (tm) => {
+        if (!tm) return isOutTrip ? 19 * 60 + 1 : 10 * 60;
+        const m = String(tm).trim().toUpperCase().match(/(\d{1,2}):(\d{2})/);
+        if (!m) return isOutTrip ? 19 * 60 + 1 : 10 * 60;
+        return Number(m[1]) * 60 + Number(m[2]);
+      };
+      const fmtClock12Local = (minsVal) => {
+        let m = Math.round(minsVal) % 1440;
+        if (m < 0) m += 1440;
+        const hh = Math.floor(m / 60);
+        const mm = m % 60;
+        const period = hh >= 12 ? "PM" : "AM";
+        const dh = hh % 12 === 0 ? 12 : hh % 12;
+        return `${String(dh).padStart(2, "0")}:${String(mm).padStart(2, "0")} ${period}`;
+      };
+      const shiftBaseMins = parseShiftMinsLocal(isOutTrip ? t.etms_shift?.logout_time : t.etms_shift?.login_time);
+      const stepMins = rawSortedStops.length > 0 ? Math.max(2, Math.round(driveMinPre / rawSortedStops.length)) : 5;
+
+      const stops = rawSortedStops.map((s, sIdx) => {
+        const parsedEta = (() => {
           if (s.eta) {
             const str = String(s.eta).trim();
-            if (/^\d{1,2}:\d{2}(\s?[AP]M)?$/i.test(str)) return str;
-            const d = new Date(str);
-            if (!Number.isNaN(d.getTime())) {
-              return d.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: true });
-            }
+            if (/^\d{1,2}:\d{2}\s?[AP]M$/i.test(str)) return str;
           }
-          return t.etms_shift ? (t.direction === "login" ? formatTime12(t.etms_shift.login_time) : formatTime12(t.etms_shift.logout_time)) : "-";
-        })(),
-      }));
+          if (!isOutTrip) {
+            const targetReach = shiftBaseMins - 10;
+            const stepsFromCampus = rawSortedStops.length - sIdx;
+            return fmtClock12Local(targetReach - stepsFromCampus * (stepMins + 1.5));
+          }
+          return fmtClock12Local(shiftBaseMins + (sIdx + 1) * stepMins + sIdx * 1.5);
+        })();
+          return {
+            id: s.id,
+            stop_id: s.id,
+            seq: s.seq,
+            kind: s.kind,
+            employee_id: s.employee_id,
+            name: s.etms_employee?.name || `Passenger #${s.seq}`,
+            emp_code: s.etms_employee?.emp_code,
+            phone: s.etms_employee?.phone,
+            gender: s.etms_employee?.gender || (s.is_female ? "F" : "M"),
+            is_female: !!(s.is_female || s.etms_employee?.gender === "F"),
+            point_addr: s.point_addr,
+            address: s.point_addr || s.address,
+            lat: Number(s.lat) || (t.etms_site?.lat ? Number(t.etms_site.lat) : 0),
+            lng: Number(s.lng) || (t.etms_site?.lng ? Number(t.etms_site.lng) : 0),
+            boarding_status: s.boarding_status,
+            eta: parsedEta,
+            eta_time: parsedEta,
+          };
+        });
 
       const routePax = stops.length || t.seats_filled || 0;
       totalPax += routePax;
 
-      const km = Number(t.distance_km) || Math.round((stops.length * 5.5 + 8) * 10) / 10;
-      const mins = Number(t.duration_mins) || Math.round(km * 2.2 + stops.length * 4);
+      const km = Number(t.distance_km) || 0;
+      const stopBuf = Math.round(stops.length * 1.5);
+      const mins = Number(t.duration_mins) || Math.max(10, Math.round((km / 40) * 60) + stopBuf);
+      const driveMin = Math.max(1, mins - stopBuf);
       totalKm += km;
       totalMins += mins;
 
@@ -573,13 +632,24 @@ export default function EtmsRoutePlanning() {
         shift_id: t.shift_id,
         shift_code: t.etms_shift?.code,
         shift_name: t.etms_shift?.name,
+        id: t.id,
         distance_km: km,
+        drive_min: driveMin,
+        stop_buffer_min: stopBuf,
+        duration_min: mins,
         est_duration_mins: mins,
+        display_title: rawNote || undefined,
         seats_capacity: t.fleet_vehicle?.seats || t.seats_total || 6,
         seats_assigned: routePax,
         is_allocated: true,
+        is_approved: true,
+        locked: true,
+        trip_number: t.id,
         trip_id: t.id,
-        trip_status: t.status,
+        trip_status: t.status || "APPROVED",
+        vehicle_plate: t.fleet_vehicle?.registration_number || null,
+        assigned_vehicle_id: t.fleet_vehicle?.id || t.vehicle_id || null,
+        driver_name: t.driver?.name || null,
         suggested_vehicle: t.fleet_vehicle ? {
           id: t.fleet_vehicle.id,
           registration_number: t.fleet_vehicle.registration_number,
@@ -621,19 +691,232 @@ export default function EtmsRoutePlanning() {
     };
   }, [existingDayTrips.data, sites.data, siteId, date, direction, shiftId]);
 
-  const activePlan = plan || allocatedPlan;
+  useEffect(() => {
+    if (dayRoster.data && (dayRoster.data.roster || []).length === 0 && existingDayTrips.data && (existingDayTrips.data.trips || []).length === 0) {
+      if (plan) setPlan(null);
+      try { if (planStorageKey) localStorage.removeItem(planStorageKey); } catch (_) {}
+    }
+  }, [dayRoster.data, existingDayTrips.data, planStorageKey]);
 
-  const routedEmployeeSet = useMemo(() => {
-    const set = new Set();
-    (activePlan?.routes || []).forEach((rt) => {
-      (rt.stops || []).forEach((st) => {
-        if (st.employee_id) set.add(`id:${st.employee_id}`);
-        if (st.id) set.add(`id:${st.id}`);
-        if (st.emp_code) set.add(`code:${String(st.emp_code).toUpperCase()}`);
-      });
+  const activePlan = useMemo(() => {
+    const dbRoutes = allocatedPlan?.routes || [];
+    const draftRoutes = plan?.routes || [];
+    if (!dbRoutes.length) return plan;
+    if (!draftRoutes.length) return allocatedPlan;
+
+    const sigOf = (rt) => {
+      const dir = String(rt.direction || "login").toLowerCase();
+      const ids = (rt.stops || []).filter((s) => s.employee_id).map((s) => Number(s.employee_id)).sort((a, b) => a - b).join(",");
+      return ids ? `${dir}:${ids}` : "";
+    };
+    const dbSigs = new Set(dbRoutes.map(sigOf).filter(Boolean));
+    const remainingDrafts = draftRoutes.filter((r) => {
+      const sg = sigOf(r);
+      return !(sg && dbSigs.has(sg));
     });
+    const combined = [...dbRoutes, ...remainingDrafts].map((r, i) => ({
+      ...r,
+      route_index: i + 1,
+    }));
+    return {
+      ...(plan || allocatedPlan),
+      is_allocated_view: remainingDrafts.length === 0,
+      routes: combined,
+    };
+  }, [plan, allocatedPlan]);
+
+  useEffect(() => {
+    if (userPickedTabRef.current) return;
+    const hasRoutes = (activePlan?.routes?.length || 0) > 0;
+    if (hasRoutes) {
+      if (viewMode === "roster") setViewMode("split");
+    } else if (!existingDayTrips.loading) {
+      if (viewMode !== "roster") (() => { userPickedTabRef.current = true; setViewMode("roster"); })();
+    }
+  }, [activePlan?.routes?.length, existingDayTrips.loading, viewMode]);
+
+  const normDirTag = (val) => {
+    const s = String(val || "login").trim().toLowerCase();
+    return s === "logout" || s === "drop" || s === "out" ? "OUT" : "IN";
+  };
+
+  const routedEmpDirSet = useMemo(() => {
+    const set = new Set();
+    const explicitStopDir = (val) => {
+      const s = String(val || "").trim().toUpperCase();
+      if (s === "IN" || s === "LOGIN" || s === "PICKUP") return "IN";
+      if (s === "OUT" || s === "LOGOUT" || s === "DROP") return "OUT";
+      return null;
+    };
+    const addStop = (st, dirTag) => {
+      if (!st) return;
+      const eid = String(st.employee_id || st.emp_id || "").trim().toLowerCase();
+      const code = String(st.emp_code || st.etms_employee?.emp_code || "").trim().toLowerCase();
+      const nm = String(st.name || st.etms_employee?.name || "").trim().toLowerCase();
+      if (eid) set.add(`${eid}_${dirTag}`);
+      if (code) set.add(`${code}_${dirTag}`);
+      if (!eid && !code && nm) set.add(`${nm}_${dirTag}`);
+    };
+    const addRoute = (rt, stopsArr) => {
+      const rtDir = normDirTag(rt.direction || rt.trip_type);
+      (stopsArr || []).forEach((st) => {
+        if (st.kind === "site_drop" || st.kind === "site_pickup") return;
+        const stDir = explicitStopDir(st.direction) || rtDir;
+        addStop(st, stDir);
+      });
+    };
+    (allocatedPlan?.routes || []).forEach((rt) => addRoute(rt, rt.stops));
+    (plan?.routes || []).forEach((rt) => addRoute(rt, rt.stops));
+    (existingDayTrips.data?.trips || []).forEach((t) => addRoute(t, t.etms_trip_stops));
     return set;
-  }, [activePlan?.routes]);
+  }, [allocatedPlan?.routes, plan?.routes, existingDayTrips.data?.trips]);
+
+  const isRosterRouted = (r) => {
+    const dirTag = normDirTag(r?.direction);
+    const eid = String(r?.employee_id || r?.etms_employee?.id || "").trim().toLowerCase();
+    const code = String(r?.emp_code || r?.etms_employee?.emp_code || "").trim().toLowerCase();
+    const nm = String(r?.name || r?.etms_employee?.name || "").trim().toLowerCase();
+    return Boolean(
+      (eid && routedEmpDirSet.has(`${eid}_${dirTag}`)) ||
+      (code && routedEmpDirSet.has(`${code}_${dirTag}`)) ||
+      (!eid && !code && nm && routedEmpDirSet.has(`${nm}_${dirTag}`))
+    );
+  };
+    const routedEmployeeSet = routedEmpDirSet;
+
+  const unassignedRides = useMemo(() => {
+    return allRosterRides.filter((r) => !r.trip_id && r.status !== "cancelled" && !isRosterRouted(r));
+  }, [allRosterRides, routedEmpDirSet]);
+  const totalUnassignedDay = unassignedRides.length;
+
+  // Group unassigned rides by Employee & Date for clean dual-leg commute roster display
+  const groupedDemand = useMemo(() => {
+    const list = dayRoster.data?.roster || [];
+    const shiftList = shifts.data?.shifts || [];
+    const map = new Map();
+
+    list.forEach((r) => {
+      if (r.trip_id || r.status === "cancelled") return;
+      if (shiftId && shiftId !== "all" && r.shift_id !== Number(shiftId)) return;
+      if (isRosterRouted(r)) return;
+
+      const empId = r.employee_id || r.etms_employee?.id;
+      const key = `${empId}_${r.ride_date || date}`;
+
+      if (!map.has(key)) {
+        map.set(key, {
+          key,
+          id: r.id,
+          employee_id: empId,
+          employee: r.etms_employee,
+          ride_date: r.ride_date || date,
+          shift: r.etms_shift || shiftList.find((sh) => sh.id === r.shift_id) || selectedShift || {},
+          loginRoster: null,
+          logoutRoster: null,
+          rosters: [],
+        });
+      }
+
+      const entry = map.get(key);
+      const rDirRaw = String(r.direction || "").trim().toLowerCase();
+      const rDir = (rDirRaw === "out" || rDirRaw === "logout") ? "logout" : (rDirRaw === "in" || rDirRaw === "login") ? "login" : rDirRaw;
+      const empDirRaw = String(r.etms_employee?.shift_direction || "").trim().toLowerCase();
+      const empDir = (empDirRaw === "out" || empDirRaw === "logout") ? "logout" : (empDirRaw === "in" || empDirRaw === "login") ? "login" : empDirRaw === "both" ? "both" : "";
+      if (empDir && empDir !== "both" && rDir && rDir !== "both" && empDir !== rDir) return;
+
+      entry.rosters.push(r);
+      if (rDir === "login") {
+        entry.loginRoster = r;
+      } else if (rDir === "logout") {
+        entry.logoutRoster = r;
+      } else if (empDir === "logout") {
+        entry.logoutRoster = r;
+      } else if (empDir === "login") {
+        entry.loginRoster = r;
+      } else {
+        if (!entry.loginRoster) entry.loginRoster = r;
+        else if (!entry.logoutRoster) entry.logoutRoster = r;
+      }
+
+      if (!entry.shift?.id && (r.etms_shift || r.shift_id)) {
+        entry.shift = r.etms_shift || shiftList.find((sh) => sh.id === r.shift_id) || {};
+      }
+    });
+
+    let rows = Array.from(map.values());
+    if (direction === "login") {
+      rows = rows.filter((row) => !!row.loginRoster);
+    } else if (direction === "logout") {
+      rows = rows.filter((row) => !!row.logoutRoster);
+    }
+    if (empFilter && empFilter.length > 0) {
+      rows = rows.filter((row) => empFilter.includes(Number(row.employee_id || row.employee?.id)));
+    }
+
+    return rows.sort((a, b) => {
+      const codeA = a.employee?.emp_code || String(a.employee_id);
+      const codeB = b.employee?.emp_code || String(b.employee_id);
+      return codeA.localeCompare(codeB, undefined, { numeric: true });
+    });
+  }, [dayRoster.data, shifts.data, shiftId, direction, selectedShift, date, routedEmpDirSet]);
+
+  const groupedUnroutedRides = useMemo(
+    () => groupedDemand.flatMap((row) => [row.loginRoster, row.logoutRoster].filter(Boolean)),
+    [groupedDemand]
+  );
+
+  const unassignedInCount = useMemo(
+    () => groupedDemand.filter((r) => Boolean(r.loginRoster)).length,
+    [groupedDemand]
+  );
+  const unassignedOutCount = useMemo(
+    () => groupedDemand.filter((r) => Boolean(r.logoutRoster)).length,
+    [groupedDemand]
+  );
+  const unassignedLegsCount = unassignedInCount + unassignedOutCount;
+
+  useEffect(() => {
+    setDemandPage(1);
+  }, [unassignedLegFilter, demandSearch]);
+
+  useEffect(() => {
+    if (unassignedLegsCount > 0) {
+      if (unassignedLegFilter === "login" && unassignedInCount === 0) setUnassignedLegFilter("all");
+      else if (unassignedLegFilter === "logout" && unassignedOutCount === 0) setUnassignedLegFilter("all");
+    }
+  }, [unassignedLegFilter, unassignedInCount, unassignedOutCount, unassignedLegsCount]);
+
+  const filteredDemand = useMemo(() => {
+    let list = groupedDemand;
+    if (unassignedLegFilter === "login") {
+      list = list.filter((row) => Boolean(row.loginRoster));
+    } else if (unassignedLegFilter === "logout") {
+      list = list.filter((row) => Boolean(row.logoutRoster));
+    }
+    if (demandSearch.trim()) {
+      const q = demandSearch.toLowerCase();
+      list = list.filter((row) => {
+        const emp = row.employee || {};
+        const name = String(emp.name || "").toLowerCase();
+        const code = String(emp.emp_code || row.employee_id || "").toLowerCase();
+        const dept = String(emp.department || "").toLowerCase();
+        const phone = String(emp.phone || "").toLowerCase();
+        const addr = String(row.loginRoster?.pickup_point || row.logoutRoster?.pickup_point || emp.pickup_point || emp.home_address || "").toLowerCase();
+        const sCode = String(row.shift?.code || "").toLowerCase();
+        return name.includes(q) || code.includes(q) || dept.includes(q) || phone.includes(q) || addr.includes(q) || sCode.includes(q);
+      });
+    }
+    return list;
+  }, [groupedDemand, demandSearch, unassignedLegFilter]);
+
+  const totalDemandPages = Math.max(1, Math.ceil(filteredDemand.length / demandPageSize));
+  const paginatedDemand = useMemo(() => {
+    const start = (demandPage - 1) * demandPageSize;
+    return filteredDemand.slice(start, start + demandPageSize);
+  }, [filteredDemand, demandPage, demandPageSize]);
+
+  // Dynamic Commute Legs Calculation based on Real Database Roster
+  const allShifts = shifts.data?.shifts || [];
 
   const overflowEmployeeSet = useMemo(() => {
     const set = new Set();
@@ -647,13 +930,14 @@ export default function EtmsRoutePlanning() {
 
   const activeUnassigned = useMemo(() => {
     return unassigned.filter((r) => {
-      const idKey = `id:${r.employee_id || r.id}`;
+      const empId = Number(r.employee_id || r.etms_employee?.id || r.id);
+      const idKey = `id:${empId}`;
       const codeKey = r.emp_code ? `code:${String(r.emp_code).toUpperCase()}` : "";
-      if (routedEmployeeSet.has(idKey) || (codeKey && routedEmployeeSet.has(codeKey))) return false;
+      if (isRosterRouted(r)) return false;
       if (overflowEmployeeSet.has(idKey) || (codeKey && overflowEmployeeSet.has(codeKey))) return false;
       return !isRosterRideLapsed(r, (shifts.data?.shifts || []).find((s) => s.id === r.shift_id) || selectedShift);
     });
-  }, [unassigned, routedEmployeeSet, overflowEmployeeSet, shifts.data, selectedShift]);
+  }, [unassigned, routedEmpDirSet, overflowEmployeeSet, shifts.data, selectedShift]);
 
 
 
@@ -725,9 +1009,9 @@ export default function EtmsRoutePlanning() {
     } else if (newShiftId !== "all") {
       const sh = (shifts.data?.shifts || []).find((s) => s.id === Number(newShiftId));
       if (sh) {
-        if (sh.code?.includes("-OUT") || sh.direction === "logout") {
+        if (String(sh.code || "").includes("-OUT") || sh.direction === "logout") {
           setDirection("logout");
-        } else if (sh.code?.includes("-IN") || sh.direction === "login") {
+        } else if (String(sh.code || "").includes("-IN") || sh.direction === "login") {
           setDirection("login");
         }
       }
@@ -737,7 +1021,7 @@ export default function EtmsRoutePlanning() {
   };
 
   // Full-Day Multi-Shift Master Optimizer
-  const handleOptimizeAll = async () => {
+  const handleOptimizeAll = async (overrideOpts = null) => {
     if (!cust.customerId || !siteId) {
       setErr("Please select Client and Site to run full-day optimizer.");
       return;
@@ -747,11 +1031,12 @@ export default function EtmsRoutePlanning() {
     setOptimizing(true);
     setShiftId("all");
     try {
-      const activeMix = maxSeats === "custom_mix"
-        ? fleetMix
-        : null;
-      // Always pass the configured garage inventory so multi-trip rotation strictly respects vehicle counts!
-      const activeInventory = fleetInventory;
+      const effectiveMaxSeats = (typeof overrideOpts === "object" && overrideOpts?.forceCustomMix) ? "custom_mix" : maxSeats;
+      const isCustomInventory = effectiveMaxSeats === "custom_mix" && fleetMode === "inventory";
+      const activeInventory = isCustomInventory ? fleetInventory : null;
+      const activeMix = isCustomInventory
+        ? Object.keys(fleetInventory).map(Number).filter((k) => Number(fleetInventory[k]) > 0)
+        : (effectiveMaxSeats === "custom_mix" ? fleetMix : null);
 
       const res = await api("/etms/routes/optimize", {
         method: "POST",
@@ -761,14 +1046,30 @@ export default function EtmsRoutePlanning() {
           shift_id: "all",
           ride_date: date,
           direction: direction || "all",
-          max_seats: maxSeats === "auto" || maxSeats === "custom_mix" ? "auto" : Number(maxSeats),
+          max_seats: effectiveMaxSeats === "auto" || effectiveMaxSeats === "custom_mix" ? "auto" : Number(effectiveMaxSeats),
+          fleet_mode: effectiveMaxSeats === "custom_mix" ? "custom_mix" : effectiveMaxSeats,
           fleet_mix: activeMix,
           fleet_inventory: activeInventory,
+          custom_quotas: isCustomInventory ? fleetInventory : null,
         },
       });
       if (!res.ok) throw new Error(res.message || "Full-day route optimization failed");
-      setPlan(res);
+      const dbSigs = new Set(
+        (allocatedPlan?.routes || []).map((rt) => {
+          const d = String(rt.direction || "login").toLowerCase();
+          const ids = (rt.stops || []).filter((s) => s.employee_id).map((s) => Number(s.employee_id)).sort((a, b) => a - b).join(",");
+          return ids ? `${d}:${ids}` : "";
+        }).filter(Boolean)
+      );
+      const filteredDrafts = (res.routes || []).filter((rt) => {
+        const d = String(rt.direction || "login").toLowerCase();
+        const ids = (rt.stops || []).filter((s) => s.employee_id).map((s) => Number(s.employee_id)).sort((a, b) => a - b).join(",");
+        return !(ids && dbSigs.has(`${d}:${ids}`));
+      });
+      setPlan({ ...res, routes: filteredDrafts });
       setSelectedRouteIdx(0);
+      const hasIn = (res.routes || []).some((r) => r.direction === "login");
+      const hasOut = (res.routes || []).some((r) => r.direction === "logout");
       setFilterException("all");
       setSearchQuery("");
       setSelectedRoutesForBatch(new Set());
@@ -779,28 +1080,169 @@ export default function EtmsRoutePlanning() {
     }
   };
 
-  // Run AI Optimization
-  const handleOptimize = async () => {
-    if (!cust.customerId || !siteId || !shiftId) {
-      setErr("Please select Client, Site, and Shift to run optimizer.");
+  // Auto-Route specific unrouted rides (or all remaining unrouted legs) and append to plan.routes
+  const handleAutoRouteRides = async (targetRides = null, overrideOpts = null) => {
+    const ridesToRoute = Array.isArray(targetRides) && targetRides.length > 0 ? targetRides : (groupedUnroutedRides.length > 0 ? groupedUnroutedRides : unassignedRides);
+    if (!cust.customerId || !siteId) {
+      setErr("Please select Client and Site to run optimizer.");
       return;
     }
-    if (!activeUnassigned.length) {
-      setErr("Zero upcoming roster demand found. Shift departure times that have already elapsed today cannot be auto-routed.");
+    if (!ridesToRoute.length) {
+      setErr("No unrouted roster demand found for this date & shift.");
       return;
-    }
-    if (shiftId === "all") {
-      return handleOptimizeAll();
     }
     setErr("");
     setSuccessInfo(null);
     setOptimizing(true);
     try {
-      const activeMix = maxSeats === "custom_mix"
-        ? fleetMix
-        : null;
-      // Always pass the configured garage inventory so multi-trip rotation strictly respects vehicle counts!
-      const activeInventory = fleetInventory;
+      const effectiveMaxSeats = (typeof overrideOpts === "object" && overrideOpts?.forceCustomMix) ? "custom_mix" : maxSeats;
+      const isCustomInventory = effectiveMaxSeats === "custom_mix" && fleetMode === "inventory";
+      const activeInventory = isCustomInventory ? fleetInventory : null;
+      const activeMix = isCustomInventory
+        ? Object.keys(fleetInventory).map(Number).filter((k) => Number(fleetInventory[k]) > 0)
+        : (effectiveMaxSeats === "custom_mix" ? fleetMix : null);
+
+      const dirs = Array.from(new Set(ridesToRoute.map((r) => r.direction).filter((d) => d === "login" || d === "logout")));
+      const reqDir = dirs.length === 1 ? dirs[0] : "all";
+      const rosterIds = ridesToRoute.map((r) => Number(r.id)).filter(Boolean);
+      const empIds = Array.from(new Set(ridesToRoute.map((r) => Number(r.employee_id || r.etms_employee?.id)).filter(Boolean)));
+
+      const res = await api("/etms/routes/optimize", {
+        method: "POST",
+        body: {
+          customer_id: cust.customerId,
+          site_id: siteId,
+          shift_id: shiftId || "all",
+          ride_date: date,
+          direction: reqDir,
+          onlyUnrouted: true,
+          rides: ridesToRoute,
+          roster_ids: rosterIds,
+          employee_ids: empIds,
+          max_seats: effectiveMaxSeats === "auto" || effectiveMaxSeats === "custom_mix" ? "auto" : Number(effectiveMaxSeats),
+          fleet_mode: effectiveMaxSeats === "custom_mix" ? "custom_mix" : effectiveMaxSeats,
+          fleet_mix: activeMix,
+          fleet_inventory: activeInventory,
+          custom_quotas: isCustomInventory ? fleetInventory : null,
+        },
+      });
+      if (!res.ok) throw new Error(res.message || "Route optimization failed");
+
+      const sigOf = (rt) => {
+        const d = String(rt.direction || "login").toLowerCase();
+        const ids = (rt.stops || []).map((s) => Number(s.employee_id)).filter(Boolean).sort((a, b) => a - b).join(",");
+        return ids ? `${d}:${ids}` : "";
+      };
+      const existingSigs = new Set([
+        ...(allocatedPlan?.routes || []).map(sigOf),
+        ...(plan?.routes || []).map(sigOf),
+      ].filter(Boolean));
+      const newDrafts = (res.routes || []).filter((rt) => {
+        const s = sigOf(rt);
+        return !s || !existingSigs.has(s);
+      });
+      const mergedRoutes = [...(plan?.routes || []), ...newDrafts].map((r, idx) => ({
+        ...r,
+        route_index: idx + 1,
+      }));
+      setPlan({ ...(plan || res), ...res, routes: mergedRoutes });
+      setSelectedUnassignedIds(new Set());
+      setViewMode("split");
+      setSelectedRouteIdx(Math.max(0, (plan?.routes || []).length));
+      setFilterException("all");
+      setSearchQuery("");
+      setSelectedRoutesForBatch(new Set());
+    } catch (e) {
+      setErr(e.message);
+    } finally {
+      setOptimizing(false);
+    }
+  };
+
+  // Add selected unassigned rides into an existing compatible draft route via /recalculate
+  const handleAddUnassignedToRoute = async (targetIdxStr) => {
+    if (!targetIdxStr || !selectedUnassignedIds.size) return;
+    const targetRoute = (plan?.routes || []).find((r) => !r.is_approved && String(r.route_index) === String(targetIdxStr));
+    if (!targetRoute) return;
+    const selectedRides = (groupedUnroutedRides.length > 0 ? groupedUnroutedRides : unassignedRides).filter((r) => selectedUnassignedIds.has(String(r.id)));
+    if (!selectedRides.length) return;
+    setOptimizing(true);
+    setErr("");
+    try {
+      const existingStops = targetRoute.stops || [];
+      const addedStops = selectedRides.map((r, idx) => ({
+        seq: existingStops.length + idx + 1,
+        employee_id: Number(r.employee_id || r.etms_employee?.id),
+        emp_code: r.emp_code || r.etms_employee?.emp_code || null,
+        name: r.etms_employee?.name || `Employee #${r.employee_id}`,
+        phone: r.etms_employee?.phone || null,
+        gender: r.etms_employee?.gender || null,
+        point_addr: r.pickup_point || r.etms_employee?.pickup_point || r.etms_employee?.home_address || "Stop",
+        lat: r.pickup_lat || r.etms_employee?.home_lat || null,
+        lng: r.pickup_lng || r.etms_employee?.home_lng || null,
+        direction: r.direction || targetRoute.direction,
+        roster_id: r.id,
+        etms_employee: r.etms_employee || null,
+      }));
+      const draftUpdated = {
+        ...targetRoute,
+        stops: [...existingStops, ...addedStops],
+        seats_assigned: existingStops.length + addedStops.length,
+      };
+      let finalRoute = draftUpdated;
+      try {
+        const recRes = await api("/etms/routes/recalculate", {
+          method: "POST",
+          body: {
+            routes: [draftUpdated],
+            campus: activePlan?.site || null,
+          },
+        });
+        if (recRes?.ok && Array.isArray(recRes.routes) && recRes.routes[0]) {
+          finalRoute = { ...draftUpdated, ...recRes.routes[0], route_index: targetRoute.route_index };
+        }
+      } catch {}
+      const nextRoutes = (plan?.routes || []).map((r) =>
+        String(r.route_index) === String(targetRoute.route_index) ? finalRoute : r
+      );
+      setPlan({ ...(plan || {}), routes: nextRoutes });
+      setSelectedUnassignedIds(new Set());
+      setAddingToRouteIdx("");
+      setViewMode("split");
+    } catch (e) {
+      setErr(e.message);
+    } finally {
+      setOptimizing(false);
+    }
+  };
+
+  // Run AI Optimization
+  const handleOptimize = async (overrideOpts = null) => {
+    if (!cust.customerId || !siteId || !shiftId) {
+      setErr("Please select Client, Site, and Shift to run optimizer.");
+      return;
+    }
+    const fallbackUnrouted = groupedUnroutedRides.length > 0 ? groupedUnroutedRides : unassignedRides;
+    if (!activeUnassigned.length && fallbackUnrouted.length > 0) {
+      return handleAutoRouteRides(fallbackUnrouted, overrideOpts);
+    }
+    if (!activeUnassigned.length) {
+      setErr("No unrouted roster demand found for this date & shift.");
+      return;
+    }
+    if (shiftId === "all") {
+      return handleOptimizeAll(overrideOpts);
+    }
+    setErr("");
+    setSuccessInfo(null);
+    setOptimizing(true);
+    try {
+      const effectiveMaxSeats = (typeof overrideOpts === "object" && overrideOpts?.forceCustomMix) ? "custom_mix" : maxSeats;
+      const isCustomInventory = effectiveMaxSeats === "custom_mix" && fleetMode === "inventory";
+      const activeInventory = isCustomInventory ? fleetInventory : null;
+      const activeMix = isCustomInventory
+        ? Object.keys(fleetInventory).map(Number).filter((k) => Number(fleetInventory[k]) > 0)
+        : (effectiveMaxSeats === "custom_mix" ? fleetMix : null);
 
       const optBody = {
         customer_id: cust.customerId,
@@ -808,19 +1250,36 @@ export default function EtmsRoutePlanning() {
         shift_id: shiftId,
         ride_date: date,
         direction,
-        max_seats: maxSeats === "auto" || maxSeats === "custom_mix" ? "auto" : Number(maxSeats),
+        max_seats: effectiveMaxSeats === "auto" || effectiveMaxSeats === "custom_mix" ? "auto" : Number(effectiveMaxSeats),
+        fleet_mode: effectiveMaxSeats === "custom_mix" ? "custom_mix" : effectiveMaxSeats,
         fleet_mix: activeMix,
         fleet_inventory: activeInventory,
+        custom_quotas: isCustomInventory ? fleetInventory : null,
       };
       if (empFilter && empFilter.length > 0) {
         optBody.employee_ids = empFilter;
+      } else if (activeUnassigned.length > 0) {
+        const rosterIds = activeUnassigned.map((r) => Number(r.id)).filter(Boolean);
+        if (rosterIds.length > 0) optBody.roster_ids = rosterIds;
       }
       const res = await api("/etms/routes/optimize", {
         method: "POST",
         body: optBody,
       });
       if (!res.ok) throw new Error(res.message || "Route optimization failed");
-      setPlan(res);
+      const dbSigs = new Set(
+        (allocatedPlan?.routes || []).map((rt) => {
+          const d = String(rt.direction || "login").toLowerCase();
+          const ids = (rt.stops || []).filter((s) => s.employee_id).map((s) => Number(s.employee_id)).sort((a, b) => a - b).join(",");
+          return ids ? `${d}:${ids}` : "";
+        }).filter(Boolean)
+      );
+      const filteredDrafts = (res.routes || []).filter((rt) => {
+        const d = String(rt.direction || "login").toLowerCase();
+        const ids = (rt.stops || []).filter((s) => s.employee_id).map((s) => Number(s.employee_id)).sort((a, b) => a - b).join(",");
+        return !(ids && dbSigs.has(`${d}:${ids}`));
+      });
+      setPlan({ ...res, routes: filteredDrafts });
       setViewMode("split");
       setSelectedRouteIdx(0);
       setFilterException("all");
@@ -835,8 +1294,8 @@ export default function EtmsRoutePlanning() {
 
   // Commit and Dispatch (Single route or batch routes -> sends to Cab Allocation Desk)
   const handleCommit = async (routesToCommit = null) => {
-    const routes = routesToCommit || plan?.routes;
-    if (!routes || !routes.length) return;
+    const routes = (routesToCommit || plan?.routes || []).filter((r) => !r.is_approved);
+    if (!routes.length) return;
 
     // 1. Capacity validation
     for (const r of routes) {
@@ -885,14 +1344,36 @@ export default function EtmsRoutePlanning() {
         },
       });
       if (!res.ok) throw new Error(res.message || "Failed to commit routes");
-      if (planStorageKey) {
-        try { localStorage.removeItem(planStorageKey); } catch (_) {}
+      const committedSigs = new Set(
+        routes.map((rt) => {
+          const d = String(rt.direction || "login").toLowerCase();
+          const ids = (rt.stops || []).filter((s) => s.employee_id).map((s) => Number(s.employee_id)).sort((a, b) => a - b).join(",");
+          return ids ? `${d}:${ids}` : "";
+        }).filter(Boolean)
+      );
+      const remainingUnapproved = (plan?.routes || []).filter((rt) => {
+        if (rt.is_approved) return false;
+        const d = String(rt.direction || "login").toLowerCase();
+        const ids = (rt.stops || []).filter((s) => s.employee_id).map((s) => Number(s.employee_id)).sort((a, b) => a - b).join(",");
+        return !(ids && committedSigs.has(`${d}:${ids}`));
+      });
+
+      if (remainingUnapproved.length > 0) {
+        const nextDraft = { ...(plan || activePlan), is_allocated_view: false, routes: remainingUnapproved };
+        if (planStorageKey) {
+          try { localStorage.setItem(planStorageKey, JSON.stringify(nextDraft)); } catch (_) {}
+        }
+        setPlan(nextDraft);
+      } else {
+        if (planStorageKey) {
+          try { localStorage.removeItem(planStorageKey); } catch (_) {}
+        }
+        setPlan(null);
       }
       setSuccessInfo({
         ...res,
-        message: `Successfully approved ${res.trips?.length || routes.length} corridors! Redirecting to Cab Allocation Desk...`,
+        message: `Successfully approved ${res.trips?.length || routes.length} route(s)!`,
       });
-      setPlan(null);
       setRestoredFromDraft(false);
       roster.reload?.();
       dayRoster.reload?.();
@@ -1066,38 +1547,37 @@ export default function EtmsRoutePlanning() {
 
         const r1 = {
           ...route,
-          route_name: `${(route.route_name || "Corridor").replace(/\s*\(Part \d+\)/g, "")} (Part 1)`,
+          id: undefined,
+          trip_id: undefined,
+          needs_resequence: true,
+          route_name: `${(route.route_name || "Route").replace(/\s*\(Part \d+\)/g, "")} (Part 1)`,
           stops: stops1,
           seats_assigned: stops1.length,
           seats_capacity: route.seats_capacity || 6,
-          distance_km: Math.round((route.distance_km * 0.6) * 10) / 10,
-          est_duration_mins: Math.round(route.est_duration_mins * 0.6),
         };
 
         const r2 = {
           ...route,
-          route_name: `${(route.route_name || "Corridor").replace(/\s*\(Part \d+\)/g, "")} (Part 2)`,
+          id: undefined,
+          trip_id: undefined,
+          needs_resequence: true,
+          route_name: `${(route.route_name || "Route").replace(/\s*\(Part \d+\)/g, "")} (Part 2)`,
           stops: stops2,
           seats_assigned: stops2.length,
           seats_capacity: route.seats_capacity || 6,
-          distance_km: Math.round((route.distance_km * 0.5) * 10) / 10,
-          est_duration_mins: Math.round(route.est_duration_mins * 0.5),
         };
 
         const newRoutes = [...activePlan.routes];
         newRoutes.splice(idx, 1, r1, r2);
         const reindexed = newRoutes.map((r, i) => ({ ...r, route_index: i + 1, originalIndex: i }));
+        const siteObj = (sites.data?.sites || []).find((s) => Number(s.id) === Number(siteId)) || activePlan.site || null;
 
-        const updatedPlan = {
+        setPlan({
           ...activePlan,
           routes: reindexed,
-          summary: {
-            ...activePlan.summary,
-            total_routes: reindexed.length,
-          },
-        };
-
-        setPlan(updatedPlan);
+          summary: { ...activePlan.summary, total_routes: reindexed.length },
+        });
+        await syncRoutesWithBackendRecalculate(reindexed, siteObj);
         setSelectedRouteIdx(idx);
         setSuccessInfo({
           created_count: 2,
@@ -1276,6 +1756,392 @@ export default function EtmsRoutePlanning() {
     }
   };
 
+  const mergeSelectionInfo = useMemo(() => {
+    const routesList = activePlan?.routes || [];
+    if (!routesList.length || selectedRouteIds.size < 2) {
+      return { canShow: false, count: 0, totalPax: 0, maxCap: 6, exceedsCap: false, primaryDir: "login", primaryIndices: [], pairedIndices: [] };
+    }
+    const unlockedSelected = routesList
+      .map((r, idx) => ({ r, idx, uid: getRouteUid(r, idx) }))
+      .filter(({ uid }) => selectedRouteIds.has(uid) && !lockedRouteIds.has(uid));
+
+    const inGroup = unlockedSelected.filter(({ r }) => String(r.direction || "login").toLowerCase() !== "logout");
+    const outGroup = unlockedSelected.filter(({ r }) => String(r.direction || "login").toLowerCase() === "logout");
+
+    let primary = [];
+    let partner = [];
+    if (filterException === "logout" && outGroup.length >= 2) {
+      primary = outGroup;
+      partner = inGroup;
+    } else if (inGroup.length >= 2) {
+      primary = inGroup;
+      partner = outGroup;
+    } else if (outGroup.length >= 2) {
+      primary = outGroup;
+      partner = inGroup;
+    }
+
+    if (primary.length < 2) {
+      return { canShow: false, count: 0, totalPax: 0, maxCap: 6, exceedsCap: false, primaryDir: "login", primaryIndices: [], pairedIndices: [] };
+    }
+
+    const totalPax = primary.reduce((sum, { r }) => {
+      const paxCount = (r.stops || []).filter((s) => s.employee_id).length || Number(r.seats_assigned) || 0;
+      return sum + paxCount;
+    }, 0);
+
+    const configuredCaps = [
+      ...(Array.isArray(fleetMix) ? fleetMix.map(Number) : []),
+      ...Object.keys(fleetInventory || {}).filter((k) => Number(fleetInventory[k]) > 0).map(Number),
+      ...(Array.isArray(customSeaters) ? customSeaters.map((c) => Number(c.seats)) : []),
+    ].filter((n) => n > 0);
+    const maxCap =
+      maxSeats === "custom_mix"
+        ? (configuredCaps.length ? Math.max(...configuredCaps) : 8)
+        : maxSeats === "auto"
+        ? 12
+        : Number(maxSeats) || 6;
+
+    // Check if partner group has matching paired legs for the primary selection
+    const primarySigs = new Set(primary.map(({ r }) => getEmpSig(r)).filter(Boolean));
+    const matchedPartner = partner.filter(({ r }) => primarySigs.has(getEmpSig(r)));
+
+    return {
+      canShow: true,
+      count: primary.length,
+      saves: primary.length - 1,
+      totalPax,
+      maxCap,
+      exceedsCap: totalPax > maxCap,
+      primaryDir: String(primary[0].r.direction || "login").toLowerCase(),
+      primaryIndices: primary.map((x) => x.idx),
+      pairedIndices: matchedPartner.length >= 2 ? matchedPartner.map((x) => x.idx) : [],
+    };
+  }, [activePlan?.routes, selectedRouteIds, lockedRouteIds, filterException, fleetMix, fleetInventory, customSeaters, maxSeats]);
+
+  const syncRoutesWithBackendRecalculate = async (candidateRoutes, siteObj) => {
+    const activeShift = (shifts.data?.shifts || []).find((s) => Number(s.id) === Number(shiftId));
+    const shiftStart = activeShift?.login_time ? formatTime12(activeShift.login_time) : "10:00 AM";
+    const shiftEnd = activeShift?.logout_time ? formatTime12(activeShift.logout_time) : "07:01 PM";
+    try {
+      const res = await api("/etms/routes/recalculate", {
+        method: "POST",
+        body: {
+          routes: candidateRoutes,
+          campus: siteObj ? { lat: Number(siteObj.lat), lng: Number(siteObj.lng), name: siteObj.name } : null,
+          shift_start: shiftStart,
+          shift_end: shiftEnd,
+        },
+      });
+      if (Array.isArray(res?.routes) && res.routes.length > 0) {
+        const syncedPlan = {
+          ...(plan || activePlan),
+          is_allocated_view: false,
+          routes: res.routes,
+        };
+        if (planStorageKey) {
+          try { localStorage.setItem(planStorageKey, JSON.stringify(syncedPlan)); } catch (_) {}
+        }
+        setPlan(syncedPlan);
+        setRestoredFromDraft(true);
+      }
+    } catch (e) {
+      console.warn("Backend recalculate failed:", e?.message);
+    }
+  };
+
+  const handleMergeSelectedRoutes = async () => {
+    if (!mergeSelectionInfo.canShow || mergeSelectionInfo.exceedsCap || !activePlan?.routes?.length) return;
+    const routesList = [...activePlan.routes];
+    const siteObj = (sites.data?.sites || []).find((s) => Number(s.id) === Number(siteId)) || activePlan.site || null;
+
+    const mergeGroup = (indices) => {
+      const group = indices.map((i) => routesList[i]).filter(Boolean);
+      const first = group[0];
+      const isOut = String(first.direction || "login").toLowerCase() === "logout";
+      const paxStops = [];
+      const seenEmp = new Set();
+      for (const rt of group) {
+        for (const st of rt.stops || []) {
+          if (!st.employee_id) continue;
+          const eid = Number(st.employee_id);
+          if (seenEmp.has(eid)) continue;
+          seenEmp.add(eid);
+          paxStops.push({ ...st });
+        }
+      }
+      const bestCap = [4, 6, 7, 8, 12].find((c) => c >= paxStops.length) || mergeSelectionInfo.maxCap;
+      const vehInfo = getVehicleClassInfo(bestCap);
+      const siteStop = (first.stops || []).find((s) => s.kind === "site_drop" || s.kind === "site_pickup");
+      const reseqPax = paxStops.map((s, idx) => ({ ...s, seq: idx + 1 }));
+      const finalStops = isOut
+        ? [...(siteStop ? [{ ...siteStop, seq: 0 }] : []), ...reseqPax]
+        : [...reseqPax, ...(siteStop ? [{ ...siteStop, seq: reseqPax.length + 1 }] : [])];
+
+      return {
+        ...first,
+        id: undefined,
+        trip_id: undefined,
+        needs_resequence: true,
+        seats_assigned: paxStops.length,
+        seats_capacity: vehInfo.seatsCapacity,
+        vehicle_type: vehInfo.vehicleType,
+        vehicle_class: vehInfo.vehicleClass,
+        stops: finalStops,
+        roster_ids: paxStops.map((s) => s.roster_id).filter(Boolean),
+      };
+    };
+
+    const removeSet = new Set([...mergeSelectionInfo.primaryIndices, ...mergeSelectionInfo.pairedIndices]);
+    const remaining = routesList.filter((_, idx) => !removeSet.has(idx));
+    const mergedPrimary = mergeGroup(mergeSelectionInfo.primaryIndices);
+    const mergedPartner = mergeSelectionInfo.pairedIndices.length >= 2 ? [mergeGroup(mergeSelectionInfo.pairedIndices)] : [];
+
+    const nextRoutes = [...remaining, mergedPrimary, ...mergedPartner].map((r, i) => ({
+      ...r,
+      route_index: i + 1,
+    }));
+
+    const nextPlan = {
+      ...(plan || activePlan),
+      is_allocated_view: false,
+      routes: nextRoutes,
+    };
+    if (planStorageKey) {
+      try { localStorage.setItem(planStorageKey, JSON.stringify(nextPlan)); } catch (_) {}
+    }
+    setPlan(nextPlan);
+    setRestoredFromDraft(true);
+    setSelectedRouteIds(new Set());
+    setSelectedRoutesForBatch(new Set());
+    setSelectedRouteIdx(0);
+    await syncRoutesWithBackendRecalculate(nextRoutes, siteObj);
+  };
+
+  const handleMoveManifestPassengers = async (empIdsInput, targetRouteIdxOrSplit, syncPaired = syncPairedMove) => {
+    const empIdSet = new Set((Array.isArray(empIdsInput) ? empIdsInput : [empIdsInput]).map(Number).filter(Boolean));
+    if (!empIdSet.size || !activePlan?.routes?.length || selectedRouteIdx == null) return;
+
+    const siteObj = (sites.data?.sites || []).find((s) => Number(s.id) === Number(siteId)) || activePlan.site || null;
+    const isSplitNew = targetRouteIdxOrSplit === "__SPLIT_NEW__";
+    const targetIdx = isSplitNew ? -1 : Number(targetRouteIdxOrSplit);
+    if (!isSplitNew && (Number.isNaN(targetIdx) || targetIdx === selectedRouteIdx)) return;
+
+    const rebuildRoute = (rt, paxStops) => {
+      const isOut = String(rt.direction || "login").toLowerCase() === "logout";
+      const bestCap = [4, 6, 7, 8, 12].find((c) => c >= paxStops.length) || 12;
+      const vehInfo = getVehicleClassInfo(bestCap);
+      const siteStop = (rt.stops || []).find((s) => s.kind === "site_drop" || s.kind === "site_pickup");
+      const reseqPax = paxStops.map((s, idx) => ({ ...s, seq: idx + 1 }));
+      const finalStops = isOut
+        ? [...(siteStop ? [{ ...siteStop, seq: 0 }] : []), ...reseqPax]
+        : [...reseqPax, ...(siteStop ? [{ ...siteStop, seq: reseqPax.length + 1 }] : [])];
+
+      return {
+        ...rt,
+        id: undefined,
+        trip_id: undefined,
+        needs_resequence: true,
+        seats_assigned: paxStops.length,
+        seats_capacity: vehInfo.seatsCapacity,
+        vehicle_type: vehInfo.vehicleType,
+        vehicle_class: vehInfo.vehicleClass,
+        stops: finalStops,
+        roster_ids: paxStops.map((s) => s.roster_id).filter(Boolean),
+      };
+    };
+
+    const applyMoveOnLeg = (routesList, srcIdx, dstIdx) => {
+      const srcRt = routesList[srcIdx];
+      if (!srcRt) return routesList;
+      const srcPax = (srcRt.stops || []).filter((s) => s.employee_id || (s.kind !== "site_drop" && s.kind !== "site_pickup"));
+      const moving = srcPax.filter((s) => empIdSet.has(Number(s.employee_id)));
+      const staying = srcPax.filter((s) => !empIdSet.has(Number(s.employee_id)));
+      if (!moving.length) return routesList;
+
+      const updated = [...routesList];
+      if (staying.length > 0) {
+        updated[srcIdx] = rebuildRoute(srcRt, staying);
+      } else {
+        updated[srcIdx] = null;
+      }
+
+      if (dstIdx < 0) {
+        const newRt = rebuildRoute({ ...srcRt, route_name: undefined, belt_label: srcRt.belt_label }, moving);
+        updated.push(newRt);
+      } else if (updated[dstIdx]) {
+        const dstRt = updated[dstIdx];
+        const dstPax = (dstRt.stops || []).filter((s) => s.employee_id || (s.kind !== "site_drop" && s.kind !== "site_pickup"));
+        const seen = new Set(dstPax.map((s) => Number(s.employee_id)));
+        const mergedPax = [...dstPax, ...moving.filter((m) => !seen.has(Number(m.employee_id)))];
+        updated[dstIdx] = rebuildRoute(dstRt, mergedPax);
+      }
+      return updated.filter(Boolean);
+    };
+
+    let working = [...activePlan.routes];
+    const srcRouteBefore = working[selectedRouteIdx];
+    const srcSigBefore = getEmpSig(srcRouteBefore);
+    const dstSigBefore = !isSplitNew && working[targetIdx] ? getEmpSig(working[targetIdx]) : "";
+
+    working = applyMoveOnLeg(working, selectedRouteIdx, targetIdx);
+
+    if (syncPaired && srcSigBefore) {
+      const srcDir = String(srcRouteBefore.direction || "login").toLowerCase();
+      const partnerSrcIdx = working.findIndex(
+        (r) => String(r.direction || "login").toLowerCase() !== srcDir && getEmpSig(r) === srcSigBefore
+      );
+      if (partnerSrcIdx >= 0) {
+        const partnerDstIdx = isSplitNew
+          ? -1
+          : working.findIndex(
+              (r) => String(r.direction || "login").toLowerCase() !== srcDir && getEmpSig(r) === dstSigBefore
+            );
+        if (isSplitNew || partnerDstIdx >= 0) {
+          working = applyMoveOnLeg(working, partnerSrcIdx, partnerDstIdx);
+        }
+      }
+    }
+
+    const finalRoutes = working.map((r, i) => ({
+      ...r,
+      route_index: i + 1,
+    }));
+
+    const nextPlan = {
+      ...(plan || activePlan),
+      is_allocated_view: false,
+      routes: finalRoutes,
+    };
+    if (planStorageKey) {
+      try { localStorage.setItem(planStorageKey, JSON.stringify(nextPlan)); } catch (_) {}
+    }
+    setPlan(nextPlan);
+    setRestoredFromDraft(true);
+    setSelectedManifestEmpIds(new Set());
+    setBulkMoveTargetIdx("");
+    setSelectedRouteIdx((prev) => Math.min(prev, Math.max(0, finalRoutes.length - 1)));
+    await syncRoutesWithBackendRecalculate(finalRoutes, siteObj);
+  };
+
+  const handleComparePlans = async (customRulesOverride = null) => {
+    if (!activePlan?.routes?.length) return;
+    const lockedArr = Array.from(lockedRouteIds);
+    const unlockedAll = activePlan.routes.filter((r, idx) => !lockedRouteIds.has(getRouteUid(r, idx)));
+    const unlockedSelected = Array.from(selectedRouteIds).filter((id) => !lockedRouteIds.has(id));
+    const scopedUnlocked = unlockedSelected.length > 0
+      ? unlockedAll.filter((r, idx) => unlockedSelected.includes(getRouteUid(r, idx)))
+      : unlockedAll;
+
+    setScenarioPayload({
+      scenarios: [],
+      locked_count: lockedArr.length,
+      unlocked_count: scopedUnlocked.length,
+    });
+    setScenarioModalOpen(true);
+    setScenarioLoading(true);
+    setScenarioError(null);
+    try {
+      const activeCustom = Array.isArray(customRulesOverride) ? customRulesOverride : customScenarios;
+      const res = await api("/etms/routes/scenarios", {
+        method: "POST",
+        body: {
+          customer_id: cust.customerId,
+          site_id: Number(siteId),
+          shift_id: Number(shiftId),
+          ride_date: date,
+          max_seats: maxSeats === "auto" ? 8 : maxSeats === "custom_mix" ? 8 : Number(maxSeats) || 8,
+          locked_route_ids: lockedArr,
+          scope_route_ids: unlockedSelected,
+          unlocked_routes: scopedUnlocked,
+          routes: activePlan.routes,
+          custom_rules: activeCustom,
+        },
+      });
+      setScenarioPayload({
+        scenarios: res.scenarios || [],
+        locked_count: res.locked_count ?? lockedArr.length,
+        unlocked_count: res.unlocked_count ?? 0,
+      });
+    } catch (e) {
+      setScenarioError(e?.message || "Failed to simulate scenarios");
+    } finally {
+      setScenarioLoading(false);
+    }
+  };
+
+  const handleSaveCustomScenario = (rule) => {
+    const next = [...customScenarios, rule];
+    setCustomScenarios(next);
+    try { localStorage.setItem("etms_custom_scenarios", JSON.stringify(next)); } catch (_) {}
+    handleComparePlans(next);
+  };
+
+  const handleDeleteCustomScenario = (customId) => {
+    const next = customScenarios.filter((c) => c.id !== customId);
+    setCustomScenarios(next);
+    try { localStorage.setItem("etms_custom_scenarios", JSON.stringify(next)); } catch (_) {}
+    setScenarioPayload((prev) => ({
+      ...prev,
+      scenarios: (prev.scenarios || []).filter((s) => s.custom_id !== customId),
+    }));
+  };
+
+  const handleApplyScenarioPlan = async (scenario) => {
+    if (!activePlan?.routes?.length || !scenario?.routes) return;
+    setScenarioApplying(true);
+    try {
+      const unlockedSelected = new Set(Array.from(selectedRouteIds).filter((id) => !lockedRouteIds.has(id)));
+      const keepRoute = (r, idx) => {
+        const uid = getRouteUid(r, idx);
+        if (lockedRouteIds.has(uid)) return true;
+        if (unlockedSelected.size > 0 && !unlockedSelected.has(uid)) return true;
+        return false;
+      };
+      const frozenRoutes = activePlan.routes.filter((r, idx) => keepRoute(r, idx));
+      let merged = [...frozenRoutes, ...scenario.routes].map((r, i) => ({
+        ...r,
+        route_index: i + 1,
+      }));
+
+      try {
+        const res = await api("/etms/routes/apply-scenario", {
+          method: "POST",
+          body: {
+            customer_id: cust.customerId,
+            site_id: Number(siteId),
+            shift_id: Number(shiftId),
+            ride_date: date,
+            locked_route_ids: Array.from(lockedRouteIds),
+            scenario_routes: scenario.routes,
+            routes: activePlan.routes,
+          },
+        });
+        if (Array.isArray(res?.routes) && res.routes.length > 0 && frozenRoutes.length === lockedRouteIds.size) {
+          merged = res.routes;
+        }
+      } catch (_) {}
+
+      const nextPlan = {
+        ...(plan || activePlan),
+        is_allocated_view: false,
+        routes: merged,
+      };
+      if (planStorageKey) {
+        try { localStorage.setItem(planStorageKey, JSON.stringify(nextPlan)); } catch (_) {}
+      }
+      setPlan(nextPlan);
+      setRestoredFromDraft(true);
+      setFilterException("all");
+      setSelectedRouteIdx(0);
+      setSelectedRouteIds(new Set());
+      setSelectedRoutesForBatch(new Set());
+      setScenarioModalOpen(false);
+    } finally {
+      setScenarioApplying(false);
+    }
+  };
+
   // Filter routes based on search and exception criteria
   const filteredRoutes = useMemo(() => {
     if (!activePlan?.routes) return [];
@@ -1306,6 +2172,12 @@ export default function EtmsRoutePlanning() {
           const cap = r.seats_capacity || 4;
           const asg = r.seats_assigned || (r.stops || []).length;
           if (asg / cap >= 0.5) return false;
+        } else if (filterException === "approved") {
+          if (!r.is_approved) return false;
+        } else if (filterException === "attention") {
+          const cap = r.seats_capacity || 4;
+          const asg = r.seats_assigned || (r.stops || []).length;
+          if ((r.est_duration_mins || 0) <= 60 && asg / cap >= 0.5) return false;
         } else if (filterException === "long_transit") {
           if ((r.est_duration_mins || 0) <= 60) return false;
         } else if (filterException === "needs_cab") {
@@ -1336,62 +2208,62 @@ export default function EtmsRoutePlanning() {
       });
   }, [activePlan?.routes, filterException, searchQuery]);
 
-  // Compute stats for triage filter chips
-  const handleMergeLowPax = () => {
-    if (!activePlan?.routes?.length) return;
-    const routes = activePlan.routes.map((r) => ({ ...r, stops: [...(r.stops || [])] }));
-    const haversineKm = (aLat, aLng, bLat, bLng) => {
-      const toRad = (v) => (v * Math.PI) / 180;
-      const R = 6371;
-      const dLat = toRad(bLat - aLat);
-      const dLng = toRad(bLng - aLng);
-      const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(aLat)) * Math.cos(toRad(bLat)) * Math.sin(dLng / 2) ** 2;
-      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-    };
-    const removedIdx = new Set();
-    let mergedCount = 0;
-    for (let i = 0; i < routes.length; i++) {
-      if (removedIdx.has(i)) continue;
-      const r = routes[i];
-      const paxStops = (r.stops || []).filter((st) => st.kind !== "site_drop" && st.kind !== "site_pickup");
-      if (paxStops.length !== 1) continue;
-      const p0 = paxStops[0];
-      if (!p0.lat || !p0.lng) continue;
-      let bestTarget = -1;
-      let bestDist = 4.0;
-      for (let j = 0; j < routes.length; j++) {
-        if (i === j || removedIdx.has(j)) continue;
-        const t = routes[j];
-        if ((t.shift_code || "") !== (r.shift_code || "")) continue;
-        const tPax = (t.stops || []).filter((st) => st.kind !== "site_drop" && st.kind !== "site_pickup");
-        const cap = Number(t.seats_capacity || 4);
-        if (tPax.length >= cap) continue;
-        const nearDist = Math.min(...tPax.filter((st) => st.lat && st.lng).map((st) => haversineKm(Number(p0.lat), Number(p0.lng), Number(st.lat), Number(st.lng))));
-        if (nearDist <= bestDist) {
-          bestDist = nearDist;
-          bestTarget = j;
+  // Paired (Round-Trip) grouping: match Morning Pickup (IN) + Evening Drop (OUT) by sorted employee IDs
+  const pairedGroups = useMemo(() => {
+    const routes = activePlan?.routes || [];
+    if (!routes.length) return [];
+    const bySig = new Map();
+    routes.forEach((r, originalIndex) => {
+      const empSig = (r.stops || [])
+        .filter((st) => st.employee_id)
+        .map((st) => Number(st.employee_id))
+        .sort((a, b) => a - b)
+        .join(",") || `idx-${originalIndex}`;
+      if (!bySig.has(empSig)) {
+        bySig.set(empSig, { key: empSig, inRoute: null, outRoute: null, inOriginalIndex: null, outOriginalIndex: null });
+      }
+      const g = bySig.get(empSig);
+      if (String(r.direction || "").toLowerCase() === "logout") {
+        if (!g.outRoute) {
+          g.outRoute = r;
+          g.outOriginalIndex = originalIndex;
+        }
+      } else {
+        if (!g.inRoute) {
+          g.inRoute = r;
+          g.inOriginalIndex = originalIndex;
         }
       }
-      if (bestTarget !== -1) {
-        routes[bestTarget].stops.push(p0);
-        routes[bestTarget].passenger_count = (routes[bestTarget].passenger_count || 0) + 1;
-        removedIdx.add(i);
-        mergedCount++;
-      }
-    }
-    if (mergedCount === 0) {
-      setToast({ type: "info", message: "No 1-Pax feeder corridors within 4 km of another under-capacity cab in the same shift." });
-      return;
-    }
-    const nextRoutes = routes.filter((_, idx) => !removedIdx.has(idx));
-    setActivePlan({
-      ...activePlan,
-      routes: nextRoutes,
-      summary: { ...activePlan.summary, total_routes: nextRoutes.length },
     });
-    setToast({ type: "success", message: `Merged ${mergedCount} low-pax feeder route(s) into nearby cabs.` });
-  };
+    return Array.from(bySig.values());
+  }, [activePlan?.routes]);
 
+  const hasPairedRoutes = useMemo(
+    () => pairedGroups.some((g) => g.inRoute && g.outRoute),
+    [pairedGroups]
+  );
+
+  // Selected route for right-side Inspector
+  const selectedRoute = useMemo(() => {
+    if (!activePlan?.routes?.length) return null;
+    return activePlan.routes[selectedRouteIdx] || activePlan.routes[0];
+  }, [activePlan?.routes, selectedRouteIdx]);
+
+  const pairedPartner = useMemo(() => {
+    if (!selectedRoute) return null;
+    const isOut = String(selectedRoute.direction || "").toLowerCase() === "logout";
+    const grp = pairedGroups.find((g) => g.inOriginalIndex === selectedRouteIdx || g.outOriginalIndex === selectedRouteIdx);
+    if (!grp) return null;
+    if (isOut && grp.inRoute) {
+      return { ...grp.inRoute, originalIndex: grp.inOriginalIndex };
+    }
+    if (!isOut && grp.outRoute) {
+      return { ...grp.outRoute, originalIndex: grp.outOriginalIndex };
+    }
+    return null;
+  }, [pairedGroups, selectedRoute, selectedRouteIdx]);
+
+  // Compute stats for triage filter chips
   const filterCounts = useMemo(() => {
     const routes = activePlan?.routes || [];
     let loginCount = 0;
@@ -1438,6 +2310,12 @@ export default function EtmsRoutePlanning() {
       escort: escortCount,
       low_occupancy: lowOccCount,
       long_transit: longTransitCount,
+      approved: routes.filter((r) => Boolean(r.is_approved)).length,
+      attention: routes.filter((r) => {
+        const cap = r.seats_capacity || 4;
+        const asg = r.seats_assigned || (r.stops || []).length;
+        return (r.est_duration_mins || 0) > 60 || asg / cap < 0.5;
+      }).length,
       needs_cab: needsCabCount,
       needs_driver: needsDriverCount,
       conflicts: conflictCount,
@@ -1515,7 +2393,7 @@ export default function EtmsRoutePlanning() {
     const routes = activePlan?.routes || [];
     const hasRoutes = routes.length > 0;
     const rawCampus = (sites.data?.sites || []).find((s) => s.id === siteId)?.name || "Corporate Campus";
-    const campusName = rawCampus.includes(" - ") ? rawCampus.split(" - ")[1].replace(/\(.*?\)/g, "").trim() : rawCampus.replace(/\(.*?\)/g, "").trim();
+    const campusName = String(rawCampus || "").includes(" - ") ? rawCampus.split(" - ")[1].replace(/\(.*?\)/g, "").trim() : rawCampus.replace(/\(.*?\)/g, "").trim();
 
     // 1. Demand / Riders
     const routedRiders = routes.reduce((acc, r) => acc + Number(r.stops ? r.stops.filter((st) => !st.is_hub && st.kind !== "site_drop" && st.kind !== "site_pickup").length : (r.seats_assigned ?? 0)), 0);
@@ -1556,7 +2434,7 @@ export default function EtmsRoutePlanning() {
     const kmLabel = "Est. Run & Mileage";
     const kmBadge = totalKm > 0 ? "Optimized" : "Estimate";
     const kmVal = totalKm > 0 ? `${totalKm.toFixed(1)} km` : (demandCount > 0 ? `~${(demandCount * 4.2).toFixed(0)} km` : "0.0 km");
-    const kmSub = totalMins > 0 ? `~${Math.round(totalMins / 60 * 10) / 10} hrs run time` : "Corridor mileage estimate";
+    const kmSub = totalMins > 0 ? `~${formatDurationHm(totalMins)} run time` : "Corridor mileage estimate";
 
     return {
       demand: { count: demandCount, label: demandLabel, badge: demandBadge, sub: demandSub },
@@ -1578,18 +2456,17 @@ export default function EtmsRoutePlanning() {
   };
 
   const selectAllRoutes = () => {
-    if (selectedRoutesForBatch.size === filteredRoutes.length) {
+    const visibleRoutes = (false ? (activePlan?.routes || []) : filteredRoutes).filter((r) => !r.is_approved);
+    const allUids = visibleRoutes.map((r, idx) => getRouteUid(r, r.originalIndex ?? idx));
+    const allSelected = allUids.length > 0 && allUids.every((id) => selectedRouteIds.has(id));
+    if (allSelected || selectedRoutesForBatch.size > 0 && selectedRoutesForBatch.size >= visibleRoutes.length) {
+      setSelectedRouteIds(new Set());
       setSelectedRoutesForBatch(new Set());
     } else {
-      setSelectedRoutesForBatch(new Set(filteredRoutes.map((r) => r.route_index)));
+      setSelectedRouteIds(new Set(allUids));
+      setSelectedRoutesForBatch(new Set(visibleRoutes.map((r) => r.route_index)));
     }
   };
-
-  // Selected route for right-side Inspector
-  const selectedRoute = useMemo(() => {
-    if (!activePlan?.routes?.length) return null;
-    return activePlan.routes[selectedRouteIdx] || activePlan.routes[0];
-  }, [activePlan?.routes, selectedRouteIdx]);
 
   // Normalized coordinate projections for SVG Map visualization
   const mapData = useMemo(() => {
@@ -1758,12 +2635,12 @@ export default function EtmsRoutePlanning() {
           zIndex: 10,
         }}
       >
-        {/* ROW 1: Client · Campus · Date · Shift · Fleet Guard Chip */}
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        {/* ROW 1: Single-Line Header (Client · Campus · Date · Shift · Fleet) */}
+        <div className="flex items-center justify-between gap-2 flex-nowrap" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "nowrap", minWidth: 0 }}>
+          <div className="flex items-center gap-2 flex-nowrap min-w-0" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "nowrap", minWidth: 0, flex: 1 }}>
             {/* Corporate Client */}
-            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text-3)", textTransform: "uppercase" }}>Client:</span>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+              <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text-3)", textTransform: "uppercase", flexShrink: 0 }}>Client:</span>
               <select
                 className="etms-select"
                 value={cust.customerId || ""}
@@ -1774,8 +2651,9 @@ export default function EtmsRoutePlanning() {
                   fontSize: 11.5,
                   fontWeight: 650,
                   borderRadius: 6,
-                  minWidth: 130,
-                  maxWidth: 180,
+                  minWidth: 0,
+                  maxWidth: 160,
+                  textOverflow: "ellipsis",
                 }}
               >
                 {!cust.customers.length && <option value="">No clients registered</option>}
@@ -1785,21 +2663,11 @@ export default function EtmsRoutePlanning() {
                   </option>
                 ))}
               </select>
-              {!cust.customers.length && (
-                <button
-                  type="button"
-                  className="btn small"
-                  onClick={() => navigate("/corporate/clients")}
-                  style={{ height: 28, fontSize: 11, fontWeight: 700, padding: "0 10px", background: "#191922", color: "#fff", border: "none", borderRadius: 5, cursor: "pointer" }}
-                >
-                  + Register Corporate Client
-                </button>
-              )}
             </div>
 
             {/* Campus / Facility */}
-            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text-3)", textTransform: "uppercase" }}>Campus:</span>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+              <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text-3)", textTransform: "uppercase", flexShrink: 0 }}>Campus:</span>
               <select
                 className="etms-select"
                 value={siteId || ""}
@@ -1813,8 +2681,9 @@ export default function EtmsRoutePlanning() {
                   fontSize: 11.5,
                   fontWeight: 650,
                   borderRadius: 6,
-                  minWidth: 140,
-                  maxWidth: 210,
+                  minWidth: 0,
+                  maxWidth: 185,
+                  textOverflow: "ellipsis",
                 }}
               >
                 {(sites.data?.sites || []).map((s) => (
@@ -1825,10 +2694,10 @@ export default function EtmsRoutePlanning() {
               </select>
             </div>
 
-            <div style={{ width: 1, height: 18, background: "var(--line)" }} />
+            <div style={{ width: 1, height: 18, background: "var(--line)", flexShrink: 0 }} />
 
             {/* Ride Date Calendar */}
-            <div style={{ display: "flex", alignItems: "center" }}>
+            <div style={{ display: "flex", alignItems: "center", flexShrink: 0 }}>
               <EtmsSmartCalendar
                 value={date}
                 onChange={(newDate) => {
@@ -1840,11 +2709,11 @@ export default function EtmsRoutePlanning() {
               />
             </div>
 
-            <div style={{ width: 1, height: 18, background: "var(--line)" }} />
+            <div style={{ width: 1, height: 18, background: "var(--line)", flexShrink: 0 }} />
 
             {/* Shift Window */}
-            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text-3)", textTransform: "uppercase" }}>Shift:</span>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+              <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text-3)", textTransform: "uppercase", flexShrink: 0 }}>Shift:</span>
               <EtmsShiftDropdown
                 shifts={shifts.data?.shifts || []}
                 selectedShiftId={shiftId}
@@ -1862,13 +2731,300 @@ export default function EtmsRoutePlanning() {
             </div>
           </div>
 
-          {/* Right side of Row 1: Compact Fleet Guard Chip */}
+            {/* Unified Fleet Popover Pill */}
+            <div style={{ position: "relative", display: "inline-flex", alignItems: "center", flexShrink: 0 }}>
+              <button
+                type="button"
+                onClick={() => setFleetPopoverOpen((v) => !v)}
+                style={{
+                  height: 30,
+                  padding: "0 10px",
+                  fontSize: 11.5,
+                  fontWeight: 700,
+                  borderRadius: 15,
+                  border: fleetPopoverOpen ? "1.5px solid var(--brand, #ea580c)" : "1px solid var(--line, #e2e8f0)",
+                  background: "var(--surface, #ffffff)",
+                  color: "var(--ink, #0f172a)",
+                  cursor: "pointer",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 5,
+                  whiteSpace: "nowrap",
+                }}
+                title="Configure Fleet Mode, Multi-Select Presets & Custom Cabs"
+              >
+                <span>
+                  {maxSeats === "auto"
+                    ? "Fleet: Auto-Sizing"
+                    : maxSeats === "custom_mix"
+                    ? (() => {
+                        const allSeats = Array.from(new Set([4, 6, 7, 8, 12, ...(Array.isArray(customSeaters) ? customSeaters : []).map((c) => Number(typeof c === "object" ? c?.seats : c)).filter(Boolean)])).sort((a, b) => a - b);
+                        const parts = allSeats
+                          .filter((s) => Number(fleetInventory?.[s] || 0) > 0)
+                          .map((s) => `${s}S:${fleetInventory[s]}`);
+                        return `Fleet: Custom Mix (${parts.length ? parts.join(" · ") : `${fleetMix.join("/")}S`})`;
+                      })()
+                    : `Fleet: ${maxSeats}-Seater`}
+                </span>
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <polyline points="6 9 12 15 18 9" />
+                </svg>
+              </button>
+
+              {fleetPopoverOpen && (
+                <div
+                  style={{
+                    position: "absolute",
+                    top: "calc(100% + 6px)",
+                    right: 0,
+                    zIndex: 1100,
+                    width: 340,
+                    background: "var(--surface, #ffffff)",
+                    border: "1px solid var(--line, #e2e8f0)",
+                    borderRadius: 10,
+                    boxShadow: "0 14px 36px rgba(15, 23, 42, 0.16)",
+                    padding: 12,
+                  }}
+                >
+                  <div style={{ fontSize: 10.5, fontWeight: 800, color: "var(--text-3)", textTransform: "uppercase", marginBottom: 6 }}>
+                    Fleet Sizing Mode
+                  </div>
+                  <div style={{ display: "flex", gap: 5, marginBottom: 10, flexWrap: "wrap" }}>
+                    {[
+                      { id: "auto", label: "Auto-Sizing" },
+                      { id: "fixed", label: "Fixed Seat Cap" },
+                      { id: "custom_mix", label: "Custom Mix" },
+                    ].map((m) => {
+                      const active =
+                        m.id === "auto"
+                          ? maxSeats === "auto"
+                          : m.id === "custom_mix"
+                          ? maxSeats === "custom_mix"
+                          : maxSeats !== "auto" && maxSeats !== "custom_mix";
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => {
+                            if (m.id === "auto") setMaxSeats("auto");
+                            else if (m.id === "custom_mix") {
+                              setMaxSeats("custom_mix");
+                              setFleetMode("inventory");
+                            } else {
+                              setMaxSeats(Number(maxSeats) || 6);
+                            }
+                          }}
+                          style={{
+                            flex: 1,
+                            height: 26,
+                            padding: "0 8px",
+                            borderRadius: 6,
+                            fontSize: 11,
+                            fontWeight: 700,
+                            cursor: "pointer",
+                            border: active ? "1.5px solid #ea580c" : "1px solid var(--line)",
+                            background: active ? "#fff7ed" : "var(--surface-2)",
+                            color: active ? "#c2410c" : "var(--text-2)",
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          {m.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {maxSeats !== "auto" && maxSeats !== "custom_mix" && (
+                    <div style={{ display: "flex", gap: 5, marginBottom: 10, flexWrap: "wrap" }}>
+                      {[4, 6, 7, 8, 12].map((cap) => (
+                        <button
+                          key={cap}
+                          type="button"
+                          onClick={() => setMaxSeats(cap)}
+                          style={{
+                            height: 24,
+                            padding: "0 9px",
+                            borderRadius: 5,
+                            fontSize: 11,
+                            fontWeight: 700,
+                            cursor: "pointer",
+                            border: Number(maxSeats) === cap ? "1.5px solid #ea580c" : "1px solid var(--line)",
+                            background: Number(maxSeats) === cap ? "#ea580c" : "var(--surface-2)",
+                            color: Number(maxSeats) === cap ? "#ffffff" : "var(--text-2)",
+                          }}
+                        >
+                          {cap}S
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  <div style={{ fontSize: 10.5, fontWeight: 800, color: "var(--text-3)", textTransform: "uppercase", marginBottom: 6 }}>
+                    Multi-Select Cab Presets &amp; Qty
+                  </div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 5, marginBottom: 10, maxHeight: 170, overflowY: "auto" }}>
+                    {[
+                      { seats: 4, label: "4S Sedan" },
+                      { seats: 6, label: "6S SUV" },
+                      { seats: 7, label: "7S MUV" },
+                      { seats: 8, label: "8S MPV" },
+                      { seats: 12, label: "12S Traveller" },
+                      ...(Array.isArray(customSeaters) ? customSeaters : [])
+                        .map((cs) =>
+                          typeof cs === "object"
+                            ? { seats: Number(cs?.seats), label: cs?.label || `${cs?.seats}S Custom` }
+                            : { seats: Number(cs), label: `${cs}S Custom` }
+                        )
+                        .filter((cs) => cs.seats > 0 && ![4, 6, 7, 8, 12].includes(cs.seats)),
+                    ].map((preset) => {
+                      const s = preset.seats;
+                      const checked = (Array.isArray(fleetMix) ? fleetMix : []).includes(s);
+                      const qty = Number(fleetInventory?.[s] || 0);
+                      return (
+                        <div key={s} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, fontSize: 11.5 }}>
+                          <label style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer", fontWeight: 700, color: "var(--text-2)" }}>
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={(e) => {
+                                setMaxSeats("custom_mix");
+                                setFleetMode("inventory");
+                                if (e.target.checked) {
+                                  setFleetMix((prev) => Array.from(new Set([...prev, s])).sort((a, b) => a - b));
+                                  if (qty === 0) setFleetInventory((prev) => ({ ...(prev || {}), [s]: 1 }));
+                                } else {
+                                  setFleetMix((prev) => prev.filter((x) => x !== s));
+                                  setFleetInventory((prev) => ({ ...(prev || {}), [s]: 0 }));
+                                }
+                              }}
+                            />
+                            <span>{preset.label}</span>
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            value={qty}
+                            onChange={(e) => {
+                              const nextQty = Math.max(0, Number(e.target.value) || 0);
+                              setMaxSeats("custom_mix");
+                              setFleetMode("inventory");
+                              setFleetInventory((prev) => ({ ...(prev || {}), [s]: nextQty }));
+                              if (nextQty > 0 && !(Array.isArray(fleetMix) ? fleetMix : []).includes(s)) {
+                                setFleetMix((prev) => Array.from(new Set([...prev, s])).sort((a, b) => a - b));
+                              }
+                            }}
+                            style={{
+                              width: 56,
+                              height: 24,
+                              padding: "0 6px",
+                              fontSize: 11.5,
+                              fontWeight: 700,
+                              textAlign: "center",
+                              borderRadius: 5,
+                              border: "1px solid var(--line)",
+                              background: "var(--surface-2)",
+                              fontFamily: "'IBM Plex Mono', monospace",
+                            }}
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Inline + Add Custom Cab */}
+                  <div style={{ borderTop: "1px solid var(--line)", paddingTop: 8, marginBottom: 10 }}>
+                    <div style={{ fontSize: 10, fontWeight: 800, color: "var(--text-3)", textTransform: "uppercase", marginBottom: 5 }}>
+                      + Add Custom Cab
+                    </div>
+                    <div style={{ display: "flex", gap: 5, alignItems: "center" }}>
+                      <input
+                        type="number"
+                        min={2}
+                        placeholder="Seats"
+                        value={customCabSeats}
+                        onChange={(e) => setCustomCabSeats(e.target.value)}
+                        style={{ width: 54, height: 26, padding: "0 6px", fontSize: 11, borderRadius: 5, border: "1px solid var(--line)" }}
+                      />
+                      <input
+                        type="text"
+                        placeholder="Label (e.g. Force)"
+                        value={customCabLabel}
+                        onChange={(e) => setCustomCabLabel(e.target.value)}
+                        style={{ flex: 1, minWidth: 0, height: 26, padding: "0 6px", fontSize: 11, borderRadius: 5, border: "1px solid var(--line)" }}
+                      />
+                      <input
+                        type="number"
+                        min={1}
+                        placeholder="Qty"
+                        value={customCabQty}
+                        onChange={(e) => setCustomCabQty(e.target.value)}
+                        style={{ width: 44, height: 26, padding: "0 5px", fontSize: 11, borderRadius: 5, border: "1px solid var(--line)" }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const s = Number(customCabSeats);
+                          const q = Math.max(1, Number(customCabQty) || 1);
+                          if (!s || s < 2) return;
+                          const lbl = customCabLabel.trim() || `${s}S Custom`;
+                          setCustomSeaters((prev) => [...prev.filter((x) => Number(x.seats) !== s), { seats: s, label: lbl }]);
+                          setFleetMix((prev) => Array.from(new Set([...prev, s])).sort((a, b) => a - b));
+                          setFleetInventory((prev) => ({ ...(prev || {}), [s]: q }));
+                          setMaxSeats("custom_mix");
+                          setFleetMode("inventory");
+                          setCustomCabSeats("");
+                          setCustomCabLabel("");
+                          setCustomCabQty(1);
+                        }}
+                        style={{
+                          height: 26,
+                          padding: "0 8px",
+                          borderRadius: 5,
+                          border: "none",
+                          background: "#0f172a",
+                          color: "#ffffff",
+                          fontSize: 11,
+                          fontWeight: 700,
+                          cursor: "pointer",
+                          flexShrink: 0,
+                        }}
+                      >
+                        Add
+                      </button>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPlan(null);
+                      setFleetPopoverOpen(false);
+                    }}
+                    style={{
+                      width: "100%",
+                      height: 30,
+                      borderRadius: 7,
+                      border: "none",
+                      background: "#ea580c",
+                      color: "#ffffff",
+                      fontSize: 11.5,
+                      fontWeight: 750,
+                      cursor: "pointer",
+                    }}
+                  >
+                    Apply
+                  </button>
+                </div>
+              )}
+            </div>
         </div>
 
         {/* ROW 2: Commute Direction · Fleet Size Selector · Demand Matrix · Auto-Route (AI) */}
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8, paddingTop: 4, borderTop: "1px solid var(--line)" }}>
           {/* Left: Direction + Fleet */}
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            {!activePlan?.routes?.length && (
+              <>
             {/* Commute Direction: Segmented Pill */}
             <div
               style={{
@@ -1982,69 +3138,9 @@ export default function EtmsRoutePlanning() {
             </div>
 
             <div style={{ width: 1, height: 18, background: "var(--line)" }} />
+              </>
+            )}
 
-            {/* Fleet Cap & Custom Fleet Mix Selector */}
-            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text-3)", textTransform: "uppercase" }}>Fleet:</span>
-              <select
-                className="etms-select"
-                value={maxSeats}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  if (val === "custom_mix") {
-                    setMaxSeats("custom_mix");
-                    setShowFleetModal(true);
-                  } else {
-                    setMaxSeats(val === "auto" ? "auto" : Number(val));
-                  }
-                  setPlan(null);
-                }}
-                style={{
-                  height: 30,
-                  padding: "0 8px",
-                  fontSize: 11.5,
-                  fontWeight: 650,
-                  borderRadius: 6,
-                  minWidth: 150,
-                }}
-              >
-                <option value="custom_mix">
-                  Custom Mix ({fleetMode === "inventory" ? "Exact Stock" : `${fleetMix.join("/")}S`})
-                </option>
-                <option value="auto">Auto-Sizing (4S/6S/7S)</option>
-                <option value={4}>4-Seater (Sedan)</option>
-                <option value={6}>6-Seater (SUV)</option>
-                <option value={7}>7-Seater (MUV)</option>
-                <option value={8}>8-Seater (MPV)</option>
-                <option value={12}>12-Seater (Traveller)</option>
-              </select>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setMaxSeats("custom_mix");
-                  setShowFleetModal(true);
-                }}
-                style={{
-                  height: 30,
-                  padding: "0 10px",
-                  fontSize: 11,
-                  fontWeight: 650,
-                  borderRadius: 6,
-                  border: "1px solid #e5e7eb",
-                  background: "#ffffff",
-                  color: "#111827",
-                  cursor: "pointer",
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 5,
-                  whiteSpace: "nowrap",
-                }}
-                title="Configure custom fleet sizes (4S, 7S, 8S, 12S) and exact garage stock cab counts"
-              >
-                <span>Fleet Mix &amp; Stock</span>
-              </button>
-            </div>
           </div>
 
           {/* Right CTA */}
@@ -2129,6 +3225,34 @@ export default function EtmsRoutePlanning() {
       </div>
 
       {/* ERROR & SUCCESS NOTIFICATIONS */}
+      {Number(activePlan?.excludedPendingPinCount || 0) > 0 && (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 10,
+            padding: "8px 14px",
+            marginBottom: 12,
+            borderRadius: 8,
+            background: "#fffbeb",
+            border: "1px solid #fcd34d",
+            color: "#92400e",
+            fontSize: 12,
+            fontWeight: 600,
+          }}
+        >
+          <span>
+            {activePlan.excludedPendingPinCount} Employees Excluded — Location Pending in Employee Master
+          </span>
+          <a
+            href="/zenia/etms/employees"
+            style={{ color: "#b45309", fontWeight: 700, textDecoration: "underline", fontSize: 11.5 }}
+          >
+            Fix Pins in Employee Master →
+          </a>
+        </div>
+      )}
       {err && (
         <div className="etms-banner etms-banner--bad" style={{ marginBottom: 14 }}>
           <strong>Error:</strong> {err}
@@ -2326,46 +3450,6 @@ export default function EtmsRoutePlanning() {
       ) : null}
 
       {/* 2.5 SLIM STATUS & QUICK-ACTION STRIP (Zero text clutter) */}
-      {existingDayTrips.data?.trips?.length > 0 && (
-        <div
-          style={{
-            background: "var(--surface)",
-            border: "1px solid var(--line)",
-            borderRadius: 8,
-            padding: "7px 14px",
-            marginBottom: 12,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 10,
-            flexWrap: "wrap",
-            fontSize: 12,
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-            <span style={{ width: 7, height: 7, borderRadius: "50%", background: "#16a34a" }} />
-            <strong style={{ color: "var(--text-1)" }}>
-              {existingDayTrips.data.trips.length} Active Trips ({date})
-            </strong>
-            <span style={{ color: "var(--text-3)" }}>·</span>
-            <span style={{ fontSize: 11.5, color: activeUnassigned.length > 0 ? "#d97706" : "#16a34a", fontWeight: 700 }}>
-              {activeUnassigned.length} Pending Demand
-            </span>
-          </div>
-
-          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-            <button
-              type="button"
-              onClick={handleCancelDayTrips}
-              style={{ fontSize: 11, fontWeight: 700, color: "#dc2626", padding: "3px 10px", borderRadius: 6, border: "1px solid rgba(220,38,38,0.3)", background: "rgba(220,38,38,0.05)", cursor: "pointer" }}
-              title="Cancel all trips allocated for this date"
-            >
-              Cancel Trips
-            </button>
-          </div>
-        </div>
-      )}
-
       {/* 2.6 MAIN MODE TABS (ZERO-SCROLL CONTROLLER) */}
       <div
         style={{
@@ -2382,6 +3466,7 @@ export default function EtmsRoutePlanning() {
           <button
             type="button"
             onClick={() => {
+              userPickedTabRef.current = true;
               setViewMode("split");
               setTimeout(() => window.dispatchEvent(new Event("resize")), 100);
             }}
@@ -2401,7 +3486,7 @@ export default function EtmsRoutePlanning() {
             }}
           >
             <SvgGrid size={12} color="currentColor" />
-            <span>Corridors &amp; Map</span>
+            <span>Routes &amp; Map</span>
             <span
               style={{
                 fontSize: 10,
@@ -2420,6 +3505,7 @@ export default function EtmsRoutePlanning() {
           <button
             type="button"
             onClick={() => {
+              userPickedTabRef.current = true;
               setViewMode("table");
               setTimeout(() => window.dispatchEvent(new Event("resize")), 100);
             }}
@@ -2445,7 +3531,7 @@ export default function EtmsRoutePlanning() {
           <button
             type="button"
             onClick={() => {
-              setViewMode("roster");
+              (() => { userPickedTabRef.current = true; setViewMode("roster"); })();
             }}
             style={{
               padding: "8px 14px",
@@ -2474,7 +3560,7 @@ export default function EtmsRoutePlanning() {
                 color: viewMode === "roster" ? "#ffffff" : "var(--text-2)",
               }}
             >
-              {activeUnassigned.length + (activePlan?.overflow_employees?.length || 0)}
+              {unassignedLegsCount}
             </span>
           </button>
         </div>
@@ -2543,7 +3629,7 @@ export default function EtmsRoutePlanning() {
                     return next;
                   });
                 };
-                const handleAutoAllocateAll = () => {
+                const handleAutoAllocateAll = async () => {
                   const routes = [...(activePlan.routes || [])];
                   const remaining = [...outliers];
                   const haversine = (aLat, aLng, bLat, bLng) => {
@@ -2578,8 +3664,7 @@ export default function EtmsRoutePlanning() {
                       seats_capacity: cap,
                       seats_assigned: group.length,
                       passenger_count: group.length,
-                      distance_km: 12.4,
-                      est_duration_mins: 32,
+                      needs_resequence: true,
                       direction,
                       stops: group.map((g, idx) => ({
                         stop_order: idx + 1,
@@ -2594,8 +3679,10 @@ export default function EtmsRoutePlanning() {
                     });
                     spawned++;
                   }
+                  const siteObj = (sites.data?.sites || []).find((s) => Number(s.id) === Number(siteId)) || activePlan.site || null;
                   setPlan({ ...activePlan, routes, overflow_employees: [] });
                   setSelectedOutlierIds(new Set());
+                  await syncRoutesWithBackendRecalculate(routes, siteObj);
                   setToast({ type: "success", message: `Created ${spawned} new cab(s) for ${outliers.length} outliers.` });
                 };
                 const selectedRiders = outliers.filter((o, idx) => selectedOutlierIds.has(o.employee_id || idx));
@@ -2782,26 +3869,7 @@ export default function EtmsRoutePlanning() {
                     Clear Lapsed Demand
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={handleClearDemand}
-                  style={{
-                    fontSize: 11,
-                    fontWeight: 700,
-                    padding: "3px 8px",
-                    borderRadius: 4,
-                    border: "1px solid var(--line)",
-                    background: "var(--surface-2)",
-                    color: "var(--text-2)",
-                    cursor: "pointer",
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 3,
-                  }}
-                  title="Cancel and remove all unassigned roster rides for this date"
-                >
-                  Clear All Demand
-                </button>
+
               </div>
             )}
           </div>
@@ -2820,7 +3888,7 @@ export default function EtmsRoutePlanning() {
             </div>
           )}
 
-          {unassigned.length > 0 ? (
+          {unassignedLegsCount > 0 ? (
             <div style={{ marginTop: 14 }}>
               {/* Top Search & Filter Bar */}
               <div
@@ -2892,17 +3960,246 @@ export default function EtmsRoutePlanning() {
                   </span>
                 )}
 
+                <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    onClick={() => setUnassignedLegFilter("all")}
+                    style={{
+                      height: 26,
+                      padding: "0 10px",
+                      borderRadius: 13,
+                      fontSize: 11,
+                      fontWeight: 700,
+                      cursor: "pointer",
+                      border: unassignedLegFilter === "all" ? "1.5px solid #0f172a" : "1px solid var(--line)",
+                      background: unassignedLegFilter === "all" ? "#0f172a" : "var(--surface)",
+                      color: unassignedLegFilter === "all" ? "#ffffff" : "var(--text-2)",
+                    }}
+                  >
+                    All Unrouted ({unassignedLegsCount})
+                  </button>
+                  <button
+                    type="button"
+                    disabled={unassignedInCount === 0}
+                    onClick={() => unassignedInCount > 0 && setUnassignedLegFilter("login")}
+                    title={unassignedInCount === 0 ? "All legs for this direction are already routed" : "Show unrouted Morning Pickup (IN) legs"}
+                    className={unassignedInCount === 0 ? "opacity-50 cursor-not-allowed" : ""}
+                    style={{
+                      height: 26,
+                      padding: "0 10px",
+                      borderRadius: 13,
+                      fontSize: 11,
+                      fontWeight: 700,
+                      cursor: unassignedInCount === 0 ? "not-allowed" : "pointer",
+                      opacity: unassignedInCount === 0 ? 0.5 : 1,
+                      border: unassignedLegFilter === "login" ? "1.5px solid #059669" : "1px solid #a7f3d0",
+                      background: unassignedLegFilter === "login" ? "#059669" : "#ecfdf5",
+                      color: unassignedLegFilter === "login" ? "#ffffff" : "#065f46",
+                    }}
+                  >
+                    Morning Pickup · IN ({unassignedInCount})
+                  </button>
+                  <button
+                    type="button"
+                    disabled={unassignedOutCount === 0}
+                    onClick={() => unassignedOutCount > 0 && setUnassignedLegFilter("logout")}
+                    title={unassignedOutCount === 0 ? "All legs for this direction are already routed" : "Show unrouted Evening Drop (OUT) legs"}
+                    className={unassignedOutCount === 0 ? "opacity-50 cursor-not-allowed" : ""}
+                    style={{
+                      height: 26,
+                      padding: "0 10px",
+                      borderRadius: 13,
+                      fontSize: 11,
+                      fontWeight: 700,
+                      cursor: unassignedOutCount === 0 ? "not-allowed" : "pointer",
+                      opacity: unassignedOutCount === 0 ? 0.5 : 1,
+                      border: unassignedLegFilter === "logout" ? "1.5px solid #ea580c" : "1px solid #fed7aa",
+                      background: unassignedLegFilter === "logout" ? "#ea580c" : "#fff7ed",
+                      color: unassignedLegFilter === "logout" ? "#ffffff" : "#c2410c",
+                    }}
+                  >
+                    Evening Drop · OUT ({unassignedOutCount})
+                  </button>
+                  {unassignedLegsCount > 0 && (
+                    <button
+                      type="button"
+                      disabled={optimizing}
+                      onClick={() => handleAutoRouteRides(groupedUnroutedRides.length > 0 ? groupedUnroutedRides : unassignedRides)}
+                      style={{
+                        height: 26,
+                        padding: "0 11px",
+                        borderRadius: 13,
+                        fontSize: 11,
+                        fontWeight: 750,
+                        border: "none",
+                        background: "var(--brand, #ea580c)",
+                        color: "#ffffff",
+                        cursor: optimizing ? "wait" : "pointer",
+                      }}
+                    >
+                      {optimizing ? "Routing..." : `Auto-Route Remaining (${unassignedLegsCount} Legs)`}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleClearDemand}
+                    style={{
+                      height: 26,
+                      padding: "0 9px",
+                      borderRadius: 13,
+                      fontSize: 11,
+                      fontWeight: 700,
+                      border: "1px solid var(--line)",
+                      background: "var(--surface-2)",
+                      color: "var(--text-2)",
+                      cursor: "pointer",
+                    }}
+                    title="Cancel and remove all unassigned roster rides for this date"
+                  >
+                    Clear All
+                  </button>
+                </div>
+
                 <div style={{ fontSize: 11.5, color: "var(--text-2)" }}>
-                  Showing <strong>{filteredDemand.length === 0 ? 0 : (demandPage - 1) * demandPageSize + 1}–{Math.min(demandPage * demandPageSize, filteredDemand.length)}</strong> of <strong>{filteredDemand.length}</strong> staff ({groupedDemand.reduce((acc, r) => acc + (r.rosters?.length || 0), 0)} commute legs)
+                  Showing <strong>{filteredDemand.length === 0 ? 0 : (demandPage - 1) * demandPageSize + 1}–{Math.min(demandPage * demandPageSize, filteredDemand.length)}</strong> of <strong>{filteredDemand.length}</strong> staff ({unassignedLegsCount} commute legs)
                   {demandSearch && ` (filtered from ${groupedDemand.length})`}
                 </div>
               </div>
+
+              {/* Selective Multi-Select Action Bar for Unassigned Legs */}
+              {selectedUnassignedIds.size > 0 && (() => {
+                const selectedRidesList = (groupedUnroutedRides.length > 0 ? groupedUnroutedRides : unassignedRides).filter((r) => selectedUnassignedIds.has(String(r.id)));
+                const selDirs = Array.from(new Set(selectedRidesList.map((r) => r.direction).filter(Boolean)));
+                const singleSelDir = selDirs.length === 1 ? selDirs[0] : null;
+                const compatibleRoutes = (plan?.routes || []).filter((rt) => {
+                  if (rt.is_approved) return false;
+                  if (singleSelDir && rt.direction && rt.direction !== singleSelDir) return false;
+                  const cap = Number(rt.seats_capacity || rt.suggested_vehicle?.seats || 6);
+                  const used = Number(rt.seats_assigned || (rt.stops || []).length || 0);
+                  return cap - used >= selectedRidesList.length;
+                });
+                return (
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      flexWrap: "wrap",
+                      gap: 10,
+                      padding: "8px 12px",
+                      marginBottom: 8,
+                      borderRadius: 8,
+                      background: "#fff7ed",
+                      border: "1px solid #fed7aa",
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                      <span style={{ fontSize: 12, fontWeight: 750, color: "#9a3412" }}>
+                        {selectedUnassignedIds.size} leg{selectedUnassignedIds.size > 1 ? "s" : ""} selected
+                      </span>
+                      <button
+                        type="button"
+                        disabled={optimizing}
+                        onClick={() => handleAutoRouteRides(selectedRidesList)}
+                        style={{
+                          height: 28,
+                          padding: "0 12px",
+                          borderRadius: 6,
+                          fontSize: 11.5,
+                          fontWeight: 750,
+                          border: "none",
+                          background: "var(--brand, #ea580c)",
+                          color: "#ffffff",
+                          cursor: optimizing ? "wait" : "pointer",
+                        }}
+                      >
+                        {optimizing ? "Routing..." : `Auto-Route Selected (${selectedRidesList.length})`}
+                      </button>
+                      <select
+                        value={addingToRouteIdx}
+                        disabled={optimizing || compatibleRoutes.length === 0}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setAddingToRouteIdx(val);
+                          if (val) handleAddUnassignedToRoute(val);
+                        }}
+                        style={{
+                          height: 28,
+                          padding: "0 10px",
+                          borderRadius: 6,
+                          fontSize: 11.5,
+                          fontWeight: 650,
+                          border: "1px solid #fdba74",
+                          background: "#ffffff",
+                          color: "#9a3412",
+                          cursor: compatibleRoutes.length === 0 ? "not-allowed" : "pointer",
+                        }}
+                      >
+                        <option value="">
+                          {compatibleRoutes.length === 0
+                            ? "No compatible route with vacant seats"
+                            : "Add to Existing Route..."}
+                        </option>
+                        {compatibleRoutes.map((rt) => {
+                          const cap = Number(rt.seats_capacity || rt.suggested_vehicle?.seats || 6);
+                          const used = Number(rt.seats_assigned || (rt.stops || []).length || 0);
+                          return (
+                            <option key={rt.route_index} value={rt.route_index}>
+                              Route {rt.route_index} · {rt.display_title || rt.belt_label || "Zone"} ({rt.direction === "logout" ? "OUT" : "IN"} · {used}/{cap} Pax)
+                            </option>
+                          );
+                        })}
+                      </select>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedUnassignedIds(new Set())}
+                      style={{
+                        height: 26,
+                        padding: "0 10px",
+                        borderRadius: 6,
+                        fontSize: 11,
+                        fontWeight: 650,
+                        border: "1px solid #fed7aa",
+                        background: "#ffffff",
+                        color: "#9a3412",
+                        cursor: "pointer",
+                      }}
+                    >
+                      Clear
+                    </button>
+                  </div>
+                );
+              })()}
 
               {/* Enterprise Rich Demand Ledger matching Roster */}
               <div className="table-wrap" style={{ borderRadius: 8, border: "1px solid var(--line)", width: "100%", overflowX: "auto" }}>
                 <table className="table" style={{ fontSize: 12, width: "100%" }}>
                   <thead>
                     <tr style={{ background: "var(--surface-2)" }}>
+                      <th style={{ width: 34, textAlign: "center" }}>
+                        {(() => {
+                          const allVisibleIds = filteredDemand.flatMap((row) => {
+                            const arr = [];
+                            if (unassignedLegFilter !== "logout" && row.loginRoster?.id) arr.push(String(row.loginRoster.id));
+                            if (unassignedLegFilter !== "login" && row.logoutRoster?.id) arr.push(String(row.logoutRoster.id));
+                            return arr;
+                          });
+                          const allChecked = allVisibleIds.length > 0 && allVisibleIds.every((id) => selectedUnassignedIds.has(id));
+                          return (
+                            <input
+                              type="checkbox"
+                              checked={allChecked}
+                              onChange={(e) => {
+                                if (e.target.checked) setSelectedUnassignedIds(new Set(allVisibleIds));
+                                else setSelectedUnassignedIds(new Set());
+                              }}
+                              title="Select all unrouted legs"
+                              style={{ width: 14, height: 14, cursor: "pointer" }}
+                            />
+                          );
+                        })()}
+                      </th>
                       <th style={{ width: 88 }}>EMP CODE</th>
                       <th style={{ minWidth: 120 }}>PASSENGER NAME</th>
                       <th style={{ width: 145 }}>DATE &amp; SHIFT</th>
@@ -2954,8 +4251,31 @@ export default function EtmsRoutePlanning() {
                         return now.getTime() > shiftDt.getTime();
                       })();
 
+                      const rowRideIds = [];
+                      if (unassignedLegFilter !== "logout" && loginRoster?.id) rowRideIds.push(String(loginRoster.id));
+                      if (unassignedLegFilter !== "login" && logoutRoster?.id) rowRideIds.push(String(logoutRoster.id));
+                      const rowChecked = rowRideIds.length > 0 && rowRideIds.every((id) => selectedUnassignedIds.has(id));
+
                       return (
-                        <tr key={row.key} style={{ verticalAlign: "middle" }}>
+                        <tr key={row.key} style={{ verticalAlign: "middle", background: rowChecked ? "rgba(234, 88, 12, 0.04)" : undefined }}>
+                          <td style={{ textAlign: "center" }}>
+                            <input
+                              type="checkbox"
+                              disabled={rowRideIds.length === 0}
+                              checked={rowChecked}
+                              onChange={(e) => {
+                                setSelectedUnassignedIds((prev) => {
+                                  const next = new Set(prev);
+                                  for (const id of rowRideIds) {
+                                    if (e.target.checked) next.add(id);
+                                    else next.delete(id);
+                                  }
+                                  return next;
+                                });
+                              }}
+                              style={{ width: 14, height: 14, cursor: rowRideIds.length ? "pointer" : "not-allowed" }}
+                            />
+                          </td>
                           {/* 1. EMP CODE */}
                           <td>
                             <code style={{ fontSize: 11.5, fontWeight: 700, padding: "2px 6px", background: "var(--surface-2)", borderRadius: 4, border: "1px solid var(--line)" }}>
@@ -3356,6 +4676,37 @@ export default function EtmsRoutePlanning() {
               </div>
             </div>
           ) : existingDayTrips.data?.trips?.length > 0 && (activePlan?.overflow_employees?.length || 0) === 0 && activeUnassigned.length === 0 ? (
+            (() => {
+              const uniqueEmpCount = new Set(
+                (dayRoster.data?.roster || [])
+                  .filter((r) => r.status !== "cancelled")
+                  .map((r) => Number(r.employee_id || r.etms_employee?.id))
+                  .filter(Boolean)
+              ).size;
+              const expectedRosterLegs = uniqueEmpCount * 2;
+              const routedLegsTotal = (activePlan?.routes || []).reduce(
+                (acc, rt) => acc + ((rt.stops || []).filter((s) => s.employee_id || (s.kind !== "site_drop" && s.kind !== "site_pickup")).length || Number(rt.seats_assigned) || 0),
+                0
+              );
+              const missingCount = Math.max(0, expectedRosterLegs - routedLegsTotal);
+              return (
+                <>
+                  {unassignedLegsCount === 0 && missingCount > 0 && (
+                    <div
+                      style={{
+                        padding: "10px 14px",
+                        marginBottom: 8,
+                        borderRadius: 8,
+                        background: "#fffbeb",
+                        border: "1px solid #fcd34d",
+                        color: "#92400e",
+                        fontSize: 12,
+                        fontWeight: 650,
+                      }}
+                    >
+                      {missingCount} commute leg(s) missing from active routes — verify Roster &amp; Shifts or run Auto-Route / Recalculate.
+                    </div>
+                  )}
             <div
               style={{
                 padding: "12px 18px",
@@ -3371,14 +4722,46 @@ export default function EtmsRoutePlanning() {
             >
               <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                 <span style={{ fontSize: 13, fontWeight: 750, color: "#16a34a" }}>
-                  All Riders Routed ({existingDayTrips.data.trips.length} Corridors)
+                  All commute legs for this date &amp; shift are routed.
                 </span>
                 <span style={{ color: "var(--text-3)" }}>·</span>
                 <span style={{ fontSize: 12, color: "var(--text-2)" }}>
-                  {existingDayTrips.data.trips.length} active trip(s) allocated for {date}.
+                  {existingDayTrips.data?.trips?.length || activePlan?.routes?.length || 0} active route(s) for {date}.
                 </span>
               </div>
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                {(() => {
+                  const uniqueEmpCount = new Set(
+                    (dayRoster.data?.roster || [])
+                      .filter((r) => r.status !== "cancelled")
+                      .map((r) => Number(r.employee_id || r.etms_employee?.id))
+                      .filter(Boolean)
+                  ).size;
+                  const totalRoutedLegs = routedEmpDirSet.size > 0
+                    ? (activePlan?.routes || []).reduce((acc, rt) => acc + ((rt.stops || []).filter((s) => s.employee_id || (s.kind !== "site_drop" && s.kind !== "site_pickup")).length || Number(rt.seats_assigned) || 0), 0)
+                    : 0;
+                  return unassignedLegsCount === 0 && uniqueEmpCount * 2 > totalRoutedLegs ? (
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={handleBulkEnableBothLegs}
+                      style={{
+                        fontSize: 11.5,
+                        fontWeight: 700,
+                        height: 28,
+                        padding: "0 12px",
+                        borderRadius: 6,
+                        border: "1px solid var(--line)",
+                        background: "var(--surface)",
+                        color: "var(--text-1)",
+                        cursor: "pointer",
+                      }}
+                      title="Re-enable missing IN or OUT commute legs for active roster staff"
+                    >
+                      Restore Missing Legs (IN/OUT)
+                    </button>
+                  ) : null;
+                })()}
                 <button
                   type="button"
                   className="etms-btn etms-btn--primary"
@@ -3409,6 +4792,9 @@ export default function EtmsRoutePlanning() {
                 )}
               </div>
             </div>
+                </>
+              );
+            })()
           ) : (
             <div className="empty" style={{ padding: "30px 16px", textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center", gap: 14 }}>
               <div style={{ fontSize: 13, color: "var(--text-2)" }}>
@@ -3570,7 +4956,7 @@ export default function EtmsRoutePlanning() {
                       color: "var(--text-1)",
                       cursor: "pointer",
                     }}
-                    onClick={() => setViewMode("roster")}
+                    onClick={() => (() => { userPickedTabRef.current = true; setViewMode("roster"); })()}
                   >
                     Review ({activePlan.overflow_employees.length})
                   </button>
@@ -3631,39 +5017,94 @@ export default function EtmsRoutePlanning() {
             </div>
           )}
 
-          {/* SMART EXCEPTION FILTER & ACTION TOOLBAR */}
+          {/* SINGLE-ROW FILTER & ACTION TOOLBAR */}
           <div
             style={{
               background: "var(--surface)",
               borderRadius: 10,
               border: "1px solid var(--line)",
-              padding: "10px 14px",
+              padding: "8px 12px",
               marginBottom: 12,
               display: "flex",
-              justifyContent: "space-between",
               alignItems: "center",
-              gap: 12,
-              flexWrap: "wrap",
+              justifyContent: "space-between",
+              gap: 8,
+              flexWrap: "nowrap",
+              overflowX: "auto",
             }}
           >
-            {/* Left: Exception Filter Chips & Search Input */}
-            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-              {/* Search Box */}
-              <div style={{ position: "relative", minWidth: 220 }}>
+            {/* IN vs OUT Coverage Strip */}
+            {(() => {
+              const allRoutes = activePlan?.routes || [];
+              const inList = allRoutes.filter((r) => String(r.direction || "login").toLowerCase() !== "logout");
+              const outList = allRoutes.filter((r) => String(r.direction || "").toLowerCase() === "logout");
+              const paxOf = (arr) =>
+                arr.reduce(
+                  (sum, r) =>
+                    sum +
+                    (Number(r.seats_assigned) ||
+                      (r.stops || []).filter((s) => s.employee_id || (s.kind !== "site_drop" && s.kind !== "site_pickup")).length ||
+                      0),
+                  0
+                );
+              return (
+                <div style={{ display: "inline-flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+                  <span
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 4,
+                      padding: "2px 8px",
+                      borderRadius: 12,
+                      background: "#ecfdf5",
+                      color: "#065f46",
+                      border: "1px solid #a7f3d0",
+                      fontSize: 11,
+                      fontWeight: 750,
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    IN: {inList.length} Route(s) · {paxOf(inList)} Pax
+                  </span>
+                  <span
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 4,
+                      padding: "2px 8px",
+                      borderRadius: 12,
+                      background: "#eef2ff",
+                      color: "#3730a3",
+                      border: "1px solid #c7d2fe",
+                      fontSize: 11,
+                      fontWeight: 750,
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    OUT: {outList.length} Route(s) · {paxOf(outList)} Pax
+                  </span>
+                </div>
+              );
+            })()}
+
+            {/* Left: Search + Direction Select + Attention + Compare Plans */}
+            <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+              <div style={{ position: "relative", width: 175, flexShrink: 0 }}>
                 <input
                   type="text"
-                  placeholder="Filter corridor, plate, driver, stop..."
+                  placeholder="Search corridor, stop..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   style={{
                     height: 28,
-                    padding: "0 10px 0 28px",
+                    padding: "0 8px 0 26px",
                     fontSize: 11.5,
                     border: "1px solid var(--line)",
                     borderRadius: 6,
                     background: "var(--surface-2)",
                     color: "var(--text-1)",
                     width: "100%",
+                    boxSizing: "border-box",
                   }}
                 />
                 <span style={{ position: "absolute", left: 8, top: 7, pointerEvents: "none", color: "var(--text-3)" }}>
@@ -3671,199 +5112,164 @@ export default function EtmsRoutePlanning() {
                 </span>
               </div>
 
-              {/* Triage Chips & Fleet Requirement Filters */}
-              <div style={{ display: "flex", gap: 5, alignItems: "center", flexWrap: "wrap" }}>
+              <select
+                className="etms-select"
+                value={["all", "login", "logout"].includes(filterException) ? filterException : "all"}
+                onChange={(e) => setFilterException(e.target.value)}
+                style={{
+                  height: 28,
+                  padding: "0 8px",
+                  fontSize: 11,
+                  fontWeight: 700,
+                  borderRadius: 6,
+                  border: "1px solid var(--line)",
+                  background: "var(--surface-2)",
+                  color: "var(--text-1)",
+                  flexShrink: 0,
+                }}
+              >
+                <option value="all">All ({activePlan.routes.length})</option>
+                <option value="login">Pickup (IN · {filterCounts.login})</option>
+                <option value="logout">Drop (OUT · {filterCounts.logout})</option>
+              </select>
+
+              <button
+                type="button"
+                onClick={() => setFilterException((prev) => (prev === "attention" ? "all" : "attention"))}
+                style={{
+                  height: 28,
+                  padding: "0 9px",
+                  borderRadius: 6,
+                  fontSize: 11,
+                  fontWeight: 700,
+                  border: filterException === "attention" ? "1.5px solid #d97706" : "1px solid var(--line)",
+                  background: filterException === "attention" ? "rgba(217, 119, 6, 0.12)" : "var(--surface-2)",
+                  color: filterException === "attention" ? "#b45309" : "var(--text-2)",
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                  flexShrink: 0,
+                }}
+                title="Routes with >60m ride time or <50% occupancy"
+              >
+                Attention (&gt;60m / Low Pax · {filterCounts.attention})
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setFilterException((prev) => (prev === "approved" ? "all" : "approved"))}
+                style={{
+                  height: 28,
+                  padding: "0 9px",
+                  borderRadius: 6,
+                  fontSize: 11,
+                  fontWeight: 700,
+                  border: filterException === "approved" ? "1.5px solid #059669" : "1px solid var(--line)",
+                  background: filterException === "approved" ? "#ecfdf5" : "var(--surface-2)",
+                  color: filterException === "approved" ? "#065f46" : "var(--text-2)",
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                  flexShrink: 0,
+                }}
+                title="Show only approved DB trips"
+              >
+                Approved ({filterCounts.approved})
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleComparePlans()}
+                style={{
+                  height: 28,
+                  padding: "0 10px",
+                  borderRadius: 6,
+                  fontSize: 11,
+                  fontWeight: 750,
+                  border: "1px solid #c7d2fe",
+                  background: "#eef2ff",
+                  color: "#4338ca",
+                  cursor: "pointer",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 5,
+                  whiteSpace: "nowrap",
+                  flexShrink: 0,
+                }}
+                title="Compare Balanced, Fast SLA, and Shuttle plans on unlocked routes"
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="#4f46e5" aria-hidden="true">
+                  <path d="M12 2l2.1 5.9L20 10l-5.9 2.1L12 18l-2.1-5.9L4 10l5.9-2.1L12 2zm7 13l1.1 2.9L23 19l-2.9 1.1L19 23l-1.1-2.9L15 19l2.9-1.1L19 15z" />
+                </svg>
+                <span>Compare Plans</span>
+              </button>
+
+              {mergeSelectionInfo.canShow && (
                 <button
                   type="button"
-                  onClick={() => setFilterException("all")}
+                  disabled={mergeSelectionInfo.exceedsCap}
+                  onClick={handleMergeSelectedRoutes}
+                  title={
+                    mergeSelectionInfo.exceedsCap
+                      ? `Exceeds max cab seats (${mergeSelectionInfo.totalPax}/${mergeSelectionInfo.maxCap})`
+                      : `Merge ${mergeSelectionInfo.count} selected corridors into 1 cab (${mergeSelectionInfo.totalPax} pax)`
+                  }
                   style={{
-                    height: 26,
+                    height: 28,
                     padding: "0 10px",
-                    borderRadius: 14,
+                    borderRadius: 6,
                     fontSize: 11,
-                    fontWeight: 700,
-                    border: filterException === "all" ? "1.5px solid var(--brand)" : "1px solid var(--line)",
-                    background: filterException === "all" ? "var(--brand-50, rgba(2, 132, 199, 0.08))" : "var(--surface)",
-                    color: filterException === "all" ? "var(--brand)" : "var(--text-2)",
-                    cursor: "pointer",
+                    fontWeight: 750,
+                    border: mergeSelectionInfo.exceedsCap ? "1px solid #fecaca" : "1px solid #a7f3d0",
+                    background: mergeSelectionInfo.exceedsCap ? "#fef2f2" : "#ecfdf5",
+                    color: mergeSelectionInfo.exceedsCap ? "#b91c1c" : "#065f46",
+                    cursor: mergeSelectionInfo.exceedsCap ? "not-allowed" : "pointer",
+                    whiteSpace: "nowrap",
+                    flexShrink: 0,
                   }}
                 >
-                  All ({filterCounts.all})
+                  Merge Selected ({mergeSelectionInfo.count} &rarr; 1 Cab · Saves {mergeSelectionInfo.saves} Cab{mergeSelectionInfo.saves > 1 ? "s" : ""})
                 </button>
-
-                {filterCounts.login > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setFilterException("login")}
-                    style={{
-                      height: 26,
-                      padding: "0 9px",
-                      borderRadius: 14,
-                      fontSize: 11,
-                      fontWeight: 700,
-                      border: filterException === "login" ? "1.5px solid #0284c7" : "1px solid var(--line)",
-                      background: filterException === "login" ? "rgba(2, 132, 199, 0.12)" : "var(--surface)",
-                      color: filterException === "login" ? "#0284c7" : "var(--text-2)",
-                      cursor: "pointer",
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: 4,
-                    }}
-                    title="View only Morning Home to Office Pickup corridors"
-                  >
-                    <span>Pickup ({filterCounts.login})</span>
-                  </button>
-                )}
-
-                {filterCounts.logout > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setFilterException("logout")}
-                    style={{
-                      height: 26,
-                      padding: "0 9px",
-                      borderRadius: 14,
-                      fontSize: 11,
-                      fontWeight: 700,
-                      border: filterException === "logout" ? "1.5px solid #ea580c" : "1px solid var(--line)",
-                      background: filterException === "logout" ? "rgba(234, 88, 12, 0.12)" : "var(--surface)",
-                      color: filterException === "logout" ? "#ea580c" : "var(--text-2)",
-                      cursor: "pointer",
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: 4,
-                    }}
-                    title="View only Evening Office to Home Drop corridors"
-                  >
-                    <span>Drop ({filterCounts.logout})</span>
-                  </button>
-                )}
-
-
-
-                <button
-                  type="button"
-                  onClick={() => setFilterException("escort")}
-                  style={{
-                    height: 26,
-                    padding: "0 9px",
-                    borderRadius: 14,
-                    fontSize: 11,
-                    fontWeight: 700,
-                    border: filterException === "escort" ? "1.5px solid #7e22ce" : "1px solid var(--line)",
-                    background: filterException === "escort" ? "rgba(126, 34, 206, 0.08)" : "var(--surface)",
-                    color: filterException === "escort" ? "#7e22ce" : "var(--text-2)",
-                    cursor: "pointer",
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 4,
-                  }}
-                  title="Filter corridors requiring security guard escort"
-                >
-                  <SvgShield size={11} color="currentColor" />
-                  <span>Escort ({filterCounts.escort})</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setFilterException("low_occupancy")}
-                  style={{
-                    height: 26,
-                    padding: "0 9px",
-                    borderRadius: 14,
-                    fontSize: 11,
-                    fontWeight: 700,
-                    border: filterException === "low_occupancy" ? "1.5px solid #d97706" : "1px solid var(--line)",
-                    background: filterException === "low_occupancy" ? "rgba(217, 122, 6, 0.08)" : "var(--surface)",
-                    color: filterException === "low_occupancy" ? "#d97706" : "var(--text-2)",
-                    cursor: "pointer",
-                  }}
-                  title="Cabs with <50% seat occupancy"
-                >
-                  Low Pax ({filterCounts.low_occupancy})
-                </button>
-                {filterCounts.low_occupancy > 0 && (
-                  <button
-                    type="button"
-                    onClick={handleMergeLowPax}
-                    style={{
-                      height: 26,
-                      padding: "0 9px",
-                      borderRadius: 14,
-                      fontSize: 11,
-                      fontWeight: 700,
-                      border: "1px solid #ea580c",
-                      background: "rgba(234, 88, 12, 0.08)",
-                      color: "#ea580c",
-                      cursor: "pointer",
-                      whiteSpace: "nowrap",
-                    }}
-                    title="Merge low-occupancy feeder corridors into nearby same-shift cabs"
-                  >
-                    Merge Low-Pax ({filterCounts.low_occupancy})
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => setFilterException("long_transit")}
-                  style={{
-                    height: 26,
-                    padding: "0 9px",
-                    borderRadius: 14,
-                    fontSize: 11,
-                    fontWeight: 700,
-                    border: filterException === "long_transit" ? "1.5px solid var(--brand)" : "1px solid var(--line)",
-                    background: filterException === "long_transit" ? "var(--brand-50, rgba(2, 132, 199, 0.08))" : "var(--surface)",
-                    color: filterException === "long_transit" ? "var(--brand)" : "var(--text-2)",
-                    cursor: "pointer",
-                  }}
-                  title="Cabs with estimated transit time > 60 mins"
-                >
-                  &gt;60m ({filterCounts.long_transit})
-                </button>
-              </div>
+              )}
             </div>
 
-            {/* Right: Actions (Single source of truth) */}
-            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              {/* Action buttons: if allocated view vs proposal */}
+            {/* Right: Approve All / Batch / Select All / Discard Plan */}
+            <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
               {activePlan.is_allocated_view ? (
-                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <>
                   <span
                     style={{
                       background: "rgba(22, 163, 74, 0.1)",
                       color: "#16a34a",
                       fontWeight: 750,
-                      padding: "4px 10px",
+                      padding: "4px 9px",
                       borderRadius: 6,
-                      fontSize: 11.5,
+                      fontSize: 11,
                       border: "1px solid rgba(22, 163, 74, 0.25)",
                       display: "inline-flex",
                       alignItems: "center",
-                      gap: 5,
+                      gap: 4,
+                      whiteSpace: "nowrap",
                     }}
                   >
                     <SvgCheck size={12} color="#16a34a" />
-                    <span>Allocated ({activePlan.routes.length} Cabs)</span>
+                    <span>Allocated ({activePlan.routes.length})</span>
                   </span>
                   <button
                     type="button"
                     className="etms-btn etms-btn--primary"
-                    style={{ height: 28, fontSize: 11.5, fontWeight: 700, padding: "0 12px", background: "var(--brand, #ea580c)" }}
+                    style={{ height: 28, fontSize: 11, fontWeight: 700, padding: "0 10px", background: "var(--brand, #ea580c)", whiteSpace: "nowrap" }}
                     onClick={() => navigate(`/w/corporate_live/cab-allocation?date=${date}`)}
                   >
-                    Cab Allocation Desk &rarr;
+                    Cab Allocation &rarr;
                   </button>
-                </div>
+                </>
               ) : selectedRoutesForBatch.size > 0 ? (
-                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <>
                   <button
                     type="button"
                     disabled={committing || !selectedRoutesValidation.canDispatch}
                     onClick={() => {
                       if (!selectedRoutesValidation.canDispatch) return;
-                      const routesToDispatch = activePlan.routes.filter((r) => selectedRoutesForBatch.has(r.route_index));
+                      const routesToDispatch = activePlan.routes.filter((r) => !r.is_approved && selectedRoutesForBatch.has(r.route_index));
                       handleCommit(routesToDispatch);
                     }}
                     style={{
@@ -3871,34 +5277,23 @@ export default function EtmsRoutePlanning() {
                       color: !selectedRoutesValidation.canDispatch ? "#b45309" : "#ffffff",
                       fontWeight: 700,
                       height: 28,
-                      padding: "0 14px",
-                      fontSize: 11.5,
+                      padding: "0 11px",
+                      fontSize: 11,
                       border: !selectedRoutesValidation.canDispatch ? "1px solid #fde68a" : "none",
                       borderRadius: 6,
                       cursor: !selectedRoutesValidation.canDispatch ? "not-allowed" : "pointer",
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: 5,
-                      boxShadow: !selectedRoutesValidation.canDispatch ? "none" : "0 2px 6px rgba(234, 88, 12, 0.25)",
+                      whiteSpace: "nowrap",
                     }}
-                    title={selectedRoutesValidation.reason || `Approve ${selectedRoutesForBatch.size} selected corridors and send to Cab Allocation Desk`}
                   >
-                    {!selectedRoutesValidation.canDispatch ? <span></span> : <SvgBolt size={12} color="#ffffff" />}
-                    <span>
-                      {committing
-                        ? "Sending…"
-                        : !selectedRoutesValidation.canDispatch
-                        ? selectedRoutesValidation.blockerText
-                        : `Approve Selected (${selectedRoutesForBatch.size}) -> Cab Allocation`}
-                    </span>
+                    {committing ? "Sending…" : `Approve Selected (${selectedRoutesForBatch.size}) →`}
                   </button>
                   <button
                     type="button"
                     disabled={committing}
-                    onClick={() => setSelectedRoutesForBatch(new Set())}
+                    onClick={() => { setSelectedRoutesForBatch(new Set()); setSelectedRouteIds(new Set()); }}
                     style={{
                       height: 28,
-                      padding: "0 10px",
+                      padding: "0 9px",
                       fontSize: 11,
                       fontWeight: 650,
                       background: "var(--surface)",
@@ -3906,53 +5301,47 @@ export default function EtmsRoutePlanning() {
                       border: "1px solid var(--line)",
                       borderRadius: 6,
                       cursor: "pointer",
+                      whiteSpace: "nowrap",
                     }}
-                    title="Clear selected corridors"
                   >
                     Clear ({selectedRoutesForBatch.size})
                   </button>
-                </div>
+                </>
               ) : (
-                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <>
                   <button
                     type="button"
                     disabled={committing || !activePlan.routes?.length || !planAllValidation.canDispatch}
                     onClick={() => {
                       if (!planAllValidation.canDispatch) return;
-                      handleCommit(activePlan.routes);
+                      handleCommit((activePlan.routes || []).filter((r) => !r.is_approved));
                     }}
                     style={{
                       background: !planAllValidation.canDispatch ? "#fef3c7" : "var(--brand, #ea580c)",
                       color: !planAllValidation.canDispatch ? "#b45309" : "#ffffff",
                       fontWeight: 700,
                       height: 28,
-                      padding: "0 14px",
-                      fontSize: 11.5,
+                      padding: "0 11px",
+                      fontSize: 11,
                       border: !planAllValidation.canDispatch ? "1px solid #fde68a" : "none",
                       borderRadius: 6,
                       cursor: !planAllValidation.canDispatch ? "not-allowed" : "pointer",
                       display: "inline-flex",
                       alignItems: "center",
-                      gap: 5,
-                      boxShadow: !planAllValidation.canDispatch ? "none" : "0 2px 6px rgba(234, 88, 12, 0.25)",
+                      gap: 4,
+                      whiteSpace: "nowrap",
                     }}
                     title={planAllValidation.reason || "Approve all corridors and send to Cab Allocation Desk"}
                   >
-                    {!planAllValidation.canDispatch ? <span></span> : <SvgBolt size={12} color="#ffffff" />}
-                    <span>
-                      {committing
-                        ? "Sending…"
-                        : !planAllValidation.canDispatch
-                        ? planAllValidation.blockerText
-                        : `Approve All (${activePlan.routes.length}) -> Cab Allocation`}
-                    </span>
+                    {planAllValidation.canDispatch && <SvgBolt size={12} color="#ffffff" />}
+                    <span>{committing ? "Sending…" : !planAllValidation.canDispatch ? planAllValidation.blockerText : `Approve All (${(activePlan.routes || []).filter((r) => !r.is_approved).length})`}</span>
                   </button>
                   <button
                     type="button"
                     onClick={selectAllRoutes}
                     style={{
                       height: 28,
-                      padding: "0 10px",
+                      padding: "0 9px",
                       fontSize: 11,
                       fontWeight: 650,
                       background: "var(--surface)",
@@ -3960,15 +5349,14 @@ export default function EtmsRoutePlanning() {
                       border: "1px solid var(--brand)",
                       borderRadius: 6,
                       cursor: "pointer",
+                      whiteSpace: "nowrap",
                     }}
-                    title="Select specific corridors to approve"
                   >
                     Select All
                   </button>
-                </div>
+                </>
               )}
 
-              {/* Discard / Cancel Proposal Button (Only for uncommitted proposed plan) */}
               {plan && (
                 <button
                   type="button"
@@ -3980,15 +5368,12 @@ export default function EtmsRoutePlanning() {
                     border: "1px solid rgba(220, 38, 38, 0.4)",
                     borderRadius: 6,
                     height: 28,
-                    padding: "0 10px",
-                    fontSize: 11.5,
+                    padding: "0 9px",
+                    fontSize: 11,
                     fontWeight: 700,
                     cursor: "pointer",
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 4,
+                    whiteSpace: "nowrap",
                   }}
-                  title="Discard this AI route proposal and start over"
                 >
                   Discard Plan
                 </button>
@@ -4018,7 +5403,7 @@ export default function EtmsRoutePlanning() {
             </div>
           ) : viewMode === "map" ? (
             /* FULL MAP VIEW (100% Width Pure Map Focus, Zero Ledger Clutter) */
-            <div style={{ width: "100%", maxWidth: "100%", boxSizing: "border-box", marginBottom: 20 }}>
+            <div className="min-w-0" style={{ width: "100%", maxWidth: "100%", minWidth: 0, boxSizing: "border-box", marginBottom: 20 }}>
               <RoutePlanningInspector
                 route={selectedRoute}
                 routeIndex={selectedRouteIdx}
@@ -4037,7 +5422,7 @@ export default function EtmsRoutePlanning() {
               />
             </div>
           ) : (
-            /* SPLIT VIEW (Master-Detail: Left Corridor Ledger + Right Focused Inspector) */
+            /* SPLIT VIEW (Master-Detail: Left Route Ledger + Right Focused Inspector) */
             <div
               style={{
                 display: "grid",
@@ -4054,7 +5439,9 @@ export default function EtmsRoutePlanning() {
               <div style={{ minWidth: 0, width: "100%", boxSizing: "border-box" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
                   <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text-3)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
-                    Corridor Ledger ({filteredRoutes.length} of {activePlan.routes.length})
+                    {false
+                      ? `Route Ledger (${pairedGroups.length} Routes · ${pairedGroups.reduce((sum, g) => sum + ((g.inRoute || g.outRoute)?.seats_assigned || 0), 0)} Pax)`
+                      : `Route Ledger (${filteredRoutes.length} of ${activePlan.routes.length})`}
                   </span>
                   <span style={{ fontSize: 10.5, color: "var(--text-3)" }}>
                     Click row to focus map &amp; stops
@@ -4072,11 +5459,18 @@ export default function EtmsRoutePlanning() {
                   onApproveRoute={(r) => handleCommit([r])}
                   onSplitRoute={handleSplitCorridor}
                   committing={committing}
+                  pairedMode={false}
+                  pairedGroups={pairedGroups}
+                  lockedRouteIds={lockedRouteIds}
+                  selectedRouteIds={selectedRouteIds}
+                  onToggleLock={toggleLockRoute}
+                  onToggleSelectRoute={toggleSelectRouteId}
+                  formatRouteTitle={formatSmartRouteTitle}
                 />
               </div>
 
               {/* Right Column: Sticky Selected Route Inspector & Map */}
-              <div style={{ position: "sticky", top: 16, width: "100%", minWidth: 0, maxWidth: "100%", boxSizing: "border-box" }}>
+              <div className="min-w-0" style={{ position: "sticky", top: 16, width: "100%", minWidth: 0, maxWidth: "100%", boxSizing: "border-box" }}>
                 <RoutePlanningInspector
                   route={selectedRoute}
                   routeIndex={selectedRouteIdx}
@@ -4092,7 +5486,223 @@ export default function EtmsRoutePlanning() {
                   availableVehicles={availableVehiclesList}
                   availableDrivers={availableDriversList}
                   onUpdateVehicleDriver={handleUpdateRouteVehicleDriver}
+                  pairedPartner={pairedPartner}
                 />
+
+                {selectedRoute && (() => {
+                  const paxStops = (selectedRoute.stops || []).filter(
+                    (s) => s.employee_id || (s.kind !== "site_drop" && s.kind !== "site_pickup")
+                  );
+                  if (!paxStops.length) return null;
+                  const isApprovedLocked = Boolean(selectedRoute.is_approved || selectedRoute.locked);
+                  const srcDir = String(selectedRoute.direction || "login").toLowerCase();
+                  const moveTargets = (activePlan?.routes || [])
+                    .map((r, idx) => ({ r, idx }))
+                    .filter(({ r, idx }) => idx !== selectedRouteIdx && String(r.direction || "login").toLowerCase() === srcDir);
+
+                  return (
+                    <div
+                      style={{
+                        marginTop: 10,
+                        background: "var(--surface, #ffffff)",
+                        border: "1px solid var(--line, #e2e8f0)",
+                        borderRadius: 10,
+                        padding: "10px 12px",
+                      }}
+                    >
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 6 }}>
+                        <div>
+                          <div style={{ fontSize: 11.5, fontWeight: 800, color: "var(--ink)" }}>
+                            Manifest &amp; Sequential Stop Dock ({paxStops.length} Pax)
+                          </div>
+                          <div style={{ fontSize: 10.5, color: "var(--text-3)", marginTop: 1 }}>
+                            {selectedRoute.drive_min != null
+                              ? `${selectedRoute.distance_km} km · ${formatDurationHm(selectedRoute.drive_min)} drive + ${Math.round(selectedRoute.stop_buffer_min ?? 0)}m stops = ${formatDurationHm(selectedRoute.duration_min ?? selectedRoute.est_duration_mins)}`
+                              : `${selectedRoute.distance_km} km · ${formatDurationHm(selectedRoute.duration_min ?? selectedRoute.est_duration_mins)}`}
+                          </div>
+                        </div>
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                          <span
+                            style={{
+                              fontSize: 10.5,
+                              fontWeight: 750,
+                              padding: "3px 8px",
+                              borderRadius: 6,
+                              background: srcDir === "logout" ? "#fff7ed" : "#ecfdf5",
+                              color: srcDir === "logout" ? "#c2410c" : "#065f46",
+                              border: `1px solid ${srcDir === "logout" ? "#fdba74" : "#a7f3d0"}`,
+                            }}
+                          >
+                            {srcDir === "logout"
+                              ? `Final Drop: ${selectedRoute.final_drop_time || paxStops[paxStops.length - 1]?.eta_time || paxStops[paxStops.length - 1]?.eta || "-"}`
+                              : `Campus Reach: ${selectedRoute.campus_arrival_time || "09:50 AM"} (10m early)`}
+                          </span>
+
+                        </div>
+                      </div>
+
+                      {/* Compact Inline Sequential Stop Chips (Open by default) */}
+                      <div style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap", marginBottom: 8 }}>
+                        {paxStops.map((st, idx) => (
+                          <span
+                            key={st.employee_id || idx}
+                            style={{
+                              fontSize: 10,
+                              fontWeight: 700,
+                              padding: "2px 7px",
+                              borderRadius: 99,
+                              background: "var(--surface-2, #f8fafc)",
+                              border: "1px solid var(--line, #e2e8f0)",
+                              color: "var(--text-2)",
+                              fontFamily: "'IBM Plex Mono', monospace",
+                            }}
+                          >
+                            #{idx + 1} · {st.eta_time || st.eta || "-"}
+                          </span>
+                        ))}
+                      </div>
+
+                      {selectedManifestEmpIds.size > 0 && (
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 6,
+                            flexWrap: "wrap",
+                            padding: "6px 8px",
+                            marginBottom: 8,
+                            borderRadius: 7,
+                            background: "#fff7ed",
+                            border: "1px solid #fdba74",
+                          }}
+                        >
+                          <span style={{ fontSize: 11, fontWeight: 750, color: "#c2410c" }}>
+                            {selectedManifestEmpIds.size} Selected:
+                          </span>
+                          <select
+                            className="etms-select"
+                            value={bulkMoveTargetIdx}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setBulkMoveTargetIdx(val);
+                              if (val !== "") {
+                                handleMoveManifestPassengers(Array.from(selectedManifestEmpIds), val, syncPairedMove);
+                              }
+                            }}
+                            style={{ height: 26, fontSize: 11, fontWeight: 650, borderRadius: 5, padding: "0 6px" }}
+                          >
+                            <option value="">Move Selected to...</option>
+                            {moveTargets.map(({ r, idx }) => (
+                              <option key={idx} value={idx}>
+                                &rarr; {formatSmartRouteTitle(r, r.route_index || idx + 1)} ({r.seats_assigned}/{r.seats_capacity})
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            onClick={() => handleMoveManifestPassengers(Array.from(selectedManifestEmpIds), "__SPLIT_NEW__", syncPairedMove)}
+                            style={{
+                              height: 26,
+                              padding: "0 9px",
+                              borderRadius: 5,
+                              border: "none",
+                              background: "#0f172a",
+                              color: "#ffffff",
+                              fontSize: 11,
+                              fontWeight: 700,
+                              cursor: "pointer",
+                            }}
+                          >
+                            Split Selected to New Cab
+                          </button>
+                        </div>
+                      )}
+
+                      <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                        {paxStops.map((st, sIdx) => {
+                          const eid = Number(st.employee_id);
+                          const checked = selectedManifestEmpIds.has(eid);
+                          return (
+                            <div
+                              key={eid || sIdx}
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "space-between",
+                                gap: 8,
+                                padding: "5px 8px",
+                                borderRadius: 6,
+                                background: checked ? "#fff7ed" : "var(--surface-2, #f8fafc)",
+                                border: "1px solid var(--line, #e2e8f0)",
+                                fontSize: 11,
+                              }}
+                            >
+                              <label style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0, flex: 1, cursor: "pointer" }}>
+                                {!isApprovedLocked && (
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={(e) => {
+                                    setSelectedManifestEmpIds((prev) => {
+                                      const next = new Set(prev);
+                                      if (e.target.checked) next.add(eid);
+                                      else next.delete(eid);
+                                      return next;
+                                    });
+                                  }}
+                                />
+                                )}
+                                <span style={{ fontWeight: 700, color: "var(--ink)", whiteSpace: "nowrap" }}>
+                                  {st.name}
+                                </span>
+                                <span style={{ color: "var(--text-3)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                                  {st.address}
+                                </span>
+                              </label>
+                              <span
+                                style={{
+                                  fontSize: 10,
+                                  fontWeight: 750,
+                                  padding: "2px 7px",
+                                  borderRadius: 5,
+                                  background: srcDir === "logout" ? "#fff7ed" : "#ecfdf5",
+                                  color: srcDir === "logout" ? "#c2410c" : "#065f46",
+                                  border: `1px solid ${srcDir === "logout" ? "#fed7aa" : "#a7f3d0"}`,
+                                  fontFamily: "'IBM Plex Mono', monospace",
+                                  whiteSpace: "nowrap",
+                                  flexShrink: 0,
+                                }}
+                              >
+                                #{sIdx + 1} · {st.eta_time || st.eta || "-"} {srcDir === "logout" ? "Drop" : "Pickup"}
+                                {Number(st.leg_min) > 0 ? ` +${st.leg_min}m` : ""}
+                              </span>
+                              {!isApprovedLocked && (
+                              <select
+                                className="etms-select"
+                                value=""
+                                onChange={(e) => {
+                                  if (e.target.value !== "") {
+                                    handleMoveManifestPassengers([eid], e.target.value, syncPairedMove);
+                                  }
+                                }}
+                                style={{ height: 24, fontSize: 10.5, fontWeight: 700, borderRadius: 5, padding: "0 6px", maxWidth: 170, flexShrink: 0 }}
+                              >
+                                <option value="">Move &#9662;</option>
+                                {moveTargets.map(({ r, idx }) => (
+                                  <option key={idx} value={idx}>
+                                    &rarr; {formatSmartRouteTitle(r, r.route_index || idx + 1)}
+                                  </option>
+                                ))}
+                                <option value="__SPLIT_NEW__">+ Split to New Cab</option>
+                              </select>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
             </div>
           )}
@@ -4180,7 +5790,7 @@ export default function EtmsRoutePlanning() {
                 {/* Checklist Grid */}
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 14 }}>
                   {customSeaters.map((s) => {
-                    const isChecked = fleetMix.includes(s);
+                    const isChecked = (Array.isArray(fleetMix) ? fleetMix : []).includes(s);
                     return (
                       <label
                         key={s}
@@ -4289,7 +5899,7 @@ export default function EtmsRoutePlanning() {
                   style={{ height: 30, fontSize: 11.5, fontWeight: 650, background: "#191922", color: "#ffffff", border: "none", borderRadius: 5, cursor: "pointer" }}
                   onClick={() => {
                     const num = parseInt(newSeaterInput, 10);
-                    if (num && num >= 2 && !customSeaters.includes(num)) {
+                    if (num && num >= 2 && !(Array.isArray(customSeaters) ? customSeaters : []).some((x) => Number(typeof x === "object" ? x?.seats : x) === num)) {
                       const updated = [...customSeaters, num].sort((a, b) => a - b);
                       setCustomSeaters(updated);
                       setFleetMix([...fleetMix, num].sort((a, b) => b - a));
@@ -4322,7 +5932,7 @@ export default function EtmsRoutePlanning() {
                   setMaxSeats("custom_mix");
                   if (activePlan) {
                     setTimeout(() => {
-                      handleOptimize();
+                      handleOptimize({ forceCustomMix: true });
                     }, 60);
                   }
                 }}
@@ -4337,7 +5947,7 @@ export default function EtmsRoutePlanning() {
                   setShowFleetModal(false);
                   setMaxSeats("custom_mix");
                   setTimeout(() => {
-                    handleOptimize();
+                    handleOptimize({ forceCustomMix: true });
                   }, 60);
                 }}
               >
@@ -4348,7 +5958,21 @@ export default function EtmsRoutePlanning() {
         </Modal>
       )}
 
-      {/* DAY DEMAND MATRIX MODAL */}
+      <RouteScenarioModal
+        open={scenarioModalOpen}
+        loading={scenarioLoading}
+        applying={scenarioApplying}
+        error={scenarioError}
+        scenarios={scenarioPayload.scenarios}
+        lockedCount={scenarioPayload.locked_count}
+        unlockedCount={scenarioPayload.unlocked_count}
+        onClose={() => setScenarioModalOpen(false)}
+        onApplyPlan={handleApplyScenarioPlan}
+        onSaveCustomScenario={handleSaveCustomScenario}
+        onDeleteCustomScenario={handleDeleteCustomScenario}
+      />
+
+            {/* DAY DEMAND MATRIX MODAL */}
       <DayDemandMatrixModal
         isOpen={demandMatrixOpen}
         onClose={() => setDemandMatrixOpen(false)}

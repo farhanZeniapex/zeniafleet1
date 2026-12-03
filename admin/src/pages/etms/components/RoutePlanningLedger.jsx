@@ -1,5 +1,6 @@
 import React, { useMemo } from "react";
 import { VehicleBadge, EscortPill, fmtPhone, cleanCorridorName } from "../_shared.jsx";
+import { formatDurationHm } from "./shiftUtils.jsx";
 import { validateSeatCapacity } from "../services/routeEngine.js";
 import {
   SvgCar,
@@ -16,6 +17,63 @@ const ROUTE_PALETTE = [
   { stroke: "#9333ea", bg: "rgba(147, 51, 234, 0.08)", border: "#d8b4fe" },
   { stroke: "#0891b2", bg: "rgba(8, 145, 178, 0.08)", border: "#67e8f9" },
 ];
+
+const renderCabStatusPill = (rt) => {
+  const plate =
+    rt?.vehicle_plate ||
+    rt?.cab_number ||
+    rt?.suggested_vehicle?.registration_number ||
+    null;
+  const hasCab = Boolean(plate || rt?.assigned_vehicle_id || rt?.suggested_vehicle?.id || rt?.driver_name);
+  if (hasCab) {
+    return (
+      <span
+        style={{
+          fontSize: 9.5,
+          fontWeight: 750,
+          padding: "1px 6px",
+          borderRadius: 4,
+          background: "#ecfdf5",
+          color: "#065f46",
+          border: "1px solid #a7f3d0",
+          fontFamily: "'IBM Plex Mono', monospace",
+          whiteSpace: "nowrap",
+        }}
+      >
+        {plate || "Cab Assigned"}
+      </span>
+    );
+  }
+  return (
+    <span
+      style={{
+        fontSize: 9.5,
+        fontWeight: 750,
+        padding: "1px 6px",
+        borderRadius: 4,
+        background: "#fff1f2",
+        color: "#be123c",
+        border: "1px solid #fecdd3",
+        whiteSpace: "nowrap",
+      }}
+    >
+      Cab Missing
+    </span>
+  );
+};
+
+const LockSvg = ({ locked }) =>
+  locked ? (
+    <svg width="11" height="11" viewBox="0 0 24 24" fill="#F59E0B" stroke="#B45309" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="4" y="11" width="16" height="10" rx="2" />
+      <path d="M8 11V7a4 4 0 0 1 8 0v4" fill="none" />
+    </svg>
+  ) : (
+    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#64748B" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="4" y="11" width="16" height="10" rx="2" />
+      <path d="M8 11V7a4 4 0 0 1 7.6-1.7" />
+    </svg>
+  );
 
 export function CapacityGauge({ assigned, capacity }) {
   const cap = Number(capacity) || 4;
@@ -69,6 +127,13 @@ export default function RoutePlanningLedger({
   onApproveRoute = () => {},
   onSplitRoute = () => {},
   committing = false,
+  pairedMode = false,
+  pairedGroups = [],
+  lockedRouteIds = new Set(),
+  selectedRouteIds = new Set(),
+  onToggleLock = () => {},
+  onToggleSelectRoute = null,
+  formatRouteTitle = (r, n) => `Route ${n} · ${r?.display_title || r?.belt_label || "Zone"}`,
 }) {
   if (!routes.length) {
     return (
@@ -93,343 +158,213 @@ export default function RoutePlanningLedger({
   // =========================================================================
   // VIEW MODE 1: SPLIT VIEW (HIGH-DENSITY COMPACT CORRIDOR CARDS)
   // =========================================================================
-  if (viewMode === "split") {
+  const getRouteUid = (r, fallbackIdx = 0) =>
+    String(r?.id ?? r?.trip_id ?? `${r?.direction || "login"}-${r?.route_index ?? fallbackIdx}`);
+
+  const uniquePairedGroups = [];
+  const seenPairKeys = new Set();
+  for (const grp of pairedGroups || []) {
+    const k = grp?.key || getRouteUid(grp?.inRoute || grp?.outRoute);
+    if (seenPairKeys.has(k)) continue;
+    seenPairKeys.add(k);
+    uniquePairedGroups.push(grp);
+  }
+
+  const uniqueRoutes = [];
+  const seenRouteKeys = new Set();
+  for (let i = 0; i < routes.length; i++) {
+    const rk = getRouteUid(routes[i], i);
+    if (seenRouteKeys.has(rk)) continue;
+    seenRouteKeys.add(rk);
+    uniqueRoutes.push(routes[i]);
+  }
+
+  if (false && viewMode === "split" && pairedMode && uniquePairedGroups.length > 0) {
     return (
       <div
         style={{
           display: "flex",
           flexDirection: "column",
-          gap: 6,
+          gap: 7,
           maxHeight: "calc(100vh - 280px)",
           overflowY: "auto",
           paddingRight: 4,
         }}
       >
-        {routes.map((r, idx) => {
-          const isSelected = selectedRouteIdx === r.originalIndex;
-          const palette = ROUTE_PALETTE[r.originalIndex % ROUTE_PALETTE.length];
-          const hasEscort = (r.stops || []).some((s) => s.gender === "F" || s.is_female) || r.safety_alert;
-          const assignedCount = r.seats_assigned || (r.stops || []).length;
-          const cap = r.seats_capacity || 4;
-          const { isOvercapacity, isLowOccupancy } = validateSeatCapacity(assignedCount, cap);
+        {uniquePairedGroups.map((grp, gIdx) => {
+          const inR = grp.inRoute;
+          const outR = grp.outRoute;
+          const primary = inR || outR;
+          const inIdx = grp.inOriginalIndex;
+          const outIdx = grp.outOriginalIndex;
+          const isInActive = inIdx != null && selectedRouteIdx === inIdx;
+          const isOutActive = outIdx != null && selectedRouteIdx === outIdx;
+          const isSelected = isInActive || isOutActive;
+          const activeLeg = isOutActive && outR ? outR : primary;
+          const assignedCount = activeLeg.seats_assigned || (activeLeg.stops || []).length;
+          const cap = activeLeg.seats_capacity || 4;
+          const { isOvercapacity } = validateSeatCapacity(assignedCount, cap);
+          const beltLabel = activeLeg.belt_label || cleanCorridorName(activeLeg.route_name).replace(/\s*\([^)]*\)/g, "");
+          const inTime = inR?.leg_time || "10:00 AM";
+          const outTime = outR?.leg_time || "07:01 PM";
 
           return (
             <div
-              key={r.route_index || idx}
-              onClick={() => onSelectRoute(r.originalIndex)}
+              key={grp.key || gIdx}
+              onClick={() => onSelectRoute(isSelected ? selectedRouteIdx : (inIdx ?? outIdx ?? 0))}
               style={{
-                background: isSelected
-                  ? "#fff7ed"
-                  : isOvercapacity
-                  ? "#fef2f2"
-                  : "var(--surface)",
-                border: isSelected
-                  ? "1.5px solid #ea580c"
-                  : isOvercapacity
-                  ? "1px solid #fca5a5"
-                  : "1px solid var(--line)",
-                borderLeft: isSelected
-                  ? "4px solid #ea580c"
-                  : isOvercapacity
-                  ? "3px solid #dc2626"
-                  : "3px solid transparent",
+                background: isSelected ? "#fff7ed" : isOvercapacity ? "#fef2f2" : "var(--surface)",
+                border: isSelected ? "1.5px solid #ea580c" : "1px solid var(--line)",
+                borderLeft: isSelected ? "4px solid #ea580c" : "3px solid transparent",
                 borderRadius: 8,
-                padding: "7px 11px",
+                padding: "8px 11px",
                 cursor: "pointer",
-                transition: "all 0.18s cubic-bezier(0.16, 1, 0.3, 1)",
-                transform: isSelected ? "translateX(3px)" : "none",
-                boxShadow: isSelected
-                  ? "0 3px 10px rgba(234, 88, 12, 0.16)"
-                  : "none",
-              }}
-              onMouseEnter={(e) => {
-                if (!isSelected) {
-                  e.currentTarget.style.background = "var(--surface-2)";
-                  e.currentTarget.style.transform = "translateX(2px)";
-                }
-              }}
-              onMouseLeave={(e) => {
-                if (!isSelected) {
-                  e.currentTarget.style.background = isOvercapacity ? "#fef2f2" : "var(--surface)";
-                  e.currentTarget.style.transform = "none";
-                }
+                transition: "all 0.16s ease",
               }}
             >
-              {/* Row 1: Checkbox · Corridor ID · Clean Corridor Name <---> Capacity & Distance */}
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, flex: 1 }}>
                   <input
                     type="checkbox"
-                    checked={selectedRoutes?.has(r.route_index) || false}
+                    disabled={Boolean(activeLeg.is_approved)}
+                    title={activeLeg.is_approved ? `Already approved as Trip #${activeLeg.trip_id || activeLeg.trip_number}` : "Select route"}
+                    checked={Boolean(
+                      !activeLeg.is_approved &&
+                      (onToggleSelectRoute
+                        ? (inR && selectedRouteIds?.has(getRouteUid(inR))) ||
+                          (outR && selectedRouteIds?.has(getRouteUid(outR)))
+                        : selectedRoutes?.has(activeLeg.route_index))
+                    )}
+                    onClick={(e) => e.stopPropagation()}
                     onChange={(e) => {
+                      if (activeLeg.is_approved) return;
                       e.stopPropagation();
-                      onToggleSelect(r.route_index);
+                      const nextChecked = e.target.checked;
+                      const uids = [inR ? getRouteUid(inR) : null, outR ? getRouteUid(outR) : null].filter(Boolean);
+                      if (onToggleSelectRoute) {
+                        onToggleSelectRoute(uids, nextChecked);
+                      } else {
+                        const uniqIdx = Array.from(new Set([inR?.route_index, outR?.route_index].filter((x) => x != null)));
+                        uniqIdx.forEach((ri) => onToggleSelect(ri));
+                      }
                     }}
-                    style={{
-                      width: 14,
-                      height: 14,
-                      cursor: "pointer",
-                      marginRight: 2,
-                      flexShrink: 0,
-                    }}
-                    title={`Select Corridor #${r.route_index} for batch approval`}
+                    style={{ width: 14, height: 14, cursor: activeLeg.is_approved ? "not-allowed" : "pointer", opacity: activeLeg.is_approved ? 0.35 : 1, flexShrink: 0 }}
                   />
-                  <strong style={{ color: isSelected ? "#ea580c" : "var(--ink)", fontSize: 12.5, whiteSpace: "nowrap" }}>
-                    Corridor {r.route_index}
+                  <strong style={{ color: isSelected ? "#ea580c" : "var(--ink)", fontSize: 12.5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                    {formatRouteTitle(activeLeg, gIdx + 1)}
                   </strong>
-                  {isSelected && (
-                    <span
-                      style={{
-                        background: "rgba(234, 88, 12, 0.12)",
-                        color: "#ea580c",
-                        fontSize: 9,
-                        fontWeight: 800,
-                        padding: "1px 5px",
-                        borderRadius: 3,
-                        letterSpacing: "0.04em",
-                        flexShrink: 0,
-                      }}
-                    >
-                      ACTIVE
-                    </span>
-                  )}
-                  {r.direction && (
-                    <span
-                      style={{
-                        background: "var(--surface-2)",
-                        color: "var(--text-2)",
-                        fontWeight: 700,
-                        fontSize: 9.5,
-                        padding: "1px 6px",
-                        borderRadius: 4,
-                        border: "1px solid var(--line)",
-                        flexShrink: 0,
-                      }}
-                      title={r.direction === "login" ? "Pickup" : "Drop"}
-                    >
-                      {r.direction === "login" ? "Pickup" : "Drop"}
-                    </span>
-                  )}
-                  <span style={{ color: "var(--text-3)" }}>·</span>
-                  <span
-                    style={{
-                      fontSize: 12,
-                      fontWeight: 650,
-                      color: isSelected ? "var(--ink)" : "var(--text-1)",
-                      whiteSpace: "nowrap",
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                    }}
-                    title={cleanCorridorName(r.route_name).replace(/\s*\(Auto-Optimized VRP\)/i, "")}
-                  >
-                    {cleanCorridorName(r.route_name).replace(/\s*\(Auto-Optimized VRP\)/i, "")}
-                  </span>
                 </div>
-
-                <div style={{ display: "flex", alignItems: "center", gap: 10, flexShrink: 0 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+                  {activeLeg.is_approved ? (
+                    <span
+                      style={{
+                        height: 20,
+                        padding: "0 6px",
+                        borderRadius: 4,
+                        fontSize: 9.5,
+                        fontWeight: 750,
+                        border: "1px solid #a7f3d0",
+                        background: "#ecfdf5",
+                        color: "#065f46",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 4,
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      Approved · Trip #{activeLeg.trip_id || activeLeg.trip_number || gIdx + 1}
+                    </span>
+                  ) : (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (inR) onToggleLock(getRouteUid(inR));
+                      if (outR) onToggleLock(getRouteUid(outR));
+                    }}
+                    title="Lock/unlock corridor from scenario re-optimization"
+                    style={{
+                      height: 20,
+                      padding: "0 6px",
+                      borderRadius: 4,
+                      fontSize: 10,
+                      fontWeight: 700,
+                      cursor: "pointer",
+                      border: (inR && lockedRouteIds?.has(getRouteUid(inR))) || (outR && lockedRouteIds?.has(getRouteUid(outR)))
+                        ? "1px solid #d97706"
+                        : "1px solid var(--line)",
+                      background: (inR && lockedRouteIds?.has(getRouteUid(inR))) || (outR && lockedRouteIds?.has(getRouteUid(outR)))
+                        ? "#fef3c7"
+                        : "var(--surface-2)",
+                      color: (inR && lockedRouteIds?.has(getRouteUid(inR))) || (outR && lockedRouteIds?.has(getRouteUid(outR)))
+                        ? "#b45309"
+                        : "var(--text-3)",
+                    }}
+                  >
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                      <LockSvg locked={Boolean((inR && lockedRouteIds?.has(getRouteUid(inR))) || (outR && lockedRouteIds?.has(getRouteUid(outR))))} />
+                      <span>{(inR && lockedRouteIds?.has(getRouteUid(inR))) || (outR && lockedRouteIds?.has(getRouteUid(outR))) ? "Locked" : "Lock"}</span>
+                    </span>
+                  </button>
+                  )}
                   <CapacityGauge assigned={assignedCount} capacity={cap} />
-                  <span style={{ color: "var(--text-3)", fontSize: 11 }}>
-                    {r.distance_km} km · {r.est_duration_mins}m
+                  <span style={{ color: "var(--text-3)", fontSize: 11, whiteSpace: "nowrap", flexShrink: 0 }}>
+                    {activeLeg.distance_km} km · {formatDurationHm(activeLeg.duration_min ?? activeLeg.est_duration_mins)}
                   </span>
                 </div>
               </div>
 
-              {/* Row 2: Required Vehicle Sizing Category & Stops Flow <---> Escort / Health / Quick Action */}
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  gap: 8,
-                  marginTop: 6,
-                  fontSize: 11,
-                }}
-              >
-                <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, flex: 1, flexWrap: "wrap" }}>
-                  {/* Dynamic Multi-Round Rotation Pill */}
-                  {r.round_number && (
-                    <span
-                      style={{
-                        fontSize: 9.5,
-                        fontWeight: 800,
-                        padding: "1px 6px",
-                        borderRadius: 3,
-                        background: r.round_number === 1 ? "#ecfdf5" : r.round_number === 2 ? "#eff6ff" : "#fef3c7",
-                        color: r.round_number === 1 ? "#065f46" : r.round_number === 2 ? "#1e40af" : "#92400e",
-                        border: `1px solid ${r.round_number === 1 ? "#a7f3d0" : r.round_number === 2 ? "#bfdbfe" : "#fde68a"}`,
-                        whiteSpace: "nowrap",
-                      }}
-                      title={`Driver Duty Compliant: ${r.cab_rotation_label} (Max 3 rounds / 8h daily limit enforced)`}
-                    >
-                      Round {r.round_number} / 3
-                    </span>
-                  )}
-                  {r.is_market_adhoc && (
-                    <span
-                      style={{
-                        fontSize: 9.5,
-                        fontWeight: 800,
-                        padding: "1px 6px",
-                        borderRadius: 3,
-                        background: "#fef2f2",
-                        color: "#b91c1c",
-                        border: "1px solid #fca5a5",
-                        whiteSpace: "nowrap",
-                      }}
-                      title={r.market_adhoc_reason || "Driver duty hours / active garage vehicles exhausted. Market Spot Cab required."}
-                    >
-                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" style={{ verticalAlign: "-1px", marginRight: 3 }}><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>Market Spot Cab Needed
-                    </span>
-                  )}
-                  {r.isolated_feeder_warning && (
-                    <span
-                      style={{
-                        fontSize: 9,
-                        fontWeight: 750,
-                        padding: "1px 5px",
-                        borderRadius: 3,
-                        background: "#fffbeb",
-                        color: "#b45309",
-                        border: "1px solid #fde68a",
-                        whiteSpace: "nowrap",
-                      }}
-                      title={r.isolated_feeder_warning.message}
-                    >
-                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" style={{ verticalAlign: "-1px", marginRight: 3 }}><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>1-Pax Small Feeder
-                    </span>
-                  )}
-                  <span
-                    style={{
-                      fontFamily: "inherit",
-                      fontWeight: 650,
-                      fontSize: 10.5,
-                      padding: "2px 7px",
-                      borderRadius: 4,
-                      background: "var(--surface-2)",
-                      color: "var(--text-2)",
-                      border: "1px solid var(--line)",
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: 4,
-                      whiteSpace: "nowrap",
-                    }}
-                    title={`Required Vehicle Fleet Category: ${r.vehicle_class || "8-Seater MPV"}`}
-                  >
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M5 17h14v-5l-2-6H7L5 12v5z"/><circle cx="7.5" cy="17.5" r="1.5"/><circle cx="16.5" cy="17.5" r="1.5"/></svg>
-                    <span>{r.suggested_vehicle?.registration_number ? `${r.suggested_vehicle.registration_number} (${cap}S)` : (r.vehicle_class || `${cap}-Seater Fleet Cab`)}</span>
-                  </span>
-                  <span style={{ color: "var(--text-3)" }}>·</span>
-                  <span style={{ color: "var(--text-2)", fontWeight: 600, fontSize: 11, whiteSpace: "nowrap" }}>
-                    {(r.stops || []).length} Stops Flow
-                  </span>
-                </div>
-
-                <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
-                  {isOvercapacity && (
-                    <span
-                      style={{
-                        fontSize: 9.5,
-                        fontWeight: 800,
-                        padding: "1px 6px",
-                        borderRadius: 10,
-                        background: "#fee2e2",
-                        color: "#dc2626",
-                        border: "1px solid #f87171",
-                      }}
-                    >
-                      Overcap
-                    </span>
-                  )}
-                  {hasEscort && (
-                    <span
-                      style={{
-                        fontSize: 9.5,
-                        fontWeight: 700,
-                        padding: "1px 6px",
-                        borderRadius: 4,
-                        background: "rgba(147, 51, 234, 0.1)",
-                        color: "#9333ea",
-                        border: "1px solid #d8b4fe",
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: 3,
-                      }}
-                    >
-                      <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-                      Escort
-                    </span>
-                  )}
-                  {isLowOccupancy && (
-                    <span
-                      style={{
-                        fontSize: 9.5,
-                        fontWeight: 700,
-                        padding: "1px 6px",
-                        borderRadius: 10,
-                        background: "rgba(217, 122, 6, 0.12)",
-                        color: "#d97706",
-                      }}
-                    >
-                      Low Pax
-                    </span>
-                  )}
-                  {isOvercapacity ? (
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, marginTop: 6, flexWrap: "nowrap", minWidth: 0 }}>
+                <div style={{ display: "inline-flex", alignItems: "center", gap: 5, flexWrap: "wrap" }}>
+                  {inR && (
                     <button
                       type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onSplitRoute(r);
-                      }}
+                      onClick={(e) => { e.stopPropagation(); onSelectRoute(inIdx); }}
                       style={{
-                        height: 22,
-                        padding: "0 8px",
-                        fontSize: 10,
-                        fontWeight: 700,
-                        background: "var(--brand, #ea580c)",
-                        color: "#ffffff",
-                        border: "none",
-                        borderRadius: 4,
-                        cursor: "pointer",
                         display: "inline-flex",
                         alignItems: "center",
                         gap: 4,
-                        boxShadow: "0 1px 2px rgba(0,0,0,0.12)",
-                      }}
-                      title={`Split overloaded corridor (${assignedCount} pax) into 2 balanced cabs`}
-                    >
-                      <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg>
-                      <span>Split Corridor</span>
-                    </button>
-                  ) : r.is_allocated ? (
-                    <span
-                      style={{
-                        height: 22,
-                        padding: "0 8px",
                         fontSize: 10,
                         fontWeight: 700,
-                        background: "var(--surface-2)",
-                        color: "var(--ink)",
-                        border: "1px solid var(--line)",
+                        padding: "2px 7px",
                         borderRadius: 4,
+                        cursor: "pointer",
+                        background: isInActive ? "#059669" : "#ecfdf5",
+                        color: isInActive ? "#ffffff" : "#065f46",
+                        border: "1px solid #a7f3d0",
+                      }}
+                    >
+                      <span style={{ width: 6, height: 6, borderRadius: "50%", background: isInActive ? "#ffffff" : "#10b981" }} />
+                      IN {inTime}
+                    </button>
+                  )}
+                  {outR && (
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); onSelectRoute(outIdx); }}
+                      style={{
                         display: "inline-flex",
                         alignItems: "center",
-                        gap: 5,
-                        textTransform: "uppercase",
+                        gap: 4,
+                        fontSize: 10,
+                        fontWeight: 700,
+                        padding: "2px 7px",
+                        borderRadius: 4,
+                        cursor: "pointer",
+                        background: isOutActive ? "#ea580c" : "#fff7ed",
+                        color: isOutActive ? "#ffffff" : "#c2410c",
+                        border: "1px solid #fdba74",
                       }}
-                      title={`Trip #${r.trip_id || ""} is already allocated/dispatched`}
                     >
-                      <span
-                        style={{
-                          width: 6,
-                          height: 6,
-                          borderRadius: "50%",
-                          background: r.trip_status === "on_trip" ? "#16a34a" : "#ea580c",
-                        }}
-                      />
-                      <span>{r.trip_status || "Allocated"}</span>
-                    </span>
-                  ) : null}
+                      <span style={{ width: 6, height: 6, borderRadius: "50%", background: isOutActive ? "#ffffff" : "#f97316" }} />
+                      OUT {outTime}
+                    </button>
+                  )}
                 </div>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 10.5, fontWeight: 700, color: "var(--text-2)", whiteSpace: "nowrap", flexShrink: 0 }}>
+                  <span>{activeLeg.vehicle_class || `${cap}-Seater`}</span>
+                  {renderCabStatusPill(activeLeg)}
+                </span>
               </div>
             </div>
           );
@@ -438,7 +373,154 @@ export default function RoutePlanningLedger({
     );
   }
 
-  // =========================================================================
+  if (viewMode === "split") {
+    return (
+      <div
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          gap: 7,
+          maxHeight: "calc(100vh - 280px)",
+          overflowY: "auto",
+          paddingRight: 4,
+        }}
+      >
+        {uniqueRoutes.map((r, idx) => {
+          const uid = getRouteUid(r, idx);
+          const isSelected = selectedRouteIdx === r.originalIndex;
+          const isLocked = Boolean(lockedRouteIds?.has(uid));
+          const assignedCount = r.seats_assigned || (r.stops || []).length;
+          const cap = r.seats_capacity || 4;
+          const { isOvercapacity } = validateSeatCapacity(assignedCount, cap);
+          const beltLabel = r.belt_label || cleanCorridorName(r.route_name).replace(/\s*\([^)]*\)/g, "");
+          const isOut = String(r.direction || "").toLowerCase() === "logout";
+          const legTime = r.leg_time || (isOut ? "07:01 PM" : "10:00 AM");
+
+          return (
+            <div
+              key={uid}
+              onClick={() => onSelectRoute(r.originalIndex)}
+              style={{
+                background: isSelected ? "#fff7ed" : isOvercapacity ? "#fef2f2" : "var(--surface)",
+                border: isSelected ? "1.5px solid #ea580c" : isOvercapacity ? "1px solid #fca5a5" : "1px solid var(--line)",
+                borderLeft: isSelected ? "4px solid #ea580c" : isOvercapacity ? "3px solid #dc2626" : "3px solid transparent",
+                borderRadius: 8,
+                padding: "8px 11px",
+                cursor: "pointer",
+                transition: "all 0.16s ease",
+              }}
+            >
+              {/* Line 1: Checkbox · Route N · Belt <---> Lock + Capacity + Distance/Duration */}
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, flex: 1 }}>
+                  <input
+                    type="checkbox"
+                    disabled={Boolean(r.is_approved)}
+                    title={r.is_approved ? `Already approved as Trip #${r.trip_id || r.trip_number}` : "Select route"}
+                    checked={Boolean(
+                      !r.is_approved &&
+                      (onToggleSelectRoute ? selectedRouteIds?.has(uid) : selectedRoutes?.has(r.route_index))
+                    )}
+                    onClick={(e) => e.stopPropagation()}
+                    onChange={(e) => {
+                      if (r.is_approved) return;
+                      e.stopPropagation();
+                      if (onToggleSelectRoute) {
+                        onToggleSelectRoute([uid], e.target.checked);
+                      } else {
+                        onToggleSelect(r.route_index);
+                      }
+                    }}
+                    style={{ width: 14, height: 14, cursor: r.is_approved ? "not-allowed" : "pointer", opacity: r.is_approved ? 0.35 : 1, flexShrink: 0 }}
+                  />
+                  <strong style={{ color: isSelected ? "#ea580c" : "var(--ink)", fontSize: 12.5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                    {formatRouteTitle(r, r.route_index || idx + 1)}
+                  </strong>
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+                  {r.is_approved ? (
+                    <span
+                      style={{
+                        height: 20,
+                        padding: "0 6px",
+                        borderRadius: 4,
+                        fontSize: 9.5,
+                        fontWeight: 750,
+                        border: "1px solid #a7f3d0",
+                        background: "#ecfdf5",
+                        color: "#065f46",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 4,
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      Approved · Trip #{r.trip_id || r.trip_number || idx + 1}
+                    </span>
+                  ) : (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onToggleLock(uid);
+                    }}
+                    title="Lock/unlock corridor from scenario re-optimization"
+                    style={{
+                      height: 20,
+                      padding: "0 6px",
+                      borderRadius: 4,
+                      fontSize: 10,
+                      fontWeight: 700,
+                      cursor: "pointer",
+                      border: isLocked ? "1px solid #d97706" : "1px solid var(--line)",
+                      background: isLocked ? "#fef3c7" : "var(--surface-2)",
+                      color: isLocked ? "#b45309" : "var(--text-3)",
+                    }}
+                  >
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                      <LockSvg locked={isLocked} />
+                      <span>{isLocked ? "Locked" : "Lock"}</span>
+                    </span>
+                  </button>
+                  )}
+                  <CapacityGauge assigned={assignedCount} capacity={cap} />
+                  <span style={{ color: "var(--text-3)", fontSize: 11, whiteSpace: "nowrap", flexShrink: 0 }}>
+                    {r.distance_km} km · {formatDurationHm(r.duration_min ?? r.est_duration_mins)}
+                  </span>
+                </div>
+              </div>
+
+              {/* Line 2: Direction Pill <---> Vehicle Class */}
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, marginTop: 6, flexWrap: "nowrap", minWidth: 0 }}>
+                <span
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 4,
+                    fontSize: 10,
+                    fontWeight: 700,
+                    padding: "2px 7px",
+                    borderRadius: 4,
+                    background: isSelected ? (isOut ? "#ea580c" : "#059669") : (isOut ? "#fff7ed" : "#ecfdf5"),
+                    color: isSelected ? "#ffffff" : (isOut ? "#c2410c" : "#065f46"),
+                    border: `1px solid ${isOut ? "#fdba74" : "#a7f3d0"}`,
+                  }}
+                >
+                  <span style={{ width: 6, height: 6, borderRadius: "50%", background: isSelected ? "#ffffff" : (isOut ? "#f97316" : "#10b981") }} />
+                  {isOut ? `OUT ${legTime}` : `IN ${legTime}`}
+                </span>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 10.5, fontWeight: 700, color: "var(--text-2)", whiteSpace: "nowrap", flexShrink: 0 }}>
+                  <span>{r.vehicle_class || `${cap}-Seater`}</span>
+                  {renderCabStatusPill(r)}
+                </span>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
+
   // VIEW MODE 2: FULL-WIDTH TABLE VIEW (ENTERPRISE HIGH-DENSITY LEDGER)
   // =========================================================================
   const allSelected = routes.length > 0 && routes.every((r) => selectedRoutes.has(r.route_index));
@@ -584,7 +666,7 @@ export default function RoutePlanningLedger({
                 </td>
 
                 <td>
-                  <strong>{r.est_duration_mins}</strong> <span style={{ color: "var(--text-3)", fontSize: 10.5 }}>mins</span>
+                  <strong>{formatDurationHm(r.est_duration_mins)}</strong>
                 </td>
 
                 <td>

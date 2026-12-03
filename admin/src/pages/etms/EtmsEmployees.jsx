@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
+import L from "leaflet";
+import "leaflet/dist/leaflet.css";
 import * as XLSX from "xlsx";
 import ExcelJS from "exceljs";
 import { useVirtualizer } from "@tanstack/react-virtual";
@@ -87,7 +89,9 @@ export default function EtmsEmployees() {
   const debouncedQ = useDebouncedValue(q, 300);
   const [deptFilter, setDeptFilter] = useState("all");
   const [genderFilter, setGenderFilter] = useState("all");
-  const [geoFilter, setGeoFilter] = useState("all"); // 'all' | 'geocoded' | 'missing'
+  const [geoFilter, setGeoFilter] = useState("all");
+  const [fixPinTarget, setFixPinTarget] = useState(null);
+  const [fixPinCoords, setFixPinCoords] = useState({ lat: 23.0225, lng: 72.5714, applySame: false, saving: false }); // 'all' | 'geocoded' | 'missing'
   const [shiftFilter, setShiftFilter] = useState("all");
   const [shiftDropdownOpen, setShiftDropdownOpen] = useState(false);
   const shiftDropdownRef = useRef(null);
@@ -306,7 +310,7 @@ export default function EtmsEmployees() {
       // Geocode status
       if (geoFilter === "geocoded" && (e.home_lat == null || e.home_lng == null)) return false;
       if (geoFilter === "missing" && e.home_lat != null && e.home_lng != null) return false;
-      if (geoFilter === "needs_review" && !bunchedIdSet.has(e.id)) return false;
+      if (geoFilter === "needs_review" && !bunchedIdSet.has(e.id) && e.home_lat != null && e.home_lng != null) return false;
       // Shift
       if (shiftFilter !== "all") {
         const fullKey = `${e.shift_time || ""} ${(e.shift_direction || "logout").toUpperCase()}`.trim();
@@ -1621,6 +1625,76 @@ export default function EtmsEmployees() {
       )}
 
       {/* 3. Quick Safe-Spot Geocoding Modal */}
+      {fixPinTarget && (
+        <Modal
+          title={`Fix Pin · ${fixPinTarget.name} (${fixPinTarget.emp_code})`}
+          onClose={() => setFixPinTarget(null)}
+          actions={
+            <button
+              type="button"
+              className="btn primary"
+              disabled={fixPinCoords.saving}
+              onClick={async () => {
+                setFixPinCoords((c) => ({ ...c, saving: true }));
+                try {
+                  await api(`/etms/employees/${fixPinTarget.id}/location`, {
+                    method: "PATCH",
+                    body: {
+                      home_lat: Number(fixPinCoords.lat),
+                      home_lng: Number(fixPinCoords.lng),
+                      applyToSameLandmark: fixPinCoords.applySame,
+                    },
+                  });
+                  setFixPinTarget(null);
+                  reload?.();
+                } catch (err) {
+                  alert("Failed to update pin: " + err.message);
+                  setFixPinCoords((c) => ({ ...c, saving: false }));
+                }
+              }}
+            >
+              {fixPinCoords.saving ? "Saving..." : "Save Exact Pin"}
+            </button>
+          }
+        >
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <div style={{ fontSize: 12, color: "var(--text-2)" }}>
+              Landmark: <strong>{fixPinTarget.home_address || "—"}</strong>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+              <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11.5, fontWeight: 600 }}>
+                Latitude
+                <input
+                  className="etms-input"
+                  type="number"
+                  step="0.000001"
+                  value={fixPinCoords.lat}
+                  onChange={(ev) => setFixPinCoords((c) => ({ ...c, lat: ev.target.value }))}
+                />
+              </label>
+              <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11.5, fontWeight: 600 }}>
+                Longitude
+                <input
+                  className="etms-input"
+                  type="number"
+                  step="0.000001"
+                  value={fixPinCoords.lng}
+                  onChange={(ev) => setFixPinCoords((c) => ({ ...c, lng: ev.target.value }))}
+                />
+              </label>
+            </div>
+            <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, cursor: "pointer" }}>
+              <input
+                type="checkbox"
+                checked={fixPinCoords.applySame}
+                onChange={(ev) => setFixPinCoords((c) => ({ ...c, applySame: ev.target.checked }))}
+              />
+              <span>Apply this pin to all employees with the same Landmark 1</span>
+            </label>
+          </div>
+        </Modal>
+      )}
+
       {geoEmp && (
         <GeocodeModal
           emp={geoEmp}
@@ -2960,7 +3034,7 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
   const activeCustName = currentClientObj?.name || customerName || "UGVCL";
 
   const [sites, setSites] = useState([]);
-  const [selectedSiteId, setSelectedSiteId] = useState("");
+  const [selectedSiteId, setSelectedSiteId] = useState("default");
   const [overrideAllBranch, setOverrideAllBranch] = useState(false);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(null);
@@ -2996,7 +3070,7 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
 
   const selectedSite = sites.find((s) => String(s.id) === String(selectedSiteId)) || sites[0] || {
     id: "default",
-    name: activeCustName ? `${activeCustName} Campus` : "Corporate Campus",
+    name: "Main Campus",
   };
 
   // Auto-fill or override branch campus across all staged rows whenever campus is changed or loaded
@@ -3166,6 +3240,130 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
   };
 
   const [stagedRows, setStagedRows] = useState(() => parseRawToRows(text));
+  const [geoPreviewBusy, setGeoPreviewBusy] = useState(false);
+  const [pinFixIdx, setPinFixIdx] = useState(null);
+
+  const handleRescanFlagged = async () => {
+    const flaggedIndices = [];
+    const flaggedPayload = [];
+    rowsWithMeta.forEach((rm) => {
+      if (rm._meta && !rm._meta.isClean) {
+        flaggedIndices.push(rm._idx);
+        flaggedPayload.push({
+          landmark_1: rm.landmark_1 || rm["landmark 1"] || "",
+          landmark_2: rm.landmark_2 || rm["landmark 2"] || "",
+          pickup_point: rm.pickup_point || "",
+          home_address: rm.home_address || "",
+        });
+      }
+    });
+    if (!flaggedIndices.length) return;
+    setGeoPreviewBusy(true);
+    try {
+      const res = await api("/etms/employees/geocode-preview", {
+        method: "POST",
+        body: { rows: flaggedPayload, bypass_cache: true },
+      });
+      const results = Array.isArray(res?.results) ? res.results : [];
+      if (results.length) {
+        setStagedRows((prev) => {
+          const next = [...prev];
+          flaggedIndices.forEach((rowIdx, rIdx) => {
+            const gRes = results[rIdx];
+            if (!next[rowIdx] || !gRes) return;
+            const gLat = gRes.lat != null ? Number(gRes.lat) : null;
+            const gLng = gRes.lng != null ? Number(gRes.lng) : null;
+            const inBounds = gLat != null && gLng != null && !Number.isNaN(gLat) && !Number.isNaN(gLng) && gLat >= 6.0 && gLat <= 38.0 && gLng >= 68.0 && gLng <= 98.0;
+            const isResolved = inBounds && gRes.geocode_precision !== "FAILED";
+            next[rowIdx] = {
+              ...next[rowIdx],
+              home_lat: gRes.lat ?? null,
+              home_lng: gRes.lng ?? null,
+              pickup_lat: gRes.lat ?? null,
+              pickup_lng: gRes.lng ?? null,
+              geocode_precision: gRes.geocode_precision || "FAILED",
+              geo_status: isResolved ? "VERIFIED" : "PENDING_PIN",
+              geocode_source: gRes.source || "rescan",
+              _pinManual: gRes.geocode_precision === "EXACT_SOCIETY",
+            };
+          });
+          return next;
+        });
+      }
+    } catch (_) {
+    } finally {
+      setGeoPreviewBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    const pendingIndices = [];
+    const pendingPayload = [];
+    stagedRows.forEach((r, idx) => {
+      if (r._pinManual || r.geocode_precision) return;
+      const hasAddr = Boolean(
+        (r.landmark_1 && String(r.landmark_1).trim()) ||
+        (r.landmark_2 && String(r.landmark_2).trim()) ||
+        (r.pickup_point && String(r.pickup_point).trim()) ||
+        (r.home_address && String(r.home_address).trim())
+      );
+      if (!hasAddr) return;
+      pendingIndices.push(idx);
+      pendingPayload.push({
+        landmark_1: r.landmark_1 || r["landmark 1"] || "",
+        landmark_2: r.landmark_2 || r["landmark 2"] || "",
+        pickup_point: r.pickup_point || "",
+        home_address: r.home_address || "",
+        home_lat: r.home_lat,
+        home_lng: r.home_lng,
+      });
+    });
+    if (!pendingIndices.length) return;
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setGeoPreviewBusy(true);
+      try {
+        const res = await api("/etms/employees/geocode-preview", {
+          method: "POST",
+          body: { rows: pendingPayload },
+        });
+        const results = Array.isArray(res?.results) ? res.results : [];
+        if (cancelled || !results.length) return;
+        setStagedRows((prev) => {
+          const next = [...prev];
+          pendingIndices.forEach((rowIdx, resIdx) => {
+            const gRes = results[resIdx];
+            if (!next[rowIdx] || !gRes) return;
+            if (next[rowIdx]._pinManual) return;
+            const pLat = gRes.lat != null ? Number(gRes.lat) : null;
+            const pLng = gRes.lng != null ? Number(gRes.lng) : null;
+            const pInIndia = pLat != null && pLng != null && !Number.isNaN(pLat) && !Number.isNaN(pLng) && pLat >= 6.0 && pLat <= 38.0 && pLng >= 68.0 && pLng <= 98.0;
+            const pResolved = pInIndia && gRes.geocode_precision !== "FAILED";
+            next[rowIdx] = {
+              ...next[rowIdx],
+              home_lat: gRes.lat ?? next[rowIdx].home_lat ?? null,
+              home_lng: gRes.lng ?? next[rowIdx].home_lng ?? null,
+              pickup_lat: gRes.lat ?? next[rowIdx].pickup_lat ?? null,
+              pickup_lng: gRes.lng ?? next[rowIdx].pickup_lng ?? null,
+              geocode_precision: gRes.geocode_precision || "FAILED",
+              geo_status: pResolved ? "VERIFIED" : "PENDING_PIN",
+              geocode_source: gRes.source || "preview",
+            };
+          });
+          return next;
+        });
+      } catch (_) {
+      } finally {
+        if (!cancelled) setGeoPreviewBusy(false);
+      }
+    }, 350);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [stagedRows]);
 
   const handleRawTextChange = (newVal) => {
     setText(newVal);
@@ -3203,10 +3401,11 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
     return s;
   }, [existingEmployees]);
 
-  const evaluateRow = (r) => {
+  const evaluateRow = (r, collisionInfo = null) => {
     const issues = [];
     let hasDateMismatch = false;
     let isBlocking = false;
+    const geoWarnings = [];
 
     // 1. Mandatory Landmark 1 / Safe-Spot Check (RED) - Absolute requirement for AI Routing
     const hasLocation = Boolean(
@@ -3220,8 +3419,8 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
       isBlocking = true;
     }
 
-    // 2. Mandatory Branch Campus Check (RED) - Automatically valid if a corporate campus is selected
-    const hasBranch = Boolean(r.branch_site && String(r.branch_site).trim()) || Boolean(selectedSiteId) || Boolean(selectedSite?.name);
+    // 2. Branch Campus Check - Defaults cleanly to Main Campus if blank or no DB sites exist
+    const hasBranch = true;
     if (!hasBranch) {
       issues.push({ id: "branch_missing", severity: "error", label: "Mandatory: Missing Branch Campus" });
       isBlocking = true;
@@ -3264,8 +3463,7 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
     const isWindow = /^\d{1,2}:\d{2}\s*(to|-|–)\s*\d{1,2}:\d{2}$/i.test(rawShift);
     const isSingleTime = /^\d{1,2}:\d{2}$/.test(rawShift);
     if (!rawShift) {
-      issues.push({ id: "shift_missing", severity: "error", label: "Mandatory: Missing Shift Time" });
-      isBlocking = true;
+      issues.push({ id: "shift_missing", severity: "info", label: "Optional: Shift Time (assign in Roster)" });
     } else if (!isWindow && !isSingleTime) {
       issues.push({
         id: "shift_format_invalid",
@@ -3274,9 +3472,19 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
       });
     }
 
-    // 9. Date Cutover Check (Normalize 11-12-26 and 11-12-2026 so they match cleanly)
-    if (r.ride_date) {
-      const cleanRide = String(r.ride_date).trim().replace(/-20(\d{2})$/, "-$1");
+    // 9. Optional Ride Date Check (Blank is Valid; only warn if non-empty date has invalid format or mismatches planned time)
+    if (r.ride_date && String(r.ride_date).trim()) {
+      const rawRide = String(r.ride_date).trim();
+      const validDateFmt = /^(\d{1,2}[-/]\d{1,2}[-/]\d{2,4}|\d{4}-\d{1,2}-\d{1,2})$/.test(rawRide);
+      if (!validDateFmt) {
+        hasDateMismatch = true;
+        issues.push({
+          id: "date_invalid",
+          severity: "warn",
+          label: `Invalid Ride Date '${rawRide}': Use DD-MM-YYYY`,
+        });
+      }
+      const cleanRide = rawRide.replace(/-20(\d{2})$/, "-$1");
       const pPick = String(r.planned_pickup || r.pickup_time || "").trim();
       const pDrop = String(r.planned_drop || r.drop_time || "").trim();
       const rawPickDate = pPick.includes(" ") ? pPick.split(" ")[0] : null;
@@ -3307,6 +3515,30 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
       issues.push({ id: "exists", severity: "info", label: "Matches DB Profile" });
     }
 
+    const isVerifiedManual = Boolean(r._pinManual || r.geo_status === "VERIFIED");
+    const evalLat = r.home_lat != null && r.home_lat !== "" ? Number(r.home_lat) : null;
+    const evalLng = r.home_lng != null && r.home_lng !== "" ? Number(r.home_lng) : null;
+    const hasIndiaCoords =
+      evalLat != null &&
+      evalLng != null &&
+      !Number.isNaN(evalLat) &&
+      !Number.isNaN(evalLng) &&
+      evalLat >= 6.0 &&
+      evalLat <= 38.0 &&
+      evalLng >= 68.0 &&
+      evalLng <= 98.0;
+
+    if (!isVerifiedManual) {
+      const failedGeo =
+        r.geocode_precision === "FAILED" ||
+        (Boolean(r.geocode_precision) && !hasIndiaCoords);
+      if (failedGeo) {
+        issues.push({ id: "geocode_failed", severity: "warn", label: "Geocode Failed — Set Pin" });
+        geoWarnings.push("Geocode Failed");
+      }
+
+    }
+
     const hasActionableIssue = issues.some((it) => it.severity === "error" || it.severity === "warn");
 
     return {
@@ -3314,23 +3546,83 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
       hasDateMismatch,
       isExisting,
       isBlocking,
+      geoWarnings,
       isClean: !hasActionableIssue,
     };
   };
 
   const rowsWithMeta = useMemo(() => {
+    const coordBuckets = new Map();
+    stagedRows.forEach((r) => {
+      if (r.home_lat == null || r.home_lng == null) return;
+      const key = `${Number(r.home_lat).toFixed(5)},${Number(r.home_lng).toFixed(5)}`;
+      if (!coordBuckets.has(key)) {
+        coordBuckets.set(key, { count: 0, societies: new Set() });
+      }
+      const b = coordBuckets.get(key);
+      b.count += 1;
+      const soc = String(r.landmark_1 || r.pickup_point || r.home_address || "").trim().toLowerCase();
+      if (soc) b.societies.add(soc);
+    });
+
     return stagedRows.map((r, i) => {
-      const meta = evaluateRow(r);
+      let collisionInfo = null;
+      if (r.home_lat != null && r.home_lng != null) {
+        const key = `${Number(r.home_lat).toFixed(5)},${Number(r.home_lng).toFixed(5)}`;
+        const b = coordBuckets.get(key);
+        if (b && b.count >= 5 && b.societies.size > 1) {
+          collisionInfo = { count: b.count, societies: b.societies.size };
+        }
+      }
+      const meta = evaluateRow(r, collisionInfo);
       return { ...r, _idx: i, _meta: meta };
     });
   }, [stagedRows, existingCodesSet]);
 
-  const totalCount = stagedRows.length;
-  const blockingCount = useMemo(() => rowsWithMeta.filter((r) => r._meta.isBlocking).length, [rowsWithMeta]);
-  const warningsCount = useMemo(() => rowsWithMeta.filter((r) => !r._meta.isClean).length, [rowsWithMeta]);
-  const dateMismatchCount = useMemo(() => rowsWithMeta.filter((r) => r._meta.hasDateMismatch).length, [rowsWithMeta]);
-  const cleanCount = useMemo(() => rowsWithMeta.filter((r) => r._meta.isClean).length, [rowsWithMeta]);
-  const existingCount = useMemo(() => rowsWithMeta.filter((r) => r._meta.isExisting).length, [rowsWithMeta]);
+  const isAttentionRow = (r) => !r._meta.isClean;
+  const isValidRow = (r) => r._meta.isClean;
+  const isFlaggedRow = (r) => !r._meta.isClean;
+  const isBlockedRow = (r) => r._meta.isBlocking;
+  const isExistingRow = (r) => r._meta.isExisting;
+
+  const {
+    allCount,
+    blockedCount,
+    attentionCount,
+    flaggedCount,
+    dateMismatchCount,
+    validCount,
+    existingCount,
+  } = useMemo(() => {
+    let blocked = 0;
+    let attention = 0;
+    let flagged = 0;
+    let dateMismatch = 0;
+    let valid = 0;
+    let existing = 0;
+    for (const r of rowsWithMeta) {
+      if (isBlockedRow(r)) blocked += 1;
+      if (isAttentionRow(r)) attention += 1;
+      if (isFlaggedRow(r)) flagged += 1;
+      if (r._meta.hasDateMismatch) dateMismatch += 1;
+      if (isValidRow(r)) valid += 1;
+      if (isExistingRow(r)) existing += 1;
+    }
+    return {
+      allCount: rowsWithMeta.length,
+      blockedCount: blocked,
+      attentionCount: attention,
+      flaggedCount: flagged,
+      dateMismatchCount: dateMismatch,
+      validCount: valid,
+      existingCount: existing,
+    };
+  }, [rowsWithMeta]);
+
+  const totalCount = allCount;
+  const blockingCount = blockedCount;
+  const warningsCount = attentionCount;
+  const cleanCount = validCount;
 
   // Manifest Intelligence: calculate shifts, passenger distribution, and estimated vehicle requirements
   const manifestIntel = useMemo(() => {
@@ -3399,7 +3691,17 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
   const updateRowField = (idx, field, val) => {
     setStagedRows((prev) => {
       const copy = [...prev];
-      copy[idx] = { ...copy[idx], [field]: val };
+      const nextRow = { ...copy[idx], [field]: val };
+      if (field === "landmark_1" || field === "landmark_2" || field === "pickup_point" || field === "home_address") {
+        nextRow.geocode_precision = undefined;
+        nextRow.geo_status = undefined;
+        nextRow._pinManual = false;
+        nextRow.home_lat = null;
+        nextRow.home_lng = null;
+        nextRow.pickup_lat = null;
+        nextRow.pickup_lng = null;
+      }
+      copy[idx] = nextRow;
       return copy;
     });
   };
@@ -3538,11 +3840,11 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
     let list = rowsWithMeta;
 
     if (filterTab === "warnings") {
-      list = list.filter((r) => r._meta.issues.some((it) => it.severity === "warn"));
+      list = list.filter(isAttentionRow);
     } else if (filterTab === "ready") {
-      list = list.filter((r) => r._meta.isClean);
+      list = list.filter(isValidRow);
     } else if (filterTab === "existing") {
-      list = list.filter((r) => r._meta.isExisting);
+      list = list.filter(isExistingRow);
     }
 
     if (selectedShiftFilter && selectedShiftFilter !== "ALL") {
@@ -3660,13 +3962,14 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
           method: "POST",
           body: {
             customer_id: activeCustId,
-            site_id: selectedSiteId ? Number(selectedSiteId) : null,
+            site_id: selectedSiteId && selectedSiteId !== "default" && Number.isFinite(Number(selectedSiteId)) ? Number(selectedSiteId) : null,
             override_branch: overrideAllBranch,
             rows: batchSlice,
           },
         });
 
         createdTotal += res.created || 0;
+        if (res.geocodeSummary) lastGeoSummary = res.geocodeSummary;
         updatedTotal += res.updated || 0;
         if (res.errors && res.errors.length) {
           allErrors.push(...res.errors);
@@ -3871,7 +4174,9 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
                 ? "Committing…"
                 : blockingCount > 0
                 ? `Commit Valid (${cleanCount}) · ${blockingCount} Blocked`
-                : `Commit ${stagedRows.length} Passengers`}
+                : warningsCount > 0
+                ? `Force Commit All (${cleanCount} Verified + ${warningsCount} Pending Pin)`
+                : `Commit All ${cleanCount} Verified Passengers`}
             </button>
           </div>
         )}
@@ -4317,6 +4622,27 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
           >
             Attention ({warningsCount})
           </button>
+          {warningsCount > 0 && (
+            <button
+              type="button"
+              className="etms-btn etms-btn--ghost"
+              disabled={geoPreviewBusy}
+              onClick={handleRescanFlagged}
+              style={{
+                fontSize: 11,
+                padding: "3px 9px",
+                height: 28,
+                borderRadius: 5,
+                border: "1px solid #f59e0b",
+                background: "#fffbeb",
+                color: "#b45309",
+                fontWeight: 700,
+              }}
+              title="Re-geocode all currently flagged Attention rows"
+            >
+              {geoPreviewBusy ? "Scanning…" : `Re-Scan Flagged (${flaggedCount})`}
+            </button>
+          )}
           <button
             type="button"
             className={`etms-btn ${filterTab === "ready" ? "etms-btn--primary" : "etms-btn--ghost"}`}
@@ -4971,6 +5297,7 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
 
                     {/* Validation & Status */}
                     <td style={{ textAlign: "center" }}>
+                      <div style={{ display: "inline-flex", alignItems: "center", gap: 4, flexWrap: "wrap", justifyContent: "center" }}>
                       {meta.isBlocking ? (
                         <span
                           style={{
@@ -4984,6 +5311,21 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
                           title={meta.issues.map((it) => it.label).join("\n")}
                         >
                           {!r.landmark_1 && !r.pickup_point && !r.home_address ? "Missing Address" : "Missing Branch"}
+                        </span>
+                      ) : meta.geoWarnings && meta.geoWarnings.length > 0 ? (
+                        <span
+                          style={{
+                            fontSize: 10,
+                            fontWeight: 700,
+                            color: "#b45309",
+                            background: "#fef3c7",
+                            border: "1px solid #fcd34d",
+                            padding: "2px 6px",
+                            borderRadius: 4,
+                          }}
+                          title={meta.issues.map((it) => it.label).join("\n")}
+                        >
+                          {meta.geoWarnings[0]}
                         </span>
                       ) : meta.hasDateMismatch ? (
                         <div style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
@@ -5047,6 +5389,24 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
                           Ready
                         </span>
                       )}
+                      <button
+                        type="button"
+                        onClick={() => setPinFixIdx(idx)}
+                        style={{
+                          fontSize: 9.5,
+                          padding: "2px 6px",
+                          borderRadius: 4,
+                          background: meta.geoWarnings?.length ? "#fffbeb" : "#f8fafc",
+                          border: meta.geoWarnings?.length ? "1px solid #f59e0b" : "1px solid #cbd5e1",
+                          color: meta.geoWarnings?.length ? "#b45309" : "#334155",
+                          cursor: "pointer",
+                          fontWeight: 700,
+                        }}
+                        title={r.home_lat != null ? `Pin: ${Number(r.home_lat).toFixed(5)}, ${Number(r.home_lng).toFixed(5)}` : "Set map pin"}
+                      >
+                        Fix Pin
+                      </button>
+                      </div>
                     </td>
 
                     {/* Row Delete */}
@@ -5224,8 +5584,201 @@ export function EmployeeImportStudio({ cust, customerId, customerName, existingE
         </div>
       )}
 
+      {pinFixIdx != null && stagedRows[pinFixIdx] && (
+        <StagingPinFixModal
+          row={stagedRows[pinFixIdx]}
+          sameLandmarkCount={stagedRows.filter((sr) => {
+            const a = String(sr.landmark_1 || sr.pickup_point || "").trim().toLowerCase();
+            const b = String(stagedRows[pinFixIdx]?.landmark_1 || stagedRows[pinFixIdx]?.pickup_point || "").trim().toLowerCase();
+            return a && b && a === b;
+          }).length}
+          onClose={() => setPinFixIdx(null)}
+          onApply={(lat, lng, applyToSameLandmark) => {
+            const targetLm1 = String(stagedRows[pinFixIdx]?.landmark_1 || stagedRows[pinFixIdx]?.pickup_point || "").trim().toLowerCase();
+            setStagedRows((prev) =>
+              prev.map((sr, i) => {
+                const srLm1 = String(sr.landmark_1 || sr.pickup_point || "").trim().toLowerCase();
+                const match = i === pinFixIdx || (applyToSameLandmark && targetLm1 && srLm1 === targetLm1);
+                if (!match) return sr;
+                return {
+                  ...sr,
+                  home_lat: lat,
+                  home_lng: lng,
+                  pickup_lat: lat,
+                  pickup_lng: lng,
+                  geocode_precision: "EXACT_SOCIETY",
+                  geo_status: "VERIFIED",
+                  geocode_source: "manual_pin",
+                  _pinManual: true,
+                };
+              })
+            );
+            const curRow = stagedRows[pinFixIdx];
+            api("/etms/employees/geocode-cache", {
+              method: "POST",
+              body: {
+                lat,
+                lng,
+                landmark_1: curRow?.landmark_1 || curRow?.["landmark 1"] || "",
+                landmark_2: curRow?.landmark_2 || curRow?.["landmark 2"] || "",
+                address: curRow?.pickup_point || curRow?.home_address || "",
+              },
+            }).catch(() => {});
+            setPinFixIdx(null);
+          }}
+        />
+      )}
         </>
       )}
     </div>
+  );
+}
+
+function StagingPinFixModal({ row, sameLandmarkCount, onClose, onApply }) {
+  const mapRef = useRef(null);
+  const mapInstanceRef = useRef(null);
+  const markerRef = useRef(null);
+  const [coords, setCoords] = useState(() => ({
+    lat: Number(row.home_lat || 23.2156),
+    lng: Number(row.home_lng || 72.6369),
+  }));
+  const [searchQ, setSearchQ] = useState(() => [row.landmark_1, row.landmark_2].filter(Boolean).join(", "));
+  const [searching, setSearching] = useState(false);
+  const [applyAllSame, setApplyAllSame] = useState(sameLandmarkCount > 1);
+  const [pinMapStyle, setPinMapStyle] = useState("street");
+  const pinTileRef = useRef(null);
+
+  useEffect(() => {
+    if (!mapRef.current || mapInstanceRef.current) return;
+    const map = L.map(mapRef.current, { center: [coords.lat, coords.lng], zoom: 15 });
+    const tileLayer = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: "&copy; OpenStreetMap contributors",
+      maxZoom: 19,
+    }).addTo(map);
+    pinTileRef.current = tileLayer;
+    const pinIcon = L.divIcon({
+      className: "",
+      html: `<div style="width:18px;height:18px;border-radius:50%;background:#dc2626;border:3px solid #ffffff;box-shadow:0 2px 6px rgba(0,0,0,0.45);"></div>`,
+      iconSize: [18, 18],
+      iconAnchor: [9, 9],
+    });
+    const marker = L.marker([coords.lat, coords.lng], { draggable: true, icon: pinIcon }).addTo(map);
+    marker.on("dragend", () => {
+      const p = marker.getLatLng();
+      setCoords({ lat: Number(p.lat.toFixed(6)), lng: Number(p.lng.toFixed(6)) });
+    });
+    map.on("click", (ev) => {
+      marker.setLatLng(ev.latlng);
+      setCoords({ lat: Number(ev.latlng.lat.toFixed(6)), lng: Number(ev.latlng.lng.toFixed(6)) });
+    });
+    mapInstanceRef.current = map;
+    markerRef.current = marker;
+    requestAnimationFrame(() => map.invalidateSize());
+    setTimeout(() => map.invalidateSize(), 150);
+    return () => {
+      map.remove();
+      mapInstanceRef.current = null;
+      markerRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map) return;
+    if (pinTileRef.current) {
+      map.removeLayer(pinTileRef.current);
+    }
+    const nextUrl =
+      pinMapStyle === "satellite"
+        ? "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
+        : "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
+    const nextAttr =
+      pinMapStyle === "satellite"
+        ? "Tiles &copy; Esri"
+        : "&copy; OpenStreetMap contributors";
+    pinTileRef.current = L.tileLayer(nextUrl, { attribution: nextAttr, maxZoom: 19 }).addTo(map);
+  }, [pinMapStyle]);
+
+  const handleSearch = async () => {
+    if (!searchQ.trim()) return;
+    setSearching(true);
+    try {
+      const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(searchQ.trim().toLowerCase().includes("india") ? searchQ.trim() : searchQ.trim() + ", India")}&format=json&limit=1&countrycodes=in`;
+      const r = await fetch(url);
+      const j = await r.json();
+      if (Array.isArray(j) && j[0]?.lat && j[0]?.lon) {
+        const lat = Number(Number(j[0].lat).toFixed(6));
+        const lng = Number(Number(j[0].lon).toFixed(6));
+        setCoords({ lat, lng });
+        markerRef.current?.setLatLng([lat, lng]);
+        mapInstanceRef.current?.setView([lat, lng], 16);
+      }
+    } catch (_) {
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  return (
+    <Modal title={`Fix Pin: ${row.name || row.landmark_1 || "Passenger"}`} onClose={onClose} width={560}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        <div style={{ display: "flex", gap: 6 }}>
+          <input
+            type="text"
+            value={searchQ}
+            onChange={(e) => setSearchQ(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); handleSearch(); } }}
+            placeholder="Search society, gate, or sector..."
+            style={{ flex: 1, height: 32, padding: "0 10px", borderRadius: 6, border: "1px solid #cbd5e1", fontSize: 12 }}
+          />
+          <button
+            type="button"
+            className="etms-btn etms-btn--ghost"
+            onClick={handleSearch}
+            disabled={searching}
+            style={{ height: 32, padding: "0 12px", fontSize: 11.5 }}
+          >
+            {searching ? "Searching..." : "Search"}
+          </button>
+          <button
+            type="button"
+            className="etms-btn etms-btn--ghost"
+            onClick={() => setPinMapStyle((m) => (m === "street" ? "satellite" : "street"))}
+            style={{ height: 32, padding: "0 10px", fontSize: 11, fontWeight: 700 }}
+          >
+            {pinMapStyle === "street" ? "Satellite" : "Street"}
+          </button>
+        </div>
+
+        <div ref={mapRef} style={{ width: "100%", height: 290, borderRadius: 8, border: "1px solid #e2e8f0", overflow: "hidden" }} />
+
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 11.5, color: "#475569" }}>
+          <span>Drag marker or click map to set exact society gate</span>
+          <span style={{ fontFamily: "monospace", fontWeight: 700, color: "#0f172a" }}>
+            {coords.lat.toFixed(6)}, {coords.lng.toFixed(6)}
+          </span>
+        </div>
+
+        {sameLandmarkCount > 1 && (
+          <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, fontWeight: 600, color: "#1e293b", cursor: "pointer", background: "#f8fafc", padding: "6px 10px", borderRadius: 6, border: "1px solid #e2e8f0" }}>
+            <input type="checkbox" checked={applyAllSame} onChange={(e) => setApplyAllSame(e.target.checked)} />
+            Apply to all {sameLandmarkCount} riders with same Landmark 1
+          </label>
+        )}
+
+        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 4 }}>
+          <button type="button" className="etms-btn etms-btn--ghost" onClick={onClose}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="etms-btn etms-btn--primary"
+            onClick={() => onApply(coords.lat, coords.lng, applyAllSame)}
+          >
+            Apply to Row
+          </button>
+        </div>
+      </div>
+    </Modal>
   );
 }

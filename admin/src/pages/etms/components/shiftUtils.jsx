@@ -6,6 +6,14 @@ import React, { useState, useRef, useEffect } from "react";
  * unified label formatting, and responsive popover dropdown across all ETMS screens.
  */
 
+export function formatDurationHm(totalMins) {
+  const m = Math.max(0, Math.round(Number(totalMins) || 0));
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  const rem = m % 60;
+  return rem > 0 ? `${h}h ${String(rem).padStart(2, "0")}m` : `${h}h`;
+}
+
 export const classifyShift = (shiftOrLabel) => {
   let sStr = "";
   let login = "";

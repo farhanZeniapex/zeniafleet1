@@ -15,6 +15,42 @@ import {
 
 const NO_SHOW_WAIT_SECS = 120;
 
+function formatStopEta(stop, detail, allStops) {
+  const raw = stop?.eta || stop?.pickup_time;
+  const dir = String(detail?.direction || detail?.trip_type || "").toUpperCase();
+  const isOut = dir === "OUT" || dir === "LOGOUT";
+
+  if (isOut) {
+    const shiftTime = String(detail?.etms_shift?.logout_time || detail?.etms_shift?.end_time || "19:00");
+    const m = shiftTime.match(/(\d{1,2}):(\d{2})/);
+    const shiftEndMins = m ? (Number(m[1]) * 60 + Number(m[2])) : (19 * 60);
+    const parsed = raw ? new Date(raw) : null;
+    const isValidDate = parsed && !Number.isNaN(parsed.getTime());
+
+    // If stored ETA is clearly before the evening shift end (e.g. 16:36 vs 19:00), anchor to 19:01 + stop offset
+    if (!isValidDate || (parsed.getHours() * 60 + parsed.getMinutes()) < shiftEndMins) {
+      const firstRaw = allStops?.[0]?.eta || allStops?.[0]?.pickup_time;
+      const firstParsed = firstRaw ? new Date(firstRaw) : null;
+      let offsetMins = Math.max(0, (Number(stop?.seq || 1) - 1) * 5);
+      if (isValidDate && firstParsed && !Number.isNaN(firstParsed.getTime())) {
+        const diff = Math.round((parsed.getTime() - firstParsed.getTime()) / 60000);
+        if (diff >= 0 && diff <= 240) offsetMins = diff;
+      }
+      const totalMins = shiftEndMins + 1 + offsetMins;
+      const hh = Math.floor(totalMins / 60) % 24;
+      const mm = totalMins % 60;
+      const d = new Date();
+      d.setHours(hh, mm, 0, 0);
+      return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    }
+  }
+
+  if (!raw) return "-";
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return String(raw);
+  return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
 function parseSmartAudit(stop, isMidRoute) {
   const norm = String(stop?.boarding_status || "").toLowerCase();
   const raw = String(stop?.no_show_reason || "").trim();
@@ -174,7 +210,7 @@ export default function DispatcherActiveCockpit({
   const renderManifestTable = (isSplit = false) => (
     <div
       style={{
-        overflowX: "auto",
+        overflowX: "hidden",
         maxHeight: isSplit ? 240 : undefined,
         overflowY: isSplit ? "auto" : undefined,
         border: "1px solid var(--line)",
@@ -182,9 +218,10 @@ export default function DispatcherActiveCockpit({
       }}
     >
       <table
+        className="w-full table-auto"
         style={{
           width: "100%",
-          tableLayout: "fixed",
+          tableLayout: "auto",
           borderCollapse: "collapse",
           fontSize: 11.5,
           background: "var(--surface)",
@@ -192,11 +229,11 @@ export default function DispatcherActiveCockpit({
       >
         <thead>
           <tr style={{ background: "var(--surface-2)", borderBottom: "1px solid var(--line)", height: 30 }}>
-            <th style={{ width: 34, textAlign: "center", padding: "4px" }}>#</th>
-            <th style={{ width: "29%", padding: "4px 8px", textAlign: "left" }}>Passenger</th>
-            <th style={{ width: "27%", padding: "4px 8px", textAlign: "left" }}>Stop Point</th>
-            <th style={{ width: "26%", padding: "4px 8px", textAlign: "left" }}>Status &amp; OTP</th>
-            <th style={{ width: 125, padding: "4px 10px", textAlign: "right" }}>Actions</th>
+            <th className="pl-4 w-10" style={{ width: 38, textAlign: "center", padding: "4px 6px 4px 14px" }}>#</th>
+            <th style={{ padding: "4px 8px", textAlign: "left" }}>Passenger</th>
+            <th style={{ padding: "4px 8px", textAlign: "left" }}>Stop Point</th>
+            <th style={{ padding: "4px 8px", textAlign: "left" }}>Status &amp; OTP</th>
+            <th className="pr-4" style={{ padding: "4px 14px 4px 8px", textAlign: "right", whiteSpace: "nowrap" }}>Actions</th>
           </tr>
         </thead>
         <tbody>
@@ -218,30 +255,30 @@ export default function DispatcherActiveCockpit({
                 }}
               >
                 {/* 1. Seq */}
-                <td style={{ textAlign: "center", fontWeight: 700, color: "var(--text-3)", verticalAlign: "middle" }}>
+                <td className="pl-4" style={{ textAlign: "center", fontWeight: 700, color: "var(--text-3)", verticalAlign: "middle", padding: "6px 6px 6px 14px" }}>
                   {s.seq}
                 </td>
 
                 {/* 2. Passenger & Escort Badge */}
-                <td style={{ padding: "6px 8px", verticalAlign: "middle", overflow: "hidden" }}>
+                <td style={{ padding: "6px 8px", verticalAlign: "middle" }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 5, flexWrap: "wrap" }}>
-                    <span style={{ fontWeight: 700, color: "var(--text-1)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                    <span style={{ fontWeight: 700, color: "var(--text-1)" }}>
                       {s.etms_employee?.name || `Passenger #${s.employee_id}`}
                     </span>
                     {s.etms_employee?.gender === "F" && <EscortPill label="ESCORT" />}
                   </div>
-                  <div style={{ fontSize: 10, color: "var(--text-3)", marginTop: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                  <div style={{ fontSize: 10, color: "var(--text-3)", marginTop: 2, whiteSpace: "nowrap" }}>
                     {s.etms_employee?.emp_code || `EMP-${s.employee_id}`} · {fmtPhone(s.etms_employee?.phone)}
                   </div>
                 </td>
 
                 {/* 3. Stop Address & ETA */}
-                <td style={{ padding: "6px 8px", verticalAlign: "middle", overflow: "hidden" }}>
-                  <div style={{ fontWeight: 550, color: "var(--text-1)", lineHeight: 1.25, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }} title={s.point_addr}>
+                <td style={{ padding: "6px 8px", verticalAlign: "middle" }}>
+                  <div style={{ fontWeight: 550, color: "var(--text-1)", lineHeight: 1.25 }} title={s.point_addr}>
                     {s.point_addr || "-"}
                   </div>
-                  <div style={{ fontSize: 10, color: "var(--text-3)", marginTop: 2 }}>
-                    ETA: <strong>{s.eta ? new Date(s.eta).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "-"}</strong>
+                  <div style={{ fontSize: 10, color: "var(--text-3)", marginTop: 2, whiteSpace: "nowrap" }}>
+                    ETA: <strong>{formatStopEta(s, detail, stops)}</strong>
                   </div>
                 </td>
 
@@ -303,7 +340,7 @@ export default function DispatcherActiveCockpit({
                 </td>
 
                 {/* 5. Action Buttons (Locked width with right padding) */}
-                <td style={{ textAlign: "right", padding: "6px 10px", verticalAlign: "middle", whiteSpace: "nowrap" }}>
+                <td className="pr-4" style={{ textAlign: "right", padding: "6px 14px 6px 8px", verticalAlign: "middle", whiteSpace: "nowrap" }}>
                   {s.boarding_status === "pending" && (
                     <div style={{ display: "inline-flex", gap: 4, alignItems: "center", justifyContent: "flex-end" }}>
                       <button
@@ -406,15 +443,14 @@ export default function DispatcherActiveCockpit({
         boxSizing: "border-box",
       }}
     >
-      {/* 1. Header & View Tabs (Strict Single Row, Never Wraps) */}
+      {/* 1. Header & View Tabs */}
       <div
         style={{
           display: "flex",
           justifyContent: "space-between",
           alignItems: "center",
-          flexWrap: "nowrap",
+          flexWrap: "wrap",
           gap: 8,
-          whiteSpace: "nowrap",
         }}
       >
         <div
@@ -617,28 +653,7 @@ export default function DispatcherActiveCockpit({
             </div>
           )}
 
-          <button
-            type="button"
-            onClick={onClose}
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 4,
-              height: 24,
-              padding: "0 8px",
-              fontSize: 11,
-              fontWeight: 600,
-              background: "var(--surface-2)",
-              color: "var(--text-2)",
-              border: "1px solid var(--line)",
-              borderRadius: 4,
-              cursor: "pointer",
-            }}
-            title="Close Cockpit"
-          >
-            <SvgCross size={10} />
-            <span>Close</span>
-          </button>
+
         </div>
       </div>
 
@@ -648,19 +663,17 @@ export default function DispatcherActiveCockpit({
           display: "flex",
           justifyContent: "space-between",
           alignItems: "center",
-          flexWrap: "nowrap",
-          gap: 12,
+          flexWrap: "wrap",
+          gap: 10,
           background: "var(--surface-2)",
           padding: "6px 12px",
           borderRadius: 6,
           fontSize: 11,
-          whiteSpace: "nowrap",
-          overflow: "hidden",
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: 5, overflow: "hidden", textOverflow: "ellipsis" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 5, whiteSpace: "nowrap" }}>
           <span style={{ color: "var(--text-3)", fontSize: 9.5, textTransform: "uppercase", fontWeight: 700 }}>Driver: </span>
-          <strong style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{detail.driver?.name || "Assigned Driver"}</strong>
+          <strong>{detail.driver?.name || "Assigned Driver"}</strong>
           {detail.driver?.phone_number && (
             <span style={{ color: "var(--text-3)", fontSize: 10.5 }}>· {fmtPhone(detail.driver.phone_number)}</span>
           )}

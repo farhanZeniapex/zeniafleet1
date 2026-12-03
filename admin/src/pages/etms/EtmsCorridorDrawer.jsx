@@ -18,6 +18,14 @@ export default function EtmsCorridorDrawer({
   const ghostKm = corridor.ghost_km_shield || {};
   const noShow = corridor.no_show_timer || {};
   const nightSafety = corridor.night_women_safety || {};
+  const isUnallocated = !driver.name || driver.name === "Pending Allocation" || !vehicle.registration_number || String(vehicle.registration_number).includes("Seater");
+  const fmtStopEta = (val) => {
+    if (val == null || val === "") return "-";
+    if (typeof val === "number" || /^\d+$/.test(String(val).trim())) return `~${val}m`;
+    const d = new Date(val);
+    if (!Number.isNaN(d.getTime())) return d.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: true });
+    return String(val);
+  };
 
   return (
     <div className="etms-map-drawer">
@@ -83,27 +91,30 @@ export default function EtmsCorridorDrawer({
                   {driver.name || "Assigned Driver"}
                 </div>
                 <div style={{ fontSize: 11, color: "var(--text-3)" }}>
-                  {driver.rating} ★ · {driver.trips_completed || 1200}+ completed runs
+                  {isUnallocated ? "Awaiting Driver & Cab Assignment" : `${driver.rating || "4.9"} ★ · ${driver.trips_completed || 120}+ completed runs`}
                 </div>
               </div>
             </div>
 
-            <a
-              href={`tel:${driver.phone || "9876500000"}`}
-              className="etms-btn etms-btn--ghost"
-              style={{ fontSize: 11, textDecoration: "none", height: 30 }}
-            >
-              Call Chauffeur
-            </a>
+            {!isUnallocated && driver.phone && (
+              <a
+                href={`tel:${driver.phone}`}
+                className="etms-btn etms-btn--ghost"
+                style={{ fontSize: 11, textDecoration: "none", height: 30 }}
+              >
+                Call Chauffeur
+              </a>
+            )}
           </div>
 
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 10, paddingTop: 8, borderTop: "1px solid var(--line)", fontSize: 11 }}>
             <div>
               <span style={{ color: "var(--text-3)" }}>Vehicle:</span>{" "}
-              <strong style={{ color: "var(--text-1)" }}>{vehicle.registration_number}</strong> ({vehicle.model})
+              <strong style={{ color: "var(--text-1)" }}>{vehicle.registration_number}</strong>
+              {vehicle.model && vehicle.model !== vehicle.registration_number ? ` (${vehicle.model})` : ""}
             </div>
-            <div style={{ color: "var(--ok)", fontWeight: 700 }}>
-              ● GPS Telemetry Online
+            <div style={{ color: isUnallocated ? "var(--warn, #d97706)" : "var(--ok)", fontWeight: 700 }}>
+              {isUnallocated ? "○ Awaiting Allocation" : "● GPS Telemetry Online"}
             </div>
           </div>
         </div>
@@ -116,7 +127,7 @@ export default function EtmsCorridorDrawer({
                 Vehicle &amp; Seat Allocation
               </div>
               <div style={{ fontSize: 12, fontWeight: 700, color: "var(--text-1)", marginTop: 2 }}>
-                {vehicle.type === "sedan" ? "Sedan (4-Seater)" : vehicle.type === "suv" ? "SUV (7-Seater)" : "Tempo Traveller (12-Seater)"}
+                {vehicle.type === "sedan" ? `Sedan (${vehicle.seats_total || 4}-Seater)` : vehicle.type === "tempo" ? `Tempo Traveller (${vehicle.seats_total || 12}-Seater)` : `SUV (${vehicle.seats_total || 6}-Seater)`}
               </div>
             </div>
             <span className="etms-badge etms-badge--brand" style={{ fontSize: 10, fontWeight: 800 }}>
@@ -218,7 +229,7 @@ export default function EtmsCorridorDrawer({
                         className={`etms-badge ${isBoarded ? "etms-badge--ok" : isDest ? "etms-badge--brand" : "etms-badge--warn"}`}
                         style={{ fontSize: 9 }}
                       >
-                        {isBoarded ? `Boarded ${stop.boarded_at}` : isDest ? `ETA ~${stop.eta_minutes}m` : `ETA ~${stop.eta_minutes}m`}
+                        {isBoarded ? `Boarded ${stop.boarded_at}` : `ETA ${fmtStopEta(stop.eta || stop.eta_minutes)}`}
                       </span>
                     </div>
                     <div style={{ fontSize: 11, color: "var(--text-3)" }}>{stop.society}</div>

@@ -407,12 +407,29 @@ export default function UnifiedFleetTvWall() {
       const rawDir = (c.direction && c.direction !== "all") ? c.direction.toLowerCase() : "logout";
       const tripDir = effectiveDirection;
       const shouldReverse = tripDir !== rawDir;
-      const sortedRawStops = [...(c.stops || [])].sort((a, b) => (Number(a.seq) || 0) - (Number(b.seq) || 0));
-      const orientedStops = (shouldReverse ? [...sortedRawStops].reverse() : sortedRawStops).map((s, sIdx) => ({
+      const resolvedSite = c.etms_site || c.site || allCompanySites.find((s) => Number(s.id) === Number(c.site_id)) || etmsData?.default_hub || allCompanySites[0] || null;
+      const hubLatRef = Number(resolvedSite?.lat || c.hub_lat || 23.185768);
+      const hubLngRef = Number(resolvedSite?.lng || c.hub_lng || 72.618352);
+      const hubDistSq = (st) => {
+        if (!st?.lat || !st?.lng) return null;
+        const dLat = Number(st.lat) - hubLatRef;
+        const dLng = Number(st.lng) - hubLngRef;
+        return dLat * dLat + dLng * dLng;
+      };
+      const sortedRawStops = [...(c.stops || [])].sort((a, b) => {
+        const da = hubDistSq(a);
+        const db = hubDistSq(b);
+        if (da !== null && db !== null && Math.abs(da - db) > 1e-10) {
+          return tripDir === "login" ? db - da : da - db; // IN: farthest first, OUT: nearest first
+        }
+        return (Number(a.seq) || 0) - (Number(b.seq) || 0);
+      });
+      const orientedStops = sortedRawStops.map((s, sIdx) => ({
         ...s,
         seq: sIdx + 1,
       }));
-      const orientedSnapped = Array.isArray(c.snapped_polyline) && c.snapped_polyline.length > 2
+      const minSnappedPts = Math.max(12, (c.stops?.length || 0) * 3);
+      const orientedSnapped = Array.isArray(c.snapped_polyline) && c.snapped_polyline.length >= minSnappedPts
         ? (shouldReverse ? [...c.snapped_polyline].reverse() : c.snapped_polyline)
         : null;
 
@@ -422,20 +439,24 @@ export default function UnifiedFleetTvWall() {
         trip_id: c.trip_id,
         trip_code: c.trip_code,
         direction: tripDir,
+        was_reversed: shouldReverse,
+        shift_logout_time: c.etms_shift?.logout_time || c.logout_time || "19:00",
+        shift_login_time: c.etms_shift?.login_time || c.login_time || "10:00",
         distance_km: c.distance_km || c.ghost_km_shield?.planned_km || 21.5,
-        duration_mins: c.duration_mins || 60,
+        duration_mins: Number(c.duration_mins || c.est_duration_mins || c.estimated_duration_mins) || Math.round((Number(c.distance_km || 20) / 40) * 60 + (orientedStops.length * 1.6)),
         name: c.name || `Trip #${c.trip_id} Corridor`,
         reg_no: veh.registration_number || "ETMS Cab",
         model: veh.model || "Fleet Cab",
-        driver_name: c.driver?.name || "Chauffeur",
-        driver_phone: c.driver?.phone || "",
+        driver_name: c.driver?.name || "Pending Allocation",
+        driver_phone: (!c.driver?.name || c.driver?.name === "Pending Allocation") ? "" : (c.driver?.phone || ""),
+        is_unallocated: !c.driver?.name || c.driver?.name === "Pending Allocation" || !veh.registration_number || String(veh.registration_number).includes("Seater"),
         passengers_count: orientedStops.length || 4,
         seats_total: veh.seats_total || 6,
         stops: orientedStops,
         polyline: shouldReverse ? [...(c.polyline || [])].reverse() : (c.polyline || []),
         snapped_polyline: orientedSnapped,
         site_id: c.site_id,
-        site: c.etms_site || c.site || null,
+        site: c.etms_site || c.site || allCompanySites.find((s) => Number(s.id) === Number(c.site_id)) || etmsData?.default_hub || allCompanySites[0] || null,
         hub_lat: c.hub_lat,
         hub_lng: c.hub_lng,
         lat: Number(live.lat || 23.0338),
@@ -445,14 +466,14 @@ export default function UnifiedFleetTvWall() {
         halt_duration_s: live.halt_duration_s || 0,
         is_overspeed: isOverspeed,
         is_sos: isSos,
-        status: isSos ? "sos" : isOverspeed ? "overspeed" : live.is_halted ? "halted" : "in_transit",
-        status_label: isSos ? "SOS" : isOverspeed ? "OVERSPEED" : live.is_halted ? "HALTED" : "IN TRANSIT",
+        status: isSos ? "sos" : isOverspeed ? "overspeed" : (!c.driver?.name || c.driver?.name === "Pending Allocation") ? "planned" : live.is_halted ? "halted" : "in_transit",
+        status_label: isSos ? "SOS" : isOverspeed ? "OVERSPEED" : (!c.driver?.name || c.driver?.name === "Pending Allocation") ? "PENDING ALLOCATION" : live.is_halted ? "HALTED" : "IN TRANSIT",
         badge_color: isSos ? "#ef4444" : isOverspeed ? "#f59e0b" : palette.stroke,
         palette,
         raw_corridor: c,
       };
     });
-  }, [filteredCorporateCorridors, openSos, effectiveDirection]);
+  }, [filteredCorporateCorridors, openSos, effectiveDirection, allCompanySites, etmsData]);
 
   useEffect(() => {
     const hasDrift = corporateVehicles.some((v) => v.raw_corridor?.eta_drift_alert);
@@ -479,9 +500,13 @@ export default function UnifiedFleetTvWall() {
           continue;
         }
 
-        // Prefer backend pre-computed OSRM geometry (eliminates client-side OSRM rate limits)
-        if (Array.isArray(c.snapped_polyline) && c.snapped_polyline.length > 2) {
-          routeCacheRef.current[cacheKey] = c.snapped_polyline;
+        // Prefer backend pre-computed OSRM geometry only when it has real road density (not raw stop chords)
+        const minSnappedPts = Math.max(12, (c.stops?.length || 0) * 3);
+        const preSnapped =
+          (Array.isArray(c.snapped_polyline) && c.snapped_polyline.length >= minSnappedPts ? c.snapped_polyline : null) ||
+          (Array.isArray(c.polyline) && c.polyline.length >= minSnappedPts ? c.polyline : null);
+        if (preSnapped) {
+          routeCacheRef.current[cacheKey] = preSnapped;
           hasNew = true;
           continue;
         }
@@ -520,7 +545,6 @@ export default function UnifiedFleetTvWall() {
             const snapped = await getSnappedRoadRoute(item.waypoints);
             if (snapped && snapped.length > 2) {
               routeCacheRef.current[item.cacheKey] = snapped;
-              routeCacheRef.current[item.trip_id] = snapped;
               const _keys = Object.keys(routeCacheRef.current);
               if (_keys.length > 150) {
                 for (let k = 0; k < _keys.length - 150; k++) delete routeCacheRef.current[_keys[k]];
@@ -870,7 +894,7 @@ export default function UnifiedFleetTvWall() {
 
       const { comp, camp } = splitHubName(hubName);
       const shortLoc = formatShortLocation(siteObj.address, siteObj.city);
-      const hubMarker = L.marker([hubLat, hubLng], { icon: hubIcon, zIndexOffset: 700 })
+      const hubMarker = L.marker([hubLat, hubLng], { icon: hubIcon, zIndexOffset: 2500 })
         .bindTooltip(
           `
           <div style="font-family: system-ui, -apple-system, sans-serif; line-height: 1.35; min-width: 170px; max-width: 220px; padding: 2px;">
@@ -932,11 +956,16 @@ export default function UnifiedFleetTvWall() {
         const fallbackCoords = stopCoords.length > 0
           ? (isLogout ? [[cHubLat, cHubLng], ...stopCoords] : [...stopCoords, [cHubLat, cHubLng]])
           : [];
-        const routeCoords =
+        const minSnappedPts = Math.max(12, (c.stops?.length || 0) * 3);
+        const precomputed =
+          (Array.isArray(c.snapped_polyline) && c.snapped_polyline.length >= minSnappedPts ? c.snapped_polyline : null) ||
+          (Array.isArray(c.polyline) && c.polyline.length >= minSnappedPts ? c.polyline : null);
+        const snappedForTrip =
           snappedRoutes[`${c.trip_id}-${c.direction}`] ||
           routeCacheRef.current[`${c.trip_id}-${c.direction}`] ||
-          snappedRoutes[c.trip_id] ||
-          routeCacheRef.current[c.trip_id] ||
+          precomputed;
+        const routeCoords =
+          snappedForTrip ||
           (fallbackCoords.length > 1 ? fallbackCoords : []);
 
         if (routeCoords.length < 2) return;
@@ -950,24 +979,23 @@ export default function UnifiedFleetTvWall() {
         const mainColor = isDimmed ? "#334155" : c.eta_drift_alert ? "#ef4444" : palette.stroke;
         const glowColor = c.eta_drift_alert ? "#dc2626" : palette.glow;
 
-        // A. Glowing Neon Underlay on Selection
+        // A. Subtle Underlay on Selection
         if (isSelected) {
           L.polyline(routeCoords, {
             color: glowColor,
-            weight: 14,
-            opacity: 0.5,
+            weight: 8,
+            opacity: 0.18,
             lineCap: "round",
             lineJoin: "round",
             interactive: false,
-            className: isSelected ? "zf-tv-flow-line-fast" : "zf-tv-flow-line",
           }).addTo(layerGroup);
         }
 
-        // B. Base Polyline (Solid route road)
+        // B. Base Polyline (Clean road line)
         const baseLine = L.polyline(routeCoords, {
           color: mainColor,
-          weight: isSelected ? 6 : isDimmed ? 2 : 4,
-          opacity: isSelected ? 0.95 : isDimmed ? 0.2 : 0.75,
+          weight: isSelected ? 4 : isDimmed ? 1.5 : 2.8,
+          opacity: isSelected ? 0.9 : isDimmed ? 0.2 : 0.68,
           lineCap: "round",
           lineJoin: "round",
           interactive: true,
@@ -978,16 +1006,17 @@ export default function UnifiedFleetTvWall() {
           handleFocusVehicle(c);
         });
 
-        // C. Flowing Water Animation Line (SVG renderer required for CSS stroke-dashoffset flow)
-        if (!isDimmed) {
+        // C. Flowing Water Animation Line (only on road-snapped geometry so unsnapped chords aren't dashed)
+        if (!isDimmed && snappedForTrip) {
           const svgRenderer = map._zfSvgRenderer || (map._zfSvgRenderer = L.svg({ padding: 0.5 }).addTo(map));
+          const isInLeg = String(c.direction || "").toLowerCase() === "login";
           const flowLine = L.polyline(routeCoords, {
             renderer: svgRenderer,
-            color: "#ffffff",
-            weight: isSelected ? 3 : 2,
-            opacity: isSelected ? 0.95 : 0.7,
-            dashArray: "8, 14",
-            className: isSelected ? "zf-tv-flow-line-fast" : "zf-tv-flow-line",
+            color: isInLeg ? "#a7f3d0" : "#ffffff",
+            weight: isSelected ? 1.8 : 1.2,
+            opacity: isSelected ? 0.68 : 0.45,
+            dashArray: isInLeg ? "5, 11" : "7, 11",
+            className: "zf-tv-flow-line",
             interactive: true,
           }).addTo(layerGroup);
 
@@ -1021,13 +1050,13 @@ export default function UnifiedFleetTvWall() {
                 <div style="
                   transform: rotate(${cssAngle.toFixed(1)}deg);
                   color: ${isSelected ? "#ffffff" : palette.stroke};
-                  font-size: ${isSelected ? "14px" : "11px"};
+                  font-size: ${isSelected ? "10px" : "8.5px"};
                   line-height: 1;
                   display: flex;
                   align-items: center;
                   justify-content: center;
-                  text-shadow: 0 0 6px ${palette.stroke};
-                  opacity: ${isSelected ? 1.0 : 0.85};
+                  text-shadow: 0 1px 2px rgba(0,0,0,0.6);
+                  opacity: ${isSelected ? 0.85 : 0.65};
                   pointer-events: none;
                 ">
                   ➤
@@ -1049,8 +1078,8 @@ export default function UnifiedFleetTvWall() {
         if ((isSelected || showCircles) && !isDimmed && routeCoords.length >= 2) {
           L.polyline(routeCoords, {
             color: mainColor,
-            weight: isSelected ? 26 : 16,
-            opacity: isSelected ? 0.16 : 0.08,
+            weight: isSelected ? 16 : 10,
+            opacity: isSelected ? 0.06 : 0.03,
             lineCap: "round",
             lineJoin: "round",
             interactive: false,
@@ -1086,29 +1115,29 @@ export default function UnifiedFleetTvWall() {
             html: `
               <div style="display:flex; flex-direction:column; align-items:center; cursor:pointer;">
                 <div style="
-                  width: ${isSelected ? "24px" : "21px"};
-                  height: ${isSelected ? "24px" : "21px"};
+                  width: ${isSelected ? "20px" : "18px"};
+                  height: ${isSelected ? "20px" : "18px"};
                   border-radius: 50%;
                   background: #090d16;
-                  border: 2px solid ${stopColor};
+                  border: 1.5px solid ${stopColor};
                   color: #ffffff;
-                  font-weight: 900;
-                  font-size: ${isSelected ? "11px" : "10px"};
+                  font-weight: 600;
+                  font-size: ${isSelected ? "10px" : "9px"};
                   display: flex;
                   align-items: center;
                   justify-content: center;
-                  box-shadow: 0 0 ${isSelected ? "12px" : "6px"} ${stopColor};
+                  box-shadow: 0 1px 4px rgba(0,0,0,0.45);
                   transition: all 0.2s ease;
                 ">
                   ${isBoarded ? "✓" : isNoShow ? "✕" : isMid ? "•" : s.seq}
                 </div>
                 ${isSelected ? `
                   <div style="
-                    background: rgba(9, 13, 22, 0.95);
+                    background: rgba(9, 13, 22, 0.9);
                     color: #e2e8f0;
-                    font-size: 8.5px;
-                    font-weight: 700;
-                    padding: 1px 5px;
+                    font-size: 8px;
+                    font-weight: 500;
+                    padding: 1px 4px;
                     border-radius: 3px;
                     border: 1px solid ${stopColor};
                     margin-top: 2px;
@@ -1165,6 +1194,17 @@ export default function UnifiedFleetTvWall() {
       let markerLat = Number(v.lat);
       let markerLng = Number(v.lng);
 
+      const nearHub = allCompanySites.some(
+        (s) => s.lat && s.lng && Math.abs(markerLat - Number(s.lat)) < 0.0009 && Math.abs(markerLng - Number(s.lng)) < 0.0009
+      );
+      const nearStop = (v.stops || []).some(
+        (st) => st.lat && st.lng && Math.abs(markerLat - Number(st.lat)) < 0.0007 && Math.abs(markerLng - Number(st.lng)) < 0.0007
+      );
+      if ((nearHub || nearStop) && cIndex === 0) {
+        markerLat += 0.00055;
+        markerLng += 0.00075;
+      }
+
       if (cIndex > 0) {
         const angle = (cIndex * 60 * Math.PI) / 180;
         const radius = 0.0016;
@@ -1220,11 +1260,11 @@ export default function UnifiedFleetTvWall() {
             ${isActiveMoving ? `<div class="zf-tv-radar-ring" style="border-color: ${v.is_sos ? "#ef4444" : markerBg};"></div>` : ""}
             <div style="
               position: relative; z-index: 2;
-              width: ${isSelected ? "38px" : "32px"};
-              height: ${isSelected ? "38px" : "32px"};
+              width: ${isSelected ? "32px" : "26px"};
+              height: ${isSelected ? "32px" : "26px"};
               border-radius: 50%;
               background: #090d16;
-              border: 2px ${dr?.isEstimated ? "dashed" : "solid"} ${markerBg};
+              border: 1.5px ${dr?.isEstimated ? "dashed" : "solid"} ${markerBg};
               ${pulseRing}
               display: flex; align-items: center; justify-content: center;
               transition: all 0.2s ease;
@@ -1232,24 +1272,24 @@ export default function UnifiedFleetTvWall() {
               ${markerIconSvg}
             </div>
             <div style="
-              background: rgba(9, 13, 22, 0.95);
+              background: rgba(9, 13, 22, 0.9);
               color: #ffffff;
-              font-size: 9.5px;
-              font-weight: 800;
-              padding: 2px 6px;
-              border-radius: 4px;
+              font-size: 8.5px;
+              font-weight: 600;
+              padding: 1px 5px;
+              border-radius: 3px;
               border: 1px solid ${markerBg};
-              margin-top: 3px;
+              margin-top: 2px;
               white-space: nowrap;
-              box-shadow: 0 3px 8px rgba(0,0,0,0.6);
-              letter-spacing: 0.03em;
+              box-shadow: 0 2px 5px rgba(0,0,0,0.45);
+              letter-spacing: 0.02em;
             ">
               ${v.reg_no}
             </div>
             <div style="
               color: ${markerBg};
-              font-size: 8px;
-              font-weight: 700;
+              font-size: 7.5px;
+              font-weight: 500;
               margin-top: 1px;
               white-space: nowrap;
               text-shadow: 0 1px 3px rgba(0,0,0,0.9);
@@ -1974,9 +2014,11 @@ export default function UnifiedFleetTvWall() {
                     <div style={{ fontSize: 14, fontWeight: 900, color: "#ffffff", letterSpacing: "0.05em" }}>
                       {selectedVehicle.reg_no}
                     </div>
-                    <div style={{ fontSize: 10.5, color: "#94a3b8", marginTop: 1 }}>
-                      {selectedVehicle.model}
-                    </div>
+                    {selectedVehicle.model && selectedVehicle.model !== selectedVehicle.reg_no && (
+                      <div style={{ fontSize: 10.5, color: "#94a3b8", marginTop: 1 }}>
+                        {selectedVehicle.model}
+                      </div>
+                    )}
                   </div>
                   <span
                     style={{
@@ -2074,7 +2116,7 @@ export default function UnifiedFleetTvWall() {
                   <div style={{ background: "rgba(255,255,255,0.03)", padding: "6px 8px", borderRadius: 6, textAlign: "center" }}>
                     <div style={{ fontSize: 8.5, color: "#64748b", fontWeight: 700, textTransform: "uppercase" }}>Run Time</div>
                     <div style={{ fontSize: 12, fontWeight: 900, color: "#38bdf8", marginTop: 2 }}>
-                      ~{selectedVehicle.duration_mins || 60} <span style={{ fontSize: 9, color: "#94a3b8" }}>m</span>
+                      {(() => { const m = Number(selectedVehicle.duration_mins) || 0; return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`; })()}
                     </div>
                   </div>
                   <div style={{ background: "rgba(255,255,255,0.03)", padding: "6px 8px", borderRadius: 6, textAlign: "center" }}>
@@ -2085,9 +2127,17 @@ export default function UnifiedFleetTvWall() {
                   </div>
                   <div style={{ background: "rgba(255,255,255,0.03)", padding: "6px 8px", borderRadius: 6, textAlign: "center" }}>
                     <div style={{ fontSize: 8.5, color: "#64748b", fontWeight: 700, textTransform: "uppercase" }}>Safety</div>
-                    <div style={{ fontSize: 10, fontWeight: 800, color: "#a855f7", marginTop: 3 }}>
-                      Escort ✓
-                    </div>
+                    {(() => {
+                      const hasEscort = Boolean(selectedVehicle.raw_corridor?.escort_id || selectedVehicle.raw_corridor?.escort_name);
+                      const isNight = Boolean(selectedVehicle.raw_corridor?.is_night || selectedVehicle.raw_corridor?.is_night_escort);
+                      const label = hasEscort ? "Escort ✓" : isNight ? "Escort Req." : "Daylight";
+                      const color = hasEscort ? "#a855f7" : isNight ? "#f59e0b" : "#10b981";
+                      return (
+                        <div style={{ fontSize: 10, fontWeight: 800, color, marginTop: 3 }}>
+                          {label}
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
               )}
@@ -2136,10 +2186,10 @@ export default function UnifiedFleetTvWall() {
                       </div>
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontSize: 11, fontWeight: 800, color: "#ffffff" }}>
-                          {selectedVehicle.site?.name || "Capitol Icon Campus (Origin Hub)"}
+                          {selectedVehicle.site?.name || allCompanySites[0]?.name || "Campus Hub (Origin)"}
                         </div>
-                        <div style={{ fontSize: 9.5, color: "#86efac" }}>
-                          Departure Gate · Trip Commenced
+                        <div style={{ fontSize: 9.5, color: selectedVehicle.is_unallocated ? "#fcd34d" : "#86efac" }}>
+                          {selectedVehicle.is_unallocated ? "Scheduled Departure · Awaiting Cab Allocation" : "Departure Gate · Trip Commenced"}
                         </div>
                       </div>
                     </div>
@@ -2257,11 +2307,42 @@ export default function UnifiedFleetTvWall() {
                                     OTP {s.otp}
                                   </span>
                                 )}
-                                {(s.eta || s.eta_minutes) && (
-                                  <span style={{ color: "#38bdf8", fontWeight: 700, fontSize: 9.5 }}>
-                                    ETA: {formatEtaDisplay(s.eta || s.eta_minutes)}
-                                  </span>
-                                )}
+                                {(() => {
+                                  const dir = String(selectedVehicle.direction || "logout").toLowerCase();
+                                  const isOut = dir === "logout";
+                                  const totalStops = (selectedVehicle.stops || []).length || 1;
+                                  const shiftTimeStr = isOut
+                                    ? (selectedVehicle.shift_logout_time || "19:00")
+                                    : (selectedVehicle.shift_login_time || "10:00");
+                                  const m = String(shiftTimeStr).match(/(\d{1,2}):(\d{2})/);
+                                  const anchorMins = m ? (Number(m[1]) * 60 + Number(m[2])) : (isOut ? 19 * 60 : 10 * 60);
+                                  const durMins = Math.max(15, Number(selectedVehicle.duration_mins) || totalStops * 10);
+                                  const stepMins = Math.max(5, Math.round(durMins / Math.max(1, totalStops)));
+
+                                  let etaText = null;
+                                  if (isOut) {
+                                    const parsed = s.eta ? new Date(s.eta) : null;
+                                    const valid = parsed && !Number.isNaN(parsed.getTime());
+                                    const etaMins = valid ? (parsed.getHours() * 60 + parsed.getMinutes()) : -1;
+                                    // If reversed from IN or earlier than evening departure, compute forward from shift logout + 1m
+                                    if (selectedVehicle.was_reversed || !valid || etaMins < anchorMins) {
+                                      const stopMins = anchorMins + 1 + idx * stepMins;
+                                      const d = new Date();
+                                      d.setHours(Math.floor(stopMins / 60) % 24, stopMins % 60, 0, 0);
+                                      etaText = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+                                    } else {
+                                      etaText = formatEtaDisplay(s.eta);
+                                    }
+                                  } else if (s.eta || s.eta_minutes) {
+                                    etaText = formatEtaDisplay(s.eta || s.eta_minutes);
+                                  }
+
+                                  return etaText ? (
+                                    <span style={{ color: "#38bdf8", fontWeight: 700, fontSize: 9.5 }}>
+                                      ETA: {etaText}
+                                    </span>
+                                  ) : null;
+                                })()}
                               </div>
                             </div>
                             {s.phone && (
@@ -2284,7 +2365,7 @@ export default function UnifiedFleetTvWall() {
                                   }}
                                   title={`Call ${s.passenger_name}`}
                                 >
-                                  📞 {s.phone}
+                                  <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>{s.phone}
                                 </a>
                                 <a
                                   href={`https://wa.me/91${String(s.phone).replace(/\D/g, "").slice(-10)}`}
@@ -2306,7 +2387,7 @@ export default function UnifiedFleetTvWall() {
                                   }}
                                   title={`WhatsApp ${s.passenger_name}`}
                                 >
-                                  💬 WhatsApp
+                                  <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>WhatsApp
                                 </a>
                               </div>
                             )}
@@ -3227,7 +3308,7 @@ export default function UnifiedFleetTvWall() {
                   <div style={{ marginTop: 10, display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 5 }}>
                     {[
                       { label: "DISTANCE", val: `${selectedVipRoute.distance_km || 0} km` },
-                      { label: "RUN TIME", val: `~${selectedVipRoute.est_duration_mins || 15} m` },
+                      { label: "RUN TIME", val: `${selectedVipRoute.est_duration_mins || 15}m` },
                       { label: "VIP PAX", val: `${vStops.length}/${vSeats}` },
                       { label: "STATUS", val: "VIP" },
                     ].map((m) => (

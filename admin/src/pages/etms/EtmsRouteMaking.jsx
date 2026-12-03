@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useSearchParams, Link } from "react-router-dom";
 import { api } from "../../api.js";
 import { useCustomer } from "./_shared.jsx";
 import { useEtmsWebSocket } from "./useEtmsWebSocket.js";
@@ -28,6 +28,7 @@ export default function EtmsRouteMaking() {
   const [searchQuery, setSearchQuery] = useState("");
   const [adHocOpen, setAdHocOpen] = useState(false);
   const [adHocForm, setAdHocForm] = useState({ name: "", phone: "", pickup: "", drop: "", seats: 4 });
+  const [excludedPendingPinCount, setExcludedPendingPinCount] = useState(0);
 
   useEffect(() => {
     setSiteId("");
@@ -47,10 +48,11 @@ export default function EtmsRouteMaking() {
       const siteQuery = siteId ? `&site_id=${siteId}` : "";
       const dirQuery = direction && direction !== "ALL" ? `&direction=${direction}` : "";
       const [eRes, tRes, liveRes] = await Promise.all([
-        api(`/etms/employees?customer_id=${cust.customerId}${siteQuery}&limit=1000`).catch(() => ({ employees: [] })),
+        api(`/etms/employees?customer_id=${cust.customerId}${siteQuery}&eligibleForRouting=1&limit=1000`).catch(() => ({ employees: [] })),
         api(`/etms/trips?customer_id=${cust.customerId}${siteQuery}&ride_date=${date}${dirQuery}&include_stops=1`).catch(() => ({ trips: [] })),
         api(`/etms/tower/live?customer_id=${cust.customerId}`).catch(() => ({ corridors: [] })),
       ]);
+      setExcludedPendingPinCount(Number(eRes?.excludedPendingPinCount || 0));
       const rawEmps = eRes?.employees || eRes?.rows || [];
       const rawTrips = tRes?.trips || tRes?.rows || [];
       const existingTripIds = new Set(rawTrips.map((t) => Number(t.id)).filter(Boolean));
@@ -709,6 +711,39 @@ export default function EtmsRouteMaking() {
         onSaveSync={handleSaveSync}
         saving={saving}
       />
+
+      {excludedPendingPinCount > 0 && (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 10,
+            padding: "6px 14px",
+            background: "#fffbeb",
+            borderBottom: "1px solid #fde68a",
+            color: "#92400e",
+            fontSize: 12,
+            fontWeight: 600,
+            flexShrink: 0,
+          }}
+        >
+          <span>
+            {excludedPendingPinCount} Employees Excluded — Location Pending in Employee Master
+          </span>
+          <Link
+            to="/zenia/etms/employees"
+            style={{
+              color: "#b45309",
+              fontWeight: 700,
+              textDecoration: "underline",
+              fontSize: 11.5,
+            }}
+          >
+            Fix Pins in Employee Master →
+          </Link>
+        </div>
+      )}
 
       <div style={{ flex: 1, display: "flex", minHeight: 0 }}>
         <RouteStudioLeftDrawer
