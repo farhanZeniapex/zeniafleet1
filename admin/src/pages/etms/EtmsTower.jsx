@@ -922,52 +922,27 @@ export default function EtmsTower() {
                   >
                     {/* Top Row: Corridor Title, Vehicle Class & Status */}
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 6 }}>
-                      <div>
-                        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                          <span style={{ fontWeight: 800, fontSize: 13, color: "var(--text-1)" }}>
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                          <span style={{ fontWeight: 750, fontSize: 12.5, color: "var(--text-1)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }} title={c.name}>
                             {c.name}
                           </span>
-                          <span
-                            style={{
-                              background: "var(--surface-2)",
-                              color: "var(--text-2)",
-                              fontSize: 9.5,
-                              fontWeight: 750,
-                              padding: "1px 5px",
-                              borderRadius: 4,
-                              border: "1px solid var(--line)",
-                            }}
-                          >
-                            {vehType} · {vehCapacity} Seater
-                          </span>
+                          <div style={{ display: "inline-flex", alignItems: "center", gap: 4, flexShrink: 0 }}>
+                            <span style={{ background: "var(--surface-2)", color: "var(--text-2)", fontSize: 9.5, fontWeight: 700, padding: "1px 5px", borderRadius: 4, border: "1px solid var(--line)" }}>
+                              {vehCapacity}S
+                            </span>
+                            <span
+                              className={`etms-badge ${isDelayed ? "etms-badge--warn" : isStaged ? "etms-badge--ghost" : "etms-badge--ok"}`}
+                              style={{ fontSize: 9.5, fontWeight: 750, padding: "1px 6px" }}
+                            >
+                              {isDelayed ? `+${c.eta_drift_mins || 0}m` : isStaged ? "STAGED" : `${speed} km/h`}
+                            </span>
+                          </div>
                         </div>
-                        <div style={{ fontSize: 11, color: "var(--text-3)", marginTop: 3, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                          <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
-                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>
-                            <span style={{ fontFamily: "monospace", fontWeight: 700, color: "var(--text-1)" }}>{vehReg}</span>
-                            {vehModel && vehModel !== vehReg && <span>({vehModel})</span>}
-                          </span>
-                          <span>·</span>
-                          <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
-                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-                            <span>Chauffeur: <strong style={{ color: "var(--text-1)" }}>{drv.name || "Standby Chauffeur"}</strong></span>
-                          </span>
-                        </div>
-                      </div>
-
-                      <div style={{ textAlign: "right" }}>
-                        <span
-                          className={`etms-badge ${isDelayed ? "etms-badge--warn" : isStaged ? "etms-badge--ghost" : "etms-badge--ok"}`}
-                          style={{ fontSize: 10, fontWeight: 750 }}
-                        >
-                          {isDelayed
-                            ? `DELAYED ${c.eta_drift_mins ? `+${c.eta_drift_mins}m` : "HALT"}`
-                            : isStaged
-                            ? "STAGED READY"
-                            : `${speed} KM/H`}
-                        </span>
-                        <div style={{ fontSize: 10, color: "var(--text-3)", marginTop: 2 }}>
-                          {c.shift_name || "Shift"}
+                        <div style={{ fontSize: 10.5, color: "var(--text-3)", marginTop: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                          <span style={{ fontFamily: "monospace", fontWeight: 650, color: "var(--text-1)" }}>{vehReg}</span>
+                          <span> · {drv.name || "Pending Allocation"}</span>
+                          <span> · {c.shift_name || "Shift"}</span>
                         </div>
                       </div>
                     </div>
@@ -1024,7 +999,7 @@ export default function EtmsTower() {
                         </span>
                       )}
 
-                      {c.ghost_km_shield && (
+                      {c.ghost_km_shield?.status === "divergence_penalty" && (
                         <span style={{ fontSize: 9.5, fontWeight: 600, padding: "1px 5px", borderRadius: 4, background: c.ghost_km_shield.status === "divergence_penalty" ? "#fef2f2" : "var(--surface)", color: c.ghost_km_shield.status === "divergence_penalty" ? "#b91c1c" : "var(--text-3)", border: "1px solid var(--line)" }}>
                           Ghost KM: {ghostVariance}% var
                         </span>
@@ -1038,9 +1013,9 @@ export default function EtmsTower() {
                     </div>
 
                     {/* Card Footer Actions */}
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: 5, borderTop: "1px solid var(--line)" }}>
-                      <span style={{ fontSize: 10, color: "var(--text-3)" }}>
-                        Stops: {stops.length} points
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: 4, borderTop: "1px solid var(--line)" }}>
+                      <span style={{ fontSize: 10, color: "var(--text-3)", fontWeight: 600 }}>
+                        {stops.length} stops
                       </span>
                       <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
                         {isDelayed && (

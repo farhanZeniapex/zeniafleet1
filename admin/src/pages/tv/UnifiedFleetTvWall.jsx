@@ -405,25 +405,9 @@ export default function UnifiedFleetTvWall() {
       const isSos = openSos.some((s) => s.trip_id === c.trip_id);
       const palette = TV_ROUTE_PALETTE[idx % TV_ROUTE_PALETTE.length];
       const rawDir = (c.direction && c.direction !== "all") ? c.direction.toLowerCase() : "logout";
-      const tripDir = effectiveDirection;
-      const shouldReverse = tripDir !== rawDir;
-      const resolvedSite = c.etms_site || c.site || allCompanySites.find((s) => Number(s.id) === Number(c.site_id)) || etmsData?.default_hub || allCompanySites[0] || null;
-      const hubLatRef = Number(resolvedSite?.lat || c.hub_lat || 23.185768);
-      const hubLngRef = Number(resolvedSite?.lng || c.hub_lng || 72.618352);
-      const hubDistSq = (st) => {
-        if (!st?.lat || !st?.lng) return null;
-        const dLat = Number(st.lat) - hubLatRef;
-        const dLng = Number(st.lng) - hubLngRef;
-        return dLat * dLat + dLng * dLng;
-      };
-      const sortedRawStops = [...(c.stops || [])].sort((a, b) => {
-        const da = hubDistSq(a);
-        const db = hubDistSq(b);
-        if (da !== null && db !== null && Math.abs(da - db) > 1e-10) {
-          return tripDir === "login" ? db - da : da - db; // IN: farthest first, OUT: nearest first
-        }
-        return (Number(a.seq) || 0) - (Number(b.seq) || 0);
-      });
+      const tripDir = rawDir;
+      const shouldReverse = false;
+      const sortedRawStops = [...(c.stops || [])].sort((a, b) => (Number(a.seq) || 0) - (Number(b.seq) || 0));
       const orientedStops = sortedRawStops.map((s, sIdx) => ({
         ...s,
         seq: sIdx + 1,
@@ -2453,7 +2437,8 @@ export default function UnifiedFleetTvWall() {
                   background: "#070b13",
                   borderTop: "1px solid rgba(255,255,255,0.08)",
                   display: "flex",
-                  gap: 8,
+                  alignItems: "center",
+                  gap: 10,
                   flexShrink: 0,
                 }}
               >

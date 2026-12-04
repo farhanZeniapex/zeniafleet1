@@ -1055,48 +1055,141 @@ export default function EtmsStreetRadarMap({
             pointerEvents: "auto",
           }}
         >
-          <div style={{ padding: "12px 14px", borderBottom: "1px solid #e5e7eb", display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
-            <div>
-              <div style={{ fontSize: 13, fontWeight: 800, color: "#111827" }}>
-                {selectedCorridorObj.name || `Corridor #${selectedCorridorObj.id}`}
-              </div>
-              <div style={{ fontSize: 11, color: "#64748b", marginTop: 2, fontVariantNumeric: "tabular-nums" }}>
-                {selectedCorridorObj.vehicle?.registration_number || "Cab"} · {selectedCorridorObj.seats_filled || selectedCorridorObj.stops?.length || 0}/{selectedCorridorObj.seats_capacity || 6} Seats · {selectedCorridorObj.distance_km ? `${Number(selectedCorridorObj.distance_km).toFixed(1)} km` : "Route"}
-              </div>
-              {selectedCorridorObj.driver?.name && (
-                <div style={{ fontSize: 11, color: "#334155", marginTop: 2 }}>
-                  Driver: <strong>{selectedCorridorObj.driver.name}</strong>
-                </div>
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                setFsCardClosed(true);
-              }}
-              style={{ border: "1px solid #e5e7eb", background: "#f8fafc", color: "#334155", borderRadius: 6, padding: "2px 8px", fontSize: 12, fontWeight: 700, cursor: "pointer" }}
-              title="Close detail card"
-            >
-              ×
-            </button>
-          </div>
-          <div style={{ overflowY: "auto", padding: "10px 14px", display: "flex", flexDirection: "column", gap: 6 }}>
-            {(selectedCorridorObj.stops || []).map((st, sIdx) => (
-              <div key={st.id || sIdx} style={{ display: "flex", alignItems: "flex-start", gap: 8, padding: "6px 8px", borderRadius: 6, background: "#f8fafc", border: "1px solid #f1f5f9", fontSize: 11 }}>
-                <span style={{ width: 18, height: 18, borderRadius: "50%", background: "#111827", color: "#fff", fontSize: 10, fontWeight: 800, display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-                  {sIdx + 1}
-                </span>
-                <div style={{ minWidth: 0, flex: 1 }}>
-                  <div style={{ fontWeight: 700, color: "#111827", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                    {st.employee_name || st.name || "Stop"}
+          {(() => {
+            const stopsArr = [...(selectedCorridorObj.stops || [])].sort((a, b) => (Number(a.seq) || 0) - (Number(b.seq) || 0));
+            const km = Number(selectedCorridorObj.distance_km || 0);
+            const dur = Number(selectedCorridorObj.duration_mins || selectedCorridorObj.est_duration_mins || selectedCorridorObj.estimated_duration_mins)
+              || Math.round((km / 40) * 60 + stopsArr.length * 1.6);
+            const durText = dur >= 60 ? `${Math.floor(dur / 60)}h ${dur % 60}m` : `${dur}m`;
+            const seatsUsed = selectedCorridorObj.vehicle?.seats_occupied || selectedCorridorObj.seats_filled || stopsArr.length || 0;
+            const seatsCap = selectedCorridorObj.vehicle?.seats_total || selectedCorridorObj.seats_capacity || 6;
+            const hasEscort = Boolean(selectedCorridorObj.escort_id || selectedCorridorObj.escort_name);
+            const isNight = Boolean(selectedCorridorObj.is_night || selectedCorridorObj.is_night_escort);
+            const safetyLabel = hasEscort ? "Escort ✓" : isNight ? "Escort Req." : "Daylight";
+            const safetyColor = hasEscort ? "#7c3aed" : isNight ? "#d97706" : "#059669";
+            const dir = String(selectedCorridorObj.direction || "login").toLowerCase();
+            const isOut = dir === "logout";
+            const shiftTimeStr = isOut
+              ? (selectedCorridorObj.etms_shift?.logout_time || selectedCorridorObj.logout_time || "19:00")
+              : (selectedCorridorObj.etms_shift?.login_time || selectedCorridorObj.login_time || "10:00");
+            const tm = String(shiftTimeStr).match(/(\d{1,2}):(\d{2})/);
+            const anchorMins = tm ? (Number(tm[1]) * 60 + Number(tm[2])) : (isOut ? 19 * 60 : 10 * 60);
+            const stepMins = Math.max(5, Math.round(dur / Math.max(1, stopsArr.length)));
+
+            const fmtFsEta = (st, idx) => {
+              const rawEta = st.eta || st.eta_minutes;
+              if (isOut) {
+                const parsed = rawEta ? new Date(rawEta) : null;
+                const valid = parsed && !Number.isNaN(parsed.getTime());
+                const etaM = valid ? (parsed.getHours() * 60 + parsed.getMinutes()) : -1;
+                if (!valid || etaM < anchorMins) {
+                  const totalM = anchorMins + 1 + idx * stepMins;
+                  const d = new Date();
+                  d.setHours(Math.floor(totalM / 60) % 24, totalM % 60, 0, 0);
+                  return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+                }
+                return parsed.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+              }
+              if (!rawEta) return null;
+              if (typeof rawEta === "number" || /^\d+$/.test(String(rawEta).trim())) return `~${rawEta}m`;
+              const d = new Date(rawEta);
+              return !Number.isNaN(d.getTime()) ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : String(rawEta);
+            };
+
+            return (
+              <>
+                <div style={{ padding: "11px 14px", borderBottom: "1px solid #e5e7eb", display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div style={{ fontSize: 12.5, fontWeight: 800, color: "#111827", lineHeight: 1.25 }}>
+                      {selectedCorridorObj.name || `Corridor #${selectedCorridorObj.id}`}
+                    </div>
+                    <div style={{ fontSize: 10.5, color: "#64748b", marginTop: 2 }}>
+                      {isOut ? "Evening Drop · Campus → Stops" : "Morning Pickup · Stops → Campus"}
+                    </div>
+                    <div style={{ fontSize: 11, color: "#334155", marginTop: 3 }}>
+                      {selectedCorridorObj.vehicle?.registration_number || "Cab"} · Driver: <strong>{selectedCorridorObj.driver?.name || "Pending Allocation"}</strong>
+                    </div>
                   </div>
-                  <div style={{ color: "#64748b", fontSize: 10.5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                    {st.point_addr || st.address || "Pickup/Drop Point"}
+                  <button
+                    type="button"
+                    onClick={() => setFsCardClosed(true)}
+                    style={{ border: "1px solid #e5e7eb", background: "#f8fafc", color: "#334155", borderRadius: 6, padding: "2px 8px", fontSize: 12, fontWeight: 700, cursor: "pointer", flexShrink: 0 }}
+                    title="Close detail card"
+                  >
+                    ×
+                  </button>
+                </div>
+
+                {/* 4-KPI Strip */}
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 4, padding: "7px 14px", background: "#f8fafc", borderBottom: "1px solid #e5e7eb", textAlign: "center" }}>
+                  <div>
+                    <div style={{ fontSize: 8.5, color: "#64748b", fontWeight: 700, textTransform: "uppercase" }}>Distance</div>
+                    <div style={{ fontSize: 11.5, fontWeight: 800, color: "#111827" }}>{km ? `${km.toFixed(1)} km` : "-"}</div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: 8.5, color: "#64748b", fontWeight: 700, textTransform: "uppercase" }}>Run Time</div>
+                    <div style={{ fontSize: 11.5, fontWeight: 800, color: "#0284c7" }}>{durText}</div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: 8.5, color: "#64748b", fontWeight: 700, textTransform: "uppercase" }}>Staff Pax</div>
+                    <div style={{ fontSize: 11.5, fontWeight: 800, color: "#059669" }}>{seatsUsed}/{seatsCap}</div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: 8.5, color: "#64748b", fontWeight: 700, textTransform: "uppercase" }}>Safety</div>
+                    <div style={{ fontSize: 10.5, fontWeight: 800, color: safetyColor }}>{safetyLabel}</div>
                   </div>
                 </div>
-              </div>
-            ))}
-          </div>
+
+                <div style={{ overflowY: "auto", padding: "9px 14px", display: "flex", flexDirection: "column", gap: 6 }}>
+                  {stopsArr.map((st, sIdx) => {
+                    const paxName = st.passenger_name || st.employee_name || st.etms_employee?.name || `Passenger #${sIdx + 1}`;
+                    const addr = st.name || st.point_addr || st.society || st.address || "Pickup/Drop Point";
+                    const empCode = st.emp_code || st.etms_employee?.emp_code || "";
+                    const phone = st.phone || st.etms_employee?.phone || "";
+                    const etaTxt = fmtFsEta(st, sIdx);
+                    const stStatus = st.status === "boarded" ? "BOARDED" : st.boarding_status === "dropped" ? "DROPPED" : (st.status || "pending").toUpperCase();
+                    const stColor = st.status === "boarded" ? "#059669" : st.status === "no_show" ? "#dc2626" : "#d97706";
+                    return (
+                      <div key={st.id || sIdx} style={{ display: "flex", alignItems: "flex-start", gap: 8, padding: "7px 9px", borderRadius: 6, background: "#f8fafc", border: "1px solid #e2e8f0", fontSize: 11 }}>
+                        <span style={{ width: 20, height: 20, borderRadius: "50%", background: "#111827", color: "#fff", fontSize: 10, fontWeight: 700, display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0, marginTop: 1 }}>
+                          {st.seq || sIdx + 1}
+                        </span>
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+                            <strong style={{ color: "#111827", fontSize: 11.5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                              {paxName}
+                            </strong>
+                            <span style={{ fontSize: 8.5, fontWeight: 800, color: stColor, background: `${stColor}18`, padding: "1px 5px", borderRadius: 3, flexShrink: 0 }}>
+                              {stStatus}
+                            </span>
+                          </div>
+                          <div style={{ color: "#475569", fontSize: 10.5, marginTop: 1, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }} title={addr}>
+                            {addr}
+                          </div>
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 3, fontSize: 9.5, color: "#64748b" }}>
+                            <span>{empCode}</span>
+                            {etaTxt && <span style={{ color: "#0284c7", fontWeight: 700 }}>ETA: {etaTxt}</span>}
+                          </div>
+                          {phone && (
+                            <div style={{ display: "flex", gap: 6, marginTop: 4 }}>
+                              <a href={`tel:${phone}`} style={{ display: "inline-flex", alignItems: "center", gap: 3, fontSize: 9.5, fontWeight: 700, color: "#0284c7", background: "#e0f2fe", padding: "1px 6px", borderRadius: 4, textDecoration: "none" }}>
+                                <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+                                {phone}
+                              </a>
+                              <a href={`https://wa.me/91${String(phone).replace(/\D/g, "").slice(-10)}`} target="_blank" rel="noreferrer" style={{ display: "inline-flex", alignItems: "center", gap: 3, fontSize: 9.5, fontWeight: 700, color: "#15803d", background: "#dcfce7", padding: "1px 6px", borderRadius: 4, textDecoration: "none" }}>
+                                <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+                                WhatsApp
+                              </a>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
+            );
+          })()}
           <div style={{ padding: "8px 14px", borderTop: "1px solid #e5e7eb", display: "flex", gap: 8, justifyContent: "flex-end", background: "#f8fafc" }}>
             <button
               type="button"
